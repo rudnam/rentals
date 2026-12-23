@@ -13,6 +13,10 @@ for (const [name, viewport] of [
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await shot('0-introduction');
 
+    await page.goto('/privacy');
+    await expect(page.getByRole('heading', { name: 'Privacy', level: 1 })).toBeVisible();
+    await shot('0-privacy');
+
     await page.goto('/app/');
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
     await shot('1-sign-in');

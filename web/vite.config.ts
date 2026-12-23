@@ -20,11 +20,12 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     // index.html is the app, which the server serves at /app/; landing.html
-    // is the introduction at /.
+    // is the introduction at / and privacy.html the policy at /privacy.
     rollupOptions: {
       input: {
         app: resolve(import.meta.dirname, 'index.html'),
         landing: resolve(import.meta.dirname, 'landing.html'),
+        privacy: resolve(import.meta.dirname, 'privacy.html'),
       },
     },
   },

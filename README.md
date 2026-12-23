@@ -133,6 +133,7 @@ The code is split by **feature**: each one owns its SQL, HTTP handlers and page.
 | `internal/testdb/` | Gives each test an empty, migrated database file of its own, so plain `go test ./...` runs every test. |
 | `web/src/` | The React app: `api.ts` (typed API client), `App.tsx` (sign-in gate), `components/`, and `features/<name>/` pages. `i18n.tsx`, `language.ts` and `locales/ja.ts` translate it (below). |
 | `web/landing.html`, `web/src/landing.*` | The introduction page at `/`. Its Japanese is in each element's `data-ja`. |
+| `web/privacy.html` | The privacy policy at `/privacy`, which the Google sign-in screen links to. Keep it true when the app stores something new. |
 | `e2e/` | Playwright browser tests, the throwaway stack that `verify.sh` and `preview.sh` use, and `seed/`, the preview's sample data. |
 | `.claude/` | Claude Code hooks: make Docker work in cloud sessions, and stop this folder's preview when a session ends. |
 | `deploy/` | Where the app runs: `local.yml` (this machine) and `aws.yml` (production). |
