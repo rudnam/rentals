@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError, errorMessage, type Me } from './api';
 import { AuthForm } from './components/AuthForm';
-import { LanguagePicker } from './components/LanguagePicker';
 import { ResetPasswordForm } from './components/ResetPasswordForm';
-import { NotesPage } from './features/notes/NotesPage';
+import { RentalsPage } from './features/rentals/RentalsPage';
 import { t, tx, useLanguage } from './i18n';
 import { initialNotice, type Notice } from './notice';
 import { replaceRoute, useRoute } from './router';
@@ -77,7 +76,7 @@ export function App() {
 
   return (
     <>
-      <header className="topbar">
+      <header className="topbar no-print">
         <a className="brand" href="/">
           Rentals
         </a>
@@ -90,10 +89,9 @@ export function App() {
               </button>
             </>
           )}
-          <LanguagePicker />
         </span>
       </header>
-      <main className="page">
+      <main className="page page-wide">
         {session.status === 'loading' && (
           <p className="muted">{session.demo ? t('Setting up your demo…') : t('Loading…')}</p>
         )}
@@ -131,7 +129,7 @@ export function App() {
             )}
             {session.me.demo && <DemoBanner onCreateAccount={leaveDemo} />}
             {session.me.confirm_email && <ConfirmEmail email={session.me.email} />}
-            <NotesPage />
+            <RentalsPage />
           </div>
         )}
       </main>

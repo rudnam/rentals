@@ -17,7 +17,7 @@ import (
 	"github.com/rudnam/rentals/internal/demo"
 	"github.com/rudnam/rentals/internal/httpx"
 	"github.com/rudnam/rentals/internal/mailer"
-	"github.com/rudnam/rentals/internal/notes"
+	"github.com/rudnam/rentals/internal/rentals"
 )
 
 // appName is what emails call the app.
@@ -55,10 +55,10 @@ func New(cfg config.Config, conn *sql.DB, static fs.FS, version string) http.Han
 		sender = &mailer.SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername,
 			Password: cfg.SMTPPassword, From: cfg.MailFrom}
 	}
-	notesStore := notes.NewStore(conn)
+	rentalsStore := rentals.NewStore(conn)
 	var demoFiller account.DemoFiller
 	if cfg.Demo {
-		demoFiller = demo.Filler(notesStore)
+		demoFiller = demo.Filler(rentalsStore)
 	}
 	accounts := account.NewHandler(account.Config{
 		AppName:           appName,
@@ -73,7 +73,7 @@ func New(cfg config.Config, conn *sql.DB, static fs.FS, version string) http.Han
 		Demo:              demoFiller,
 	}, account.NewStore(conn))
 	accounts.Register(mux)
-	notes.NewHandler(notesStore).Register(mux, accounts.RequireUser)
+	rentals.NewHandler(rentalsStore).Register(mux, accounts.RequireUser)
 
 	// Unknown API paths get a JSON 404 rather than the web page.
 	mux.Handle("/api/", httpx.HandlerFunc(func(http.ResponseWriter, *http.Request) error {

@@ -1,7 +1,5 @@
-// Screenshots of the main screens at phone and desktop width. They land in
-// e2e/test-results/ (and in CI's artifacts), so you can look at a change
-// without running anything. Add your own screens here.
-const { test, expect, signUp } = require('./fixtures');
+// Screenshots of the main screens at phone and desktop width.
+const { test, expect } = require('./fixtures');
 
 for (const [name, viewport] of [
   ['phone', { width: 390, height: 844 }],
@@ -19,11 +17,17 @@ for (const [name, viewport] of [
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
     await shot('1-sign-in');
 
-    await signUp(page);
-    await page.getByLabel('New note').fill('A note with a fairly long line of text, to check that it wraps');
-    await page.getByRole('button', { name: 'Add' }).click();
-    await expect(page.getByRole('listitem')).toHaveCount(1);
-    await shot('2-notes');
+    await page.getByRole('button', { name: 'Try the demo' }).click();
+    await expect(page.getByText('BA-1A')).toBeVisible();
+    await shot('2-water-billing');
+
+    await page.getByRole('tab', { name: /Rent & Overdue/i }).click();
+    await expect(page.getByText('GP-T3-15C')).toBeVisible();
+    await shot('3-rent-overdue');
+
+    await page.getByRole('tab', { name: /Print Slips/i }).click();
+    await expect(page.locator('.slip-card')).toHaveCount(24);
+    await shot('4-print-slips');
 
     // Nothing may overflow sideways.
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

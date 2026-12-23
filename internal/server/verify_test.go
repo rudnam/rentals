@@ -127,8 +127,8 @@ func TestDeleteAccount(t *testing.T) {
 	ts := newTestServer(t)
 	c := newClient(t, ts)
 	c.signup("ada@example.com")
-	if code := c.do("POST", "/api/notes", map[string]string{"body": "Bank PIN hint"}, nil); code != 201 {
-		t.Fatalf("create note: %d", code)
+	if code := c.do("POST", "/api/rentals/units", map[string]any{"code": "BA-1A", "property_group": "ba-water"}, nil); code != 201 {
+		t.Fatalf("create unit: %d", code)
 	}
 	other := newClient(t, ts)
 	other.signup("bob@example.com")
@@ -147,9 +147,9 @@ func TestDeleteAccount(t *testing.T) {
 	}
 	// The address is free again, and the new account starts empty.
 	c.signup("ada@example.com")
-	var notes []struct{ Body string }
-	if c.do("GET", "/api/notes", nil, &notes); len(notes) != 0 {
-		t.Errorf("the deleted account's data is still there: %+v", notes)
+	var dash struct{ Units []struct{ Code string } }
+	if c.do("GET", "/api/rentals/dashboard", nil, &dash); len(dash.Units) != 0 {
+		t.Errorf("the deleted account's data is still there: %+v", dash.Units)
 	}
 	// Nobody else is affected.
 	if code := other.do("GET", "/api/me", nil, nil); code != 200 {

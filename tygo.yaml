@@ -4,8 +4,8 @@ packages:
   - path: github.com/rudnam/rentals/internal/account
     include_files: [api.go]
     output_path: web/src/gen/account.ts
-  - path: github.com/rudnam/rentals/internal/notes
+  - path: github.com/rudnam/rentals/internal/rentals
     include_files: [api.go]
-    output_path: web/src/gen/notes.ts
+    output_path: web/src/gen/rentals.ts
     type_mappings:
       time.Time: string

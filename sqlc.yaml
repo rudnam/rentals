@@ -19,9 +19,9 @@ sql:
         emit_empty_slices: true
   - engine: sqlite
     schema: internal/db/migrations
-    queries: internal/notes/queries.sql
+    queries: internal/rentals/queries.sql
     gen:
       go:
         <<: *go
-        package: notes
-        out: internal/notes
+        package: rentals
+        out: internal/rentals

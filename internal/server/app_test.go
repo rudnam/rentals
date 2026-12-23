@@ -63,8 +63,8 @@ func testAppSignIn(t *testing.T, newApp func(*testing.T, string) *client) {
 		t.Fatalf("me with the token: %d %+v", code, me)
 	}
 	// It can change data: the token isn't a cookie, so no CSRF check applies.
-	if code := app.do("POST", "/api/notes", map[string]string{"body": "from the phone"}, nil); code != 201 {
-		t.Errorf("create a note from the app: %d", code)
+	if code := app.do("POST", "/api/rentals/units", map[string]any{"code": "BA-1A", "property_group": "ba-water"}, nil); code != 201 {
+		t.Errorf("create a unit from the app: %d", code)
 	}
 
 	// A browser signing in still gets a cookie and no token.

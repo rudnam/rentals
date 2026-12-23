@@ -3,16 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title data-ja="Rentals: ひとことで、何をするアプリか">Rentals: one line on what it does</title>
-<meta name="description" content="Rentals: say what the app does and who it's for, in a sentence." data-ja-content="Rentals: 何をするアプリか、誰のためのものかを一文で。">
+<title>Rentals — Bagong Anyo &amp; Rental Properties</title>
+<meta name="description" content="Simple water sub-meter billing, rent and overdue tracking, and printable cut-out slips for Bagong Anyo and rental units.">
 <meta name="theme-color" content="#2f5d50">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-192.png">
-<!-- The site's introduction, served at /. The app itself is at /app/
-     (index.html). landing.ts shows it in Japanese (each text's translation
-     is in its data-ja) and reveals sections as they scroll into view;
-     without it, everything simply shows in English. Replace the words and
-     the still with your app's. -->
 <script type="module" src="/src/landing.ts"></script>
 </head>
 <body class="landing">
@@ -22,58 +17,59 @@
     Rentals
   </a>
   <div class="landing-bar-end">
-    <!-- Names the other language, in that language. -->
-    <button type="button" class="link" id="language-toggle" lang="ja" data-ja="English">日本語</button>
-    <a class="button secondary" href="/app/" data-ja="ログイン">Sign in</a>
+    <a class="button secondary" href="/app/">Sign in</a>
   </div>
 </header>
 
 <main>
   <section class="landing-hero">
     <div class="landing-pitch">
-      <h1 data-ja="ひとことで伝わる見出し。">A headline that says it in a breath.</h1>
-      <p class="landing-lead" data-ja="誰のためのアプリで、何がうれしいのか。二、三文でやさしく説明します。">Who it's for and what it makes better, in two or three plain sentences.</p>
+      <h1>Simple water billing &amp; rent tracking for your units.</h1>
+      <p class="landing-lead">
+        Built for Bagong Anyo and your other rental properties. Compute monthly water bills from Manila Water, track rent and unpaid balances, and print clean cut-out slips for tenants.
+      </p>
       <div class="landing-actions">
-        <a class="button" href="/app/" data-ja="はじめる">Get started</a>
-        <a class="button secondary" href="/app/?demo" data-demo-hidden hidden data-ja="デモを試す">Try the demo</a>
-        <a class="button secondary" href="#how" data-ja="しくみを見る">See how it works</a>
+        <a class="button" href="/app/?demo">Try the Demo</a>
+        <a class="button secondary" href="/app/">Open App</a>
+        <a class="button secondary" href="#how">How it works</a>
       </div>
     </div>
 
-    <!-- A still of the app, drawn with the app's own styles. -->
     <div class="landing-still card stack" aria-hidden="true">
-      <span class="eyebrow" data-ja="メモ">Notes</span>
-      <span class="still-row" data-ja="牛乳とパンを買う">Buy milk and bread</span>
-      <span class="still-row" data-ja="金曜日に歯医者を予約">Book the dentist for Friday</span>
-      <span class="still-row" data-ja="アイデア: 週ごとのまとめメール">Idea: a weekly summary email</span>
+      <span class="eyebrow">Nov 11 – Dec 10</span>
+      <span class="still-row">BA-1A &bull; 6 cu.m &bull; &#8369;268.13</span>
+      <span class="still-row">BA-1B &bull; 7 cu.m &bull; &#8369;312.82</span>
+      <span class="still-row">BA-1C &bull; 12 cu.m &bull; &#8369;536.26</span>
     </div>
   </section>
 
   <section class="landing-section" id="how" aria-labelledby="how-title">
     <div class="landing-head reveal">
-      <span class="eyebrow" data-ja="しくみ">How it works</span>
-      <h2 id="how-title" data-ja="三つの理由">Three reasons to use it</h2>
+      <span class="eyebrow">How it works</span>
+      <h2 id="how-title">Three simple steps every month</h2>
     </div>
     <ul class="landing-features">
       <li class="card reveal">
-        <h3 data-ja="一つ目">The first</h3>
-        <p class="muted" data-ja="いちばん大切なこと。">The most important thing it does.</p>
+        <h3>1. Enter Readings &amp; Bills</h3>
+        <p class="muted">Input the 4 Manila Water bills and sub-meter readings. The rate per cu.m and each unit&apos;s bill compute automatically.</p>
       </li>
       <li class="card reveal">
-        <h3 data-ja="二つ目">The second</h3>
-        <p class="muted" data-ja="次に大切なこと。">The next thing people love about it.</p>
+        <h3>2. Print Cut-Out Slips</h3>
+        <p class="muted">Generate all 24 slips for BA-1A to BA-4F with dashed cut lines and clean wrapping for overdue balances.</p>
       </li>
       <li class="card reveal">
-        <h3 data-ja="三つ目">The third</h3>
-        <p class="muted" data-ja="安心できる理由。">Why it's safe to rely on.</p>
+        <h3>3. Tap When Tenants Pay</h3>
+        <p class="muted">Record rent and water payment dates across all units. Unpaid balances stay listed until marked paid.</p>
       </li>
     </ul>
   </section>
 
   <section class="landing-close reveal">
-    <h2 data-ja="さっそく始めましょう。">Start in a minute.</h2>
-    <p class="muted" data-ja="無料で、すぐに使えます。">Free, and ready when you are.</p>
-    <div class="landing-actions"><a class="button" href="/app/" data-ja="はじめる">Get started</a></div>
+    <h2>Ready to try it?</h2>
+    <p class="muted">Open the demo pre-loaded with Bagong Anyo sample data.</p>
+    <div class="landing-actions">
+      <a class="button" href="/app/?demo">Try the Demo</a>
+    </div>
   </section>
 </main>
 </body>

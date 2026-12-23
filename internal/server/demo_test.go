@@ -1,7 +1,6 @@
 package server_test
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -22,7 +21,7 @@ func startDemo(t *testing.T, c *client, lang string) meJSON {
 	t.Helper()
 	c.headers["Accept-Language"] = lang
 	var me meJSON
-	if code := c.do("POST", "/api/demo", map[string]string{"tz": "Asia/Tokyo"}, &me); code != 201 {
+	if code := c.do("POST", "/api/demo", map[string]string{"tz": "Asia/Manila"}, &me); code != 201 {
 		t.Fatalf("POST /api/demo: %d", code)
 	}
 	if !me.Demo {
@@ -31,41 +30,39 @@ func startDemo(t *testing.T, c *client, lang string) meJSON {
 	return me
 }
 
-// notesOf lists the signed-in person's notes, newest first.
-func notesOf(t *testing.T, c *client) []string {
-	t.Helper()
-	var notes []struct{ Body string }
-	if code := c.do("GET", "/api/notes", nil, &notes); code != 200 {
-		t.Fatalf("GET /api/notes: %d", code)
-	}
-	bodies := make([]string, len(notes))
-	for i, n := range notes {
-		bodies[i] = n.Body
-	}
-	return bodies
-}
-
-func TestDemoInJapanese(t *testing.T) {
+func TestDemoSeedsRentals(t *testing.T) {
 	ts := newTestServer(t, withDemo)
 	c := newClient(t, ts)
 	var opts struct{ Demo bool }
 	if c.do("GET", "/api/auth/options", nil, &opts); !opts.Demo {
 		t.Fatal("options don't offer the demo")
 	}
-	startDemo(t, c, "ja")
-	notes := notesOf(t, c)
-	if len(notes) < 3 || !strings.HasPrefix(notes[len(notes)-1], "デモへようこそ") {
-		t.Errorf("notes %q", notes)
-	}
-}
+	startDemo(t, c, "en")
 
-func TestDemoInEnglish(t *testing.T) {
-	ts := newTestServer(t, withDemo)
-	c := newClient(t, ts)
-	startDemo(t, c, "en-US,en;q=0.9")
-	notes := notesOf(t, c)
-	if len(notes) < 3 || !strings.HasPrefix(notes[len(notes)-1], "Welcome to the demo") {
-		t.Errorf("notes %q", notes)
+	var dash struct {
+		Period            struct{ Label string } `json:"period"`
+		Units             []struct{ Code string } `json:"units"`
+		TotalManilaBill   float64                 `json:"total_manila_bill"`
+		TotalInhouseUsage float64                 `json:"total_inhouse_usage"`
+		RatePerCum        float64                 `json:"rate_per_cum"`
+	}
+	if code := c.do("GET", "/api/rentals/dashboard", nil, &dash); code != 200 {
+		t.Fatalf("GET /api/rentals/dashboard: %d", code)
+	}
+	if dash.Period.Label != "Nov 11 - Dec 10" {
+		t.Errorf("period label = %q, want Nov 11 - Dec 10", dash.Period.Label)
+	}
+	if len(dash.Units) < 35 {
+		t.Errorf("units = %d, want >= 35", len(dash.Units))
+	}
+	if dash.TotalManilaBill != 6167 {
+		t.Errorf("total_manila_bill = %v, want 6167", dash.TotalManilaBill)
+	}
+	if dash.TotalInhouseUsage != 138 {
+		t.Errorf("total_inhouse_usage = %v, want 138", dash.TotalInhouseUsage)
+	}
+	if dash.RatePerCum != 44.69 {
+		t.Errorf("rate_per_cum = %v, want 44.69", dash.RatePerCum)
 	}
 }
 
@@ -96,7 +93,7 @@ func TestDemoIsDeleted(t *testing.T) {
 		t.Errorf("%d demos; the expired one should be gone", n)
 	}
 	var orphans int
-	conn.QueryRow(`SELECT count(*) FROM notes WHERE user_id NOT IN (SELECT id FROM users)`).Scan(&orphans)
+	conn.QueryRow(`SELECT count(*) FROM units WHERE user_id NOT IN (SELECT id FROM users)`).Scan(&orphans)
 	if orphans != 0 {
 		t.Errorf("%d records outlived their demo", orphans)
 	}
@@ -112,7 +109,6 @@ func TestDemoCanBeOff(t *testing.T) {
 	if code := c.do("POST", "/api/demo", map[string]string{}, nil); code != 404 {
 		t.Errorf("POST /api/demo when off: %d, want 404", code)
 	}
-	// Nobody can sign up with a demo's made-up address.
 	if code := c.do("POST", "/api/signup", map[string]string{"email": "demo-1@demo.invalid", "password": password}, nil); code != 400 {
 		t.Errorf("sign-up as a demo address: %d, want 400", code)
 	}
