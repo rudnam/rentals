@@ -1,16 +1,16 @@
-import { isBilled, paysRent, peso, shortDate, type Row } from './book';
+import { collectingLast, isBilled, lastWater, paysRent, peso, shortDate, type Row } from './book';
 import { useDesk, type Filter, type Sort } from './desk';
 import { Choice, Icon } from './ui';
 
 const filters: Record<Filter, (r: Row) => boolean> = {
   all: () => true,
   rent: (r) => r.um.rent_charge.left > 0,
-  water: (r) => r.um.water_charge.left > 0,
+  water: (r) => r.waterLeft > 0,
   overdue: (r) => r.owed > 0,
 };
 const sorts: Record<Exclude<Sort, 'unit'>, (r: Row) => number> = {
   rent: (r) => (paysRent(r) ? r.um.rent_charge.left : -1),
-  water: (r) => (isBilled(r) ? r.um.water_charge.left : -1),
+  water: (r) => (isBilled(r) ? r.waterLeft : -1),
   overdue: (r) => r.owed,
 };
 
@@ -112,7 +112,12 @@ export function Units() {
 }
 
 function Status({ row: r, kind }: { row: Row; kind: 'rent' | 'water' }) {
-  const c = kind === 'rent' ? r.um.rent_charge : r.um.water_charge;
+  const { book, month } = useDesk();
+  // Until this month's water is billed, last month's is what's being paid.
+  const last = kind === 'water' ? lastWater(book, month, r) : undefined;
+  const settled = last && !last.left ? last : undefined;
+  const c = kind === 'rent' ? r.um.rent_charge : { ...(settled ?? r.um.water_charge), left: r.waterLeft };
+  const unbilled = !c.due || (!settled && !!collectingLast(book, month));
   const none =
     kind === 'rent'
       ? r.vacant
@@ -122,7 +127,7 @@ function Status({ row: r, kind }: { row: Row; kind: 'rent' | 'water' }) {
         ? ' '
         : r.um.water !== 'billed'
           ? 'Not billed'
-          : !c.due && (r.um.present === null ? 'Not read yet' : 'No bill yet');
+          : unbilled && !c.left && (r.um.present === null ? 'Not read yet' : 'No bill yet');
   if (none && !c.paid) return <span className="status muted">{none}</span>;
   return (
     <span className={`status ${c.left ? 'due' : 'paid'}`} data-kind={kind === 'rent' ? 'Rent' : 'Water'}>

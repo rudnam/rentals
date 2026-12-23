@@ -135,11 +135,11 @@ export function OverdueDialog({ row, item }: { row: Row; item?: OverdueItem }) {
   const input = (v: Values) => ({ unit_id: row.unit.id, kind, month: v.month, amount: num(v.amount), note: v.note });
   return (
     <DialogForm
-      title={item ? 'Edit overdue item' : `Add overdue to ${row.unit.code}`}
+      title={item ? `Edit ${item.kind} for ${item.month}` : `Add overdue to ${row.unit.code}`}
       save={item ? 'Save' : 'Add overdue'}
       onSave={(v) =>
         item
-          ? save(['PUT', `/overdue/${item.id}`, input(v)], 'Overdue item saved', () => [['PUT', `/overdue/${item.id}`, old]])
+          ? save(['PUT', `/overdue/${item.id}`, input(v)], 'Changes saved', () => [['PUT', `/overdue/${item.id}`, old]])
           : save(['POST', '/overdue', input(v)], 'Overdue added', removeLast('/overdue', (b) => b.overdue))
       }
       remove="Remove item"
@@ -148,7 +148,7 @@ export function OverdueDialog({ row, item }: { row: Row; item?: OverdueItem }) {
           ? () =>
               save(
                 ['DELETE', `/overdue/${item.id}`],
-                'Overdue item removed',
+                'Item removed',
                 // Only the current tenant's can be added again.
                 item.tenancy_id === row.um.tenancy_id ? () => [['POST', '/overdue', old]] : undefined,
               )
@@ -533,7 +533,7 @@ export function StartMonthDialog() {
         goMonth(after.months.at(-1)!.id);
       }}
     >
-      <p>Present readings become the previous readings, and any unpaid water or rent moves to Overdue.</p>
+      <p>Present readings become the previous readings, and unpaid rent moves to Overdue. Unpaid water stays due until the new month’s cut-off.</p>
       {missing.length > 0 && (
         <p className="error">
           {monthLabel(last)} isn’t finished: {missing.join(', ')}. Its water bills would be wrong.

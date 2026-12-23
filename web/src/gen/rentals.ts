@@ -17,7 +17,7 @@ export interface Book {
    */
   months: Month[];
   /**
-   * Overdue holds only what is still owed.
+   * Overdue holds what is still owed from earlier months.
    */
   overdue: OverdueItem[];
   payments: Payment[];
@@ -125,6 +125,11 @@ export interface OverdueItem {
   amount: number /* float64 */;
   left: number /* float64 */;
   note: string;
+  /**
+   * DueBy is set on last month's water, which tenants pay during the month
+   * after: this month's cut-off, until which it isn't late yet.
+   */
+  due_by: string;
 }
 export interface Payment {
   id: number /* int64 */;

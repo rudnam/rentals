@@ -9,9 +9,13 @@ export interface Row {
   unit: Unit;
   um: UnitMonth;
   vacant: boolean;
-  /** Still owed, by whoever: every overdue item of the unit. */
+  /** Owed and late, by whoever lived there. */
   overdue: OverdueItem[];
   owed: number;
+  /** Last month's water, which isn't late until this month's cut-off. */
+  due: OverdueItem[];
+  /** Water to collect now: last month's, and this month's once it's billed. */
+  waterLeft: number;
 }
 
 export const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -76,10 +80,38 @@ export function monthChoices(m: Month, also?: string) {
 
 export function rowsOf(book: Book, month: Month): Row[] {
   const units = new Map(book.units.map((u) => [u.id, u]));
+  const collecting = collectingLast(book, month);
+  const now = today();
   return month.units.map((um) => {
-    const overdue = book.overdue.filter((o) => o.unit_id === um.unit_id);
-    return { unit: units.get(um.unit_id)!, um, vacant: um.tenancy_id === null, overdue, owed: sum(overdue, (o) => o.left) };
+    const items = book.overdue.filter((o) => o.unit_id === um.unit_id);
+    // Someone who has left won't be paying at the usual time.
+    const isDue = (o: OverdueItem) => isISO(o.due_by) && o.due_by >= now && o.tenancy_id === um.tenancy_id;
+    const due = items.filter(isDue);
+    const overdue = items.filter((o) => !isDue(o));
+    return {
+      unit: units.get(um.unit_id)!,
+      um,
+      vacant: um.tenancy_id === null,
+      overdue,
+      owed: sum(overdue, (o) => o.left),
+      due,
+      waterLeft: round2(sum(due, (o) => o.left) + (collecting ? 0 : um.water_charge.left)),
+    };
   });
+}
+
+/**
+ * The month whose water is being paid while this one isn't billed yet: tenants
+ * pay each bill during the month after it.
+ */
+export function collectingLast(book: Book, month: Month): Month | undefined {
+  const { unread, bills } = unfinished(month);
+  return month.id === book.months.at(-1)?.id && (unread || bills) ? book.months.at(-2) : undefined;
+}
+/** The unit's water charge in the month being collected, if it's this tenant's. */
+export function lastWater(book: Book, month: Month, r: Row) {
+  const um = collectingLast(book, month)?.units.find((u) => u.unit_id === r.unit.id);
+  return um?.water_charge.due && !r.vacant && um.tenancy_id === r.um.tenancy_id ? um.water_charge : undefined;
 }
 
 export const hasMeter = (r: Row) => r.um.water !== 'own';
@@ -106,20 +138,23 @@ export interface Owing {
   kind: Kind;
   overdue?: OverdueItem;
 }
-/** All a unit owes, this month's first. */
+/** All a unit owes, what's due before what's overdue. */
 export function owing(r: Row, month: Month): Owing[] {
   const now = (kind: Kind, name: string, left: number): Owing[] =>
     left > 0 ? [{ key: kind, label: `${name}, ${month.name}`, left, kind }] : [];
-  return [
-    ...now('rent', 'Rent', r.um.rent_charge.left),
-    ...now('water', 'Water', r.um.water_charge.left),
-    ...r.overdue.map((o) => ({
+  const items = (list: OverdueItem[]): Owing[] =>
+    list.map((o) => ({
       key: String(o.id),
       label: `${o.kind === 'rent' ? 'Rent' : 'Water'}, ${o.month}${isCurrent(r, o) ? '' : ', previous tenant'}`,
       left: o.left,
       kind: o.kind,
       overdue: o,
-    })),
+    }));
+  return [
+    ...now('rent', 'Rent', r.um.rent_charge.left),
+    ...items(r.due),
+    ...now('water', 'Water', r.um.water_charge.left),
+    ...items(r.overdue),
   ];
 }
 
@@ -157,12 +192,21 @@ export function nextTask(book: Book, month: Month, rows: Row[]): Task {
     const low = rows.find((r) => isLow(r.um));
     if (low) return { to: 'meters', title: `Check ${low.unit.code}'s reading`, note: 'It is lower than last month' };
     const { meters, unread, bills } = unfinished(month);
+    // The meters are read once the month is over; until then, last month's water comes in.
+    const last = collectingLast(book, month);
+    const due = rows.filter((r) => r.due.length).length;
+    if (last && due && today() < month.ends_on) {
+      return { to: 'collect', title: 'Collect water payments', note: `${last.name} bill, ${count(due, 'unit')} left` };
+    }
     if (unread) return { to: 'meters', title: 'Read the meters', note: `${unread} of ${meters} left` };
     if (bills) return { to: 'bills', title: `Enter the ${book.water_provider} bills`, note: `${bills} of ${month.bills.length} left` };
     if (!month.slips_printed) {
       return { to: 'slips', title: 'Print the slips', note: `All ${billed.length} are ready, cut-off ${shortDate(month.cut_off_on)}` };
     }
     const unpaid = billed.filter((r) => r.um.water_charge.left > 0).length;
+    if (unpaid && isISO(month.cut_off_on) && today() > month.cut_off_on) {
+      return { to: 'start', title: 'Start the next month', note: 'Unpaid water can still be collected' };
+    }
     if (unpaid) return { to: 'collect', title: 'Collect water payments', note: `${count(unpaid, 'unit')} left` };
   }
   return { to: 'start', title: 'Start the next month', note: billed.length ? 'All water payments are in' : datesLabel(nextDates(month)) };

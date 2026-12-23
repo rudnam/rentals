@@ -84,15 +84,50 @@ test('a tenant leaves and another moves in', async ({ page }) => {
   await expect(details(page)).toContainText('Previous tenant');
 });
 
-test('starting the next month carries over what is unpaid', async ({ page }) => {
+test("last month's water is due until the new cut-off, then overdue", async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-22T09:00:00'));
   await openDemo(page);
+  const figure = (name) => page.locator('.figure', { hasText: name });
   await page.getByRole('button', { name: 'Nov 11 – Dec 10 Cut-off Dec 19' }).click();
   await page.getByRole('button', { name: /^Start Dec 11/ }).click();
   await page.getByRole('button', { name: 'Start month' }).click();
   await expect(page.getByRole('button', { name: 'Dec 11 – Jan 10 Cut-off Jan 19' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Read the meters/ })).toBeVisible();
+  await expect(figure("Water received, Dec '26 bill")).toContainText('0 of 24 units');
+  await expect(figure('Overdue, all months')).toContainText('19 units'); // one more: a rent not paid
   await page.screenshot({ path: test.info().outputPath('new-month.png'), fullPage: true });
 
+  await page.getByRole('button', { name: /Collect water payments/ }).click();
+  await expect(page.locator('.unit-list button')).toHaveCount(24);
+  await unit(page, 'BA-1A');
+  await expect(details(page)).toContainText('due by Jan 19');
+  await expect(details(page)).toContainText('Nothing overdue.');
+  await details(page).getByRole('button', { name: "Mark water for Dec '26 paid" }).click();
+  await expect(details(page).locator('.last-bill')).toContainText('Paid ₱268.13 on Dec 22');
+  await expect(page.locator('.unit-list button')).toHaveCount(23);
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  await expect(page.locator('.unit-list button', { hasText: 'BA-1A' })).toContainText('Dec 22');
+  await page.screenshot({ path: test.info().outputPath('water-due.png') });
+  await section(page, 'Home');
+  await expect(figure('Water received')).toContainText('1 of 24 units');
+
+  // A slip lists all that's owed, late or not.
+  await section(page, 'Slips');
+  await expect(page.locator('.slip', { hasText: 'BA-1D' })).toContainText("P89.38 Dec'26");
+
+  // Once the cut-off has passed, what's left is overdue.
+  await page.clock.setFixedTime(new Date('2027-01-20T09:00:00'));
+  await section(page, 'Units');
+  await page.reload();
+  await page.getByLabel('Find a unit').fill('BA-1D');
+  await expect(page.locator('.unit-list button')).toContainText('Not read yet');
+  await expect(page.locator('.unit-list button')).toContainText('₱89.38');
+});
+
+test('a past month is only to look at, and starting one can be undone', async ({ page }) => {
+  await openDemo(page);
+  await page.getByRole('button', { name: 'Nov 11 – Dec 10 Cut-off Dec 19' }).click();
+  await page.getByRole('button', { name: /^Start Dec 11/ }).click();
+  await page.getByRole('button', { name: 'Start month' }).click();
   await page.getByRole('button', { name: 'Previous month' }).click();
   await expect(page.getByText('Past month')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Record a payment' })).toBeHidden();
@@ -103,19 +138,25 @@ test('starting the next month carries over what is unpaid', async ({ page }) => 
   await expect(page.getByRole('button', { name: 'Previous month' })).toBeDisabled();
 });
 
-test('slips print four across on one page', async ({ page }) => {
+test('slips print a page for each floor', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-15T09:00:00'));
   await openDemo(page);
   await section(page, 'Slips');
   await expect(page.locator('.slip')).toHaveCount(24);
   await page.emulateMedia({ media: 'print' });
   await expect(page.getByRole('navigation')).toBeHidden();
   const pdf = await page.pdf({ path: test.info().outputPath('slips.pdf'), preferCSSPageSize: true });
-  expect(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)).toHaveLength(1);
+  expect(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)).toHaveLength(4);
   await page.emulateMedia({ media: null });
   await page.evaluate(() => (window.print = () => {}));
   await page.getByRole('button', { name: 'Print all 24' }).click();
   await section(page, 'Home');
   await expect(page.getByRole('button', { name: /Collect water payments/ })).toBeVisible();
+
+  // After the cut-off, the next month starts with water still to collect.
+  await page.clock.setFixedTime(new Date('2026-12-20T09:00:00'));
+  await page.reload();
+  await expect(page.getByRole('button', { name: /Start the next month/ })).toBeVisible();
 });
 
 test('a new account is set up from nothing', async ({ page }) => {

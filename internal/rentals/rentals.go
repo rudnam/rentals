@@ -330,7 +330,7 @@ func removeUnit(c *change, id int64, _ none) error {
 		}
 	}
 	if owed > 0 {
-		return bad("It still has %s overdue. Mark those paid or remove them first.", peso(round2(owed)))
+		return bad("It still has %s unpaid. Mark those paid or remove them first.", peso(round2(owed)))
 	}
 	for _, p := range c.book.Payments {
 		if p.UnitID == id && p.MonthID == m.ID {
@@ -588,7 +588,8 @@ func (in MonthInput) label() (string, error) {
 }
 
 // startMonth opens the next month: present readings become previous ones, and
-// what's unpaid becomes overdue.
+// what's unpaid is carried over: rent as overdue, water as due until the new
+// month's cut-off (dueBy).
 func startMonth(c *change, _ int64, in MonthInput) error {
 	label, err := in.label()
 	if err != nil {

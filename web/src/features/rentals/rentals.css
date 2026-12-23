@@ -181,6 +181,9 @@ button.item:hover strong, button.item:hover b { text-decoration: underline; text
 .overdue-item .btn { padding: 0 13px; }
 .kind { min-width: 42px; font-size: 0.875rem; color: var(--danger); }
 .kind.water { color: var(--water); }
+.last-bill { margin-top: 12px; }
+.last-bill h4 { display: flex; justify-content: space-between; font-size: 0.9375rem; font-weight: 550; }
+.last-bill h4 span { font-weight: 400; color: var(--muted); }
 .former { margin-top: 18px; }
 .former:first-child { margin-top: 0; }
 .desk table { width: 100%; border-collapse: collapse; }
@@ -209,8 +212,10 @@ button.item:hover strong, button.item:hover b { text-decoration: underline; text
 .history [data-now] { background: color-mix(in oklab, var(--surface), var(--accent) 8%); }
 
 /* ---- Slips: black on white, as they print ---- */
-.paper { container-type: inline-size; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 1100px; margin-top: 8px; padding: 14px; border: 1px solid var(--border); border-radius: 4px; background: #fff; color: #111; }
-.slip { grid-column: var(--column); grid-row: var(--line); margin: 0 -1px -1px 0 !important; padding: 10px 12px !important; border: 1px dashed #888; font-size: clamp(9px, 1.25cqi, 13px); line-height: 1.35; break-inside: avoid; }
+.sheet + .sheet { margin-top: 28px; }
+.sheet h2 { margin-bottom: 10px; }
+.paper { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 800px; padding: 14px; border: 1px solid var(--border); border-radius: 4px; background: #fff; color: #111; }
+.slip { margin: 0 -1px -1px 0 !important; padding: 14px 16px !important; border: 1px dashed #888; font-size: 0.875rem; line-height: 1.35; break-inside: avoid; }
 .slip div { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; min-height: 1.7em; padding: 2px 0; border-bottom: 1px dotted #bbb; }
 .slip dd { text-align: right; overflow-wrap: anywhere; }
 .slip div:is(:first-child, :nth-child(7)) dd { font-weight: 700; }
@@ -307,10 +312,10 @@ button.item:hover strong, button.item:hover b { text-decoration: underline; text
   .notices .grow { flex: 1 0 100%; }
 }
 
-/* Slips are laid out four across on paper, and one below another on a phone. */
+/* Slips are two across on paper, and one below another on a phone. */
 @media screen and (max-width: 860px) {
   .paper { grid-template-columns: minmax(0, 1fr); padding: 0; }
-  .slip { grid-area: auto; padding: 16px !important; font-size: 1rem; }
+  .slip { padding: 16px !important; font-size: 1rem; }
 }
 @page { size: A4 portrait; margin: 8mm; }
 @media print {
@@ -319,7 +324,8 @@ button.item:hover strong, button.item:hover b { text-decoration: underline; text
   .desk main { margin: 0; padding: 0; overflow: visible; }
   .arrive { animation: none; }
   body, .desk, .desk main { background: #fff; }
-  .paper { container-type: normal; max-width: none; margin: 0; padding: 0 1px 1px 0; border: 0; }
-  .slip { padding: 1.2mm 2mm !important; font-size: 7.2pt; line-height: 1.2; }
-  .slip div { gap: 1.5mm; min-height: 0; padding: 0.2mm 0; }
+  .sheet + .sheet { margin: 0; break-before: page; }
+  .paper { grid-auto-rows: minmax(91mm, auto); max-width: none; padding: 0 1px 1px 0; border: 0; }
+  .slip { padding: 4mm 5mm !important; font-size: 12pt; line-height: 1.3; }
+  .slip div { gap: 3mm; min-height: 0; padding: 0.9mm 0; }
 }

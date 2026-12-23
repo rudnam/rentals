@@ -14,7 +14,7 @@ type Book struct {
 	Tenancies     []Tenancy  `json:"tenancies"`
 	// Months are oldest first. Only the last one can be changed.
 	Months []Month `json:"months"`
-	// Overdue holds only what is still owed.
+	// Overdue holds what is still owed from earlier months.
 	Overdue  []OverdueItem `json:"overdue"`
 	Payments []Payment     `json:"payments"`
 }
@@ -109,6 +109,9 @@ type OverdueItem struct {
 	Amount    float64 `json:"amount"`
 	Left      float64 `json:"left"`
 	Note      string  `json:"note"`
+	// DueBy is set on last month's water, which tenants pay during the month
+	// after: this month's cut-off, until which it isn't late yet.
+	DueBy string `json:"due_by"`
 }
 
 type Payment struct {

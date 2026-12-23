@@ -1,4 +1,5 @@
 import {
+  collectingLast,
   count,
   isBilled,
   monthLabel,
@@ -6,9 +7,9 @@ import {
   nextTask,
   paysRent,
   peso,
+  rowsOf,
   shortDate,
   sum,
-  type Kind,
   type Payment,
 } from './book';
 import { useDesk, type Filter } from './desk';
@@ -20,11 +21,19 @@ export function Home() {
   const { book, month, rows, current, ask, go, goMonth, open, setList, setWaterTab } = desk;
   const task = nextTask(book, month, rows);
   const paid = book.payments.filter((p) => p.month_id === month.id);
-  const got = (kind: Kind) => sum(paid.filter((p) => p.kind === kind && p.overdue_id === null), (p) => p.amount);
+  const rentGot = sum(paid.filter((p) => p.kind === 'rent' && p.overdue_id === null), (p) => p.amount);
   const renters = rows.filter(paysRent);
   const billed = rows.filter(isBilled);
+  // Until this month's water is billed, last month's is what's coming in.
+  const last = collectingLast(book, month);
+  const waterMonth = last ?? month;
+  const waterRows = last ? rowsOf(book, last).filter(isBilled) : billed;
+  const waterGot = sum(
+    book.payments.filter((p) => p.kind === 'water' && (p.overdue_id === null ? p.month_id === waterMonth.id : p.overdue_month === waterMonth.name)),
+    (p) => p.amount,
+  );
   const rentIn = renters.filter((r) => !r.um.rent_charge.left).length;
-  const waterIn = billed.filter((r) => !r.um.water_charge.left && r.um.water_charge.due > 0).length;
+  const waterIn = waterRows.filter((r) => !r.um.water_charge.left && r.um.water_charge.due > 0).length;
   const vacant = rows.filter((r) => r.vacant).length;
   const owing = rows.filter((r) => r.owed).sort((a, b) => b.owed - a.owed);
   const latest = [...paid].sort(newestFirst).slice(0, 5);
@@ -80,7 +89,7 @@ export function Home() {
         <div className="figures">
           <Figure
             name="Rent received"
-            value={got('rent')}
+            value={rentGot}
             note={`${rentIn} of ${count(renters.length, 'unit')}${vacant ? `, ${vacant} vacant` : ''}`}
             part={[rentIn, renters.length]}
             className="rent"
@@ -88,10 +97,10 @@ export function Home() {
           />
           {billed.length > 0 && (
             <Figure
-              name="Water received"
-              value={got('water')}
-              note={`${waterIn} of ${count(billed.length, 'unit')}`}
-              part={[waterIn, billed.length]}
+              name={last ? `Water received, ${last.name} bill` : 'Water received'}
+              value={waterGot}
+              note={`${waterIn} of ${count(waterRows.length, 'unit')}`}
+              part={[waterIn, waterRows.length]}
               className="water"
               onClick={() => see('all', 'water')}
             />
