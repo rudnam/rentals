@@ -1,5 +1,5 @@
-/* The introduction page (landing.html). Colours and type come from
-   styles.css, so it looks like the app. */
+/* The introduction (landing.html) and privacy (privacy.html) pages. Colours and type come from
+   styles.css, so they look like the app. */
 .landing main, .landing-bar { max-width: 1040px; margin: 0 auto; padding-left: calc(var(--space) * 1.25); padding-right: calc(var(--space) * 1.25); }
 .landing main { overflow-x: clip; }
 .landing-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 18px; padding-bottom: 18px; }
@@ -25,6 +25,16 @@
 .landing-features { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .landing-features .card { display: flex; flex-direction: column; gap: 8px; }
 .landing-close { padding: 72px 0 88px; border-top: 1px solid var(--border); display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+
+.landing-foot { padding: 20px; border-top: 1px solid var(--border); text-align: center; font-size: 0.9rem; }
+.landing-foot a { color: var(--muted); }
+
+/* A page of text. */
+.landing-text { max-width: 640px; margin: 0 auto; padding: 24px 0 72px; }
+.landing-text h1 { font-size: 2rem; line-height: 1.2; }
+.landing-text h2 { font-size: 1.1rem; margin: 28px 0 6px; }
+.landing-text p, .landing-text ul { margin: 0 0 12px; line-height: 1.6; }
+.landing-text ul { padding-left: 20px; }
 
 /* Sections fade up as they scroll into view (landing.ts adds .motion). */
 .motion .reveal { opacity: 0; transform: translateY(16px); transition: opacity 0.6s ease, transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1); }
