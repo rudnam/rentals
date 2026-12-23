@@ -53,7 +53,7 @@ var sampleUnits = []seedUnit{
 	{code: "BA-1E", group: "ba-water", hasWater: true, baseRent: 5500, moveIn: "Jul 31 '23", prevReading: 1233, present: 1239, waterPaidDate: "Nov 29", waterPaidAmt: 336, rentPaidDate: "Nov 29", rentPaidAmt: 5500, overdues: []seedOverdue{
 		{kind: "rent", period: "Jul '22", amount: 5500},
 		{kind: "rent", period: "Apr '23", amount: 5500},
-		{kind: "rent", period: "Aug '26", amount: 1000, note: "Bal 1k"},
+		{kind: "rent", period: "Aug '26", amount: 1000, note: "bal"},
 	}},
 	{code: "BA-1F", group: "ba-water", hasWater: true, baseRent: 6500, moveIn: "Aug 30", prevReading: 914, present: 920, waterPaidDate: "Dec 4", waterPaidAmt: 500, rentPaidDate: "Dec 4", rentPaidAmt: 6500, overdues: []seedOverdue{
 		{kind: "water", period: "May '26", amount: 70},
@@ -169,77 +169,54 @@ var sampleUnits = []seedUnit{
 	{code: "EPh502", group: "gp-eton", baseRent: 0, notes: "Eton Penthouse 502"},
 }
 
-// Filler seeds a new demo account with realistic Bagong Anyo & rental units.
+// Filler seeds a new demo account with sample properties and units, in one
+// month, with its readings, bills, rent payments and overdue balances.
 func Filler(st *rentals.Store) func(ctx context.Context, userID int64, lang string, zone *time.Location) error {
 	return func(ctx context.Context, userID int64, lang string, zone *time.Location) error {
-		period, err := st.CreatePeriod(ctx, userID, rentals.CreatePeriodInput{
-			Label:      "Nov 11 - Dec 10",
-			CutOffDate: "Dec 19",
-			MW1ACum:    33,
-			MW1AAmount: 1476,
-			MW2ACum:    39,
-			MW2AAmount: 1868,
-			MW3ACum:    30,
-			MW3AAmount: 1281,
-			MW4ACum:    34,
-			MW4AAmount: 1542,
-		})
-		if err != nil {
-			return err
-		}
-
-		for i, su := range sampleUnits {
-			u, err := st.CreateUnit(ctx, userID, rentals.CreateUnitInput{
-				Code:          su.code,
-				PropertyGroup: su.group,
-				HasWaterMeter: su.hasWater,
-				BaseRent:      su.baseRent,
-				ParkingFee:    su.parking,
-				MoveInDate:    su.moveIn,
-				DepositNote:   su.deposit,
-				Notes:         su.notes,
-				SortOrder:     int64(i + 1),
-			})
-			if err != nil {
-				return err
-			}
-
-			if su.hasWater {
-				if _, err := st.CreateWaterReading(ctx, userID, rentals.CreateWaterReadingInput{
-					PeriodID:       period.ID,
-					UnitID:         u.ID,
-					PrevReading:    su.prevReading,
-					PresentReading: su.present,
-					PaidDate:       su.waterPaidDate,
-					PaidAmount:     su.waterPaidAmt,
-				}); err != nil {
-					return err
-				}
-			}
-
-			if su.rentPaidDate != "" || su.rentPaidAmt > 0 {
-				if _, err := st.CreateRentPayment(ctx, userID, rentals.CreateRentPaymentInput{
-					UnitID:      u.ID,
-					PeriodLabel: "Current",
-					PaidDate:    su.rentPaidDate,
-					PaidAmount:  su.rentPaidAmt,
-				}); err != nil {
-					return err
-				}
-			}
-
-			for _, od := range su.overdues {
-				if _, err := st.CreateOverdue(ctx, userID, rentals.CreateOverdueInput{
-					UnitID:      u.ID,
-					Kind:        od.kind,
-					PeriodLabel: od.period,
-					Amount:      od.amount,
-					Note:        od.note,
-				}); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
+		return st.Seed(ctx, userID, sample())
 	}
+}
+
+// sample dates everything around Nov 11 - Dec 10, 2026. The water payments
+// noted with the units were for the month before, so they aren't recorded.
+func sample() rentals.Seed {
+	seed := rentals.Seed{
+		Month: rentals.MonthInput{StartsOn: "2026-11-11", EndsOn: "2026-12-10", CutOffOn: "2026-12-19"},
+		Bills: []rentals.WaterBill{
+			{Name: "1A", Usage: 33, Amount: 1476},
+			{Name: "2A", Usage: 39, Amount: 1868},
+			{Name: "3A", Usage: 30, Amount: 1281},
+			{Name: "4A", Usage: 34, Amount: 1542},
+		},
+	}
+	names := map[string]string{
+		"ba-water": "Bagong Anyo 1A–4F", "ba-rent": "Bagong Anyo Ba-A–F", "lh": "Lifehomes", "dma": "DMA", "gp-eton": "Govs Place & Eton",
+	}
+	floors := map[byte]string{'1': "1st floor", '2': "2nd floor", '3': "3rd floor", '4': "4th floor"}
+	for _, su := range sampleUnits {
+		u := rentals.SeedUnit{Property: names[su.group]}
+		u.Code, u.Rent, u.Extra, u.Notes, u.MovedIn, u.Deposit = su.code, su.baseRent, su.parking, su.notes, su.moveIn, su.deposit
+		u.Water, u.Reading = "own", su.prevReading
+		if su.parking > 0 {
+			u.ExtraLabel = "Motor"
+		}
+		if su.hasWater {
+			u.Present = &su.present
+			u.Water, u.Section = "common", "Building"
+			if floor, ok := floors[su.code[len(su.code)-2]]; ok {
+				u.Water, u.Section = "billed", floor
+			}
+		}
+		if su.rentPaidAmt > 0 {
+			u.RentPaid = su.rentPaidAmt
+			if d, err := time.Parse("Jan 2 2006", su.rentPaidDate+" 2026"); err == nil {
+				u.RentPaidOn = d.Format(time.DateOnly)
+			}
+		}
+		for _, o := range su.overdues {
+			u.Overdue = append(u.Overdue, rentals.OverdueInput{Kind: o.kind, Month: o.period, Amount: o.amount, Note: o.note})
+		}
+		seed.Units = append(seed.Units, u)
+	}
+	return seed
 }

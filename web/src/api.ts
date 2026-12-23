@@ -5,25 +5,9 @@ import { language } from './language';
 // The JSON types come from the Go server (each feature's api.go), generated
 // by scripts/gen.sh into gen/, so they can't drift from it.
 import type { AuthOptions, Me } from './gen/account';
-import type {
-  BillingPeriod,
-  Dashboard,
-  OverdueItem,
-  RentPayment,
-  Unit,
-  WaterReading,
-} from './gen/rentals';
+import type { Book } from './gen/rentals';
 
-export type {
-  AuthOptions,
-  BillingPeriod,
-  Dashboard,
-  Me,
-  OverdueItem,
-  RentPayment,
-  Unit,
-  WaterReading,
-};
+export type { AuthOptions, Me };
 
 /** An error response from the API; message is safe to show the user. */
 export class ApiError extends Error {
@@ -50,6 +34,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return data as T;
 }
 
+/** One change to the book, e.g. ['DELETE', '/payments/3']; README lists them. */
+export type BookChange = [method: 'POST' | 'PUT' | 'DELETE', path: string, input?: unknown];
+
 export const api = {
   me: () => request<Me>('GET', '/api/me'),
   signUp: (email: string, password: string) => request<Me>('POST', '/api/signup', { email, password }),
@@ -61,74 +48,9 @@ export const api = {
   forgotPassword: (email: string) => request<void>('POST', '/api/password/forgot', { email }),
   resetPassword: (token: string, password: string) => request<Me>('POST', '/api/password/reset', { token, password }),
 
-  dashboard: () => request<Dashboard>('GET', '/api/rentals/dashboard'),
-  createPeriod: (input: { label: string; cut_off_date: string }) =>
-    request<BillingPeriod>('POST', '/api/rentals/periods', input),
-  updatePeriod: (
-    id: number,
-    input: {
-      label: string;
-      cut_off_date: string;
-      mw_1a_cum: number;
-      mw_1a_amount: number;
-      mw_2a_cum: number;
-      mw_2a_amount: number;
-      mw_3a_cum: number;
-      mw_3a_amount: number;
-      mw_4a_cum: number;
-      mw_4a_amount: number;
-    },
-  ) => request<void>('PUT', `/api/rentals/periods/${id}`, input),
-  updateReading: (
-    id: number,
-    input: {
-      prev_reading: number;
-      present_reading: number;
-      paid_date: string;
-      paid_amount: number;
-    },
-  ) => request<void>('PUT', `/api/rentals/readings/${id}`, input),
-  createUnit: (input: {
-    code: string;
-    property_group: string;
-    has_water_meter: boolean;
-    base_rent: number;
-    parking_fee: number;
-    move_in_date: string;
-    deposit_note: string;
-    notes: string;
-    sort_order: number;
-  }) => request<Unit>('POST', '/api/rentals/units', input),
-  updateUnit: (
-    id: number,
-    input: {
-      code: string;
-      property_group: string;
-      has_water_meter: boolean;
-      base_rent: number;
-      parking_fee: number;
-      move_in_date: string;
-      deposit_note: string;
-      notes: string;
-      sort_order: number;
-    },
-  ) => request<void>('PUT', `/api/rentals/units/${id}`, input),
-  createRentPayment: (input: {
-    unit_id: number;
-    period_label: string;
-    paid_date: string;
-    paid_amount: number;
-    note: string;
-  }) => request<RentPayment>('POST', '/api/rentals/rent-payments', input),
-  createOverdue: (input: {
-    unit_id: number;
-    kind: 'water' | 'rent';
-    period_label: string;
-    amount: number;
-    note: string;
-  }) => request<OverdueItem>('POST', '/api/rentals/overdue', input),
-  payOverdue: (id: number) => request<void>('POST', `/api/rentals/overdue/${id}/pay`),
-  unpayOverdue: (id: number) => request<void>('POST', `/api/rentals/overdue/${id}/unpay`),
+  book: () => request<Book>('GET', '/api/rentals/book'),
+  /** Every change to the book answers with the whole book after it. */
+  changeBook: ([method, path, input]: BookChange) => request<Book>(method, `/api/rentals${path}`, input),
 };
 
 export function errorMessage(err: unknown): string {

@@ -127,8 +127,8 @@ The code is split by **feature**: each one owns its SQL, HTTP handlers and page.
 | `internal/httpx/` | HTTP plumbing every feature shares: handlers that return errors, JSON in and out, middleware (security headers, CSRF origin check, logging, panic recovery), rate limiting. |
 | `internal/account/` | Feature: sign-up, sign-in, sessions and the `RequireUser` middleware; also Sign in with Google (`google.go`), confirming emails (`verify.go`), password reset (`reset.go`), demo accounts (`demo.go`) and an Android app's bearer-token sign-in (`app.go`). |
 | `internal/mailer/` | Sends the app's emails over SMTP (`SMTP_*`). |
-| `internal/demo/` | Fills a demo account with sample data: the example's notes, in English and Japanese. Fill your own feature's instead. |
-| `internal/notes/` | Feature: **the example**. A per-user list of notes. |
+| `internal/demo/` | Fills a demo account with sample properties, units and one month of readings, bills and payments. |
+| `internal/rentals/` | Feature: the landlord's book. `book.go` reads it all and works out rates and what is owed, `rentals.go` has each change, `http.go` the routes. |
 | `internal/server/` | Wires the features into one handler; serves the web app and the Android app's APK (`download.go`, which reads the APK's version in `apkversion.go`). Its tests run the whole API against a real database (a fresh SQLite file per test). |
 | `internal/testdb/` | Gives each test an empty, migrated database file of its own, so plain `go test ./...` runs every test. |
 | `web/src/` | The React app: `api.ts` (typed API client), `App.tsx` (sign-in gate), `components/`, and `features/<name>/` pages. `i18n.tsx`, `language.ts` and `locales/ja.ts` translate it (below). |
@@ -190,9 +190,18 @@ Delete `internal/notes/`, the `notes` table in `internal/db/migrations/001_init.
 | POST | `/api/password/forgot` | – | Body `{email}`. `204` whether or not an account uses it; if one does, a link to `/app/#/reset?token=…` is emailed (at most one a minute). `404` without the `SMTP_*` settings. Rate-limited like sign-in. |
 | POST | `/api/password/reset` | – | Body `{token, password}`, the token from that link (single use, an hour). Sets the password, confirms the email, ends every other session and signs in: returns `/api/me`'s answer. `400` if the link expired or was used. |
 | POST | `/api/auth/app-token` | – | For the Android app: trades the one-time code from Google sign-in in the phone's browser for a session token (`internal/account/app.go`). |
-| GET | `/api/notes` | user | `[{id, body, created_at}]`, newest first |
-| POST | `/api/notes` | user | `201` and the note. Body `{body}`. |
-| DELETE | `/api/notes/{id}` | user | `204`, or `404` |
+| GET | `/api/rentals/book` | user | The whole book: `{water_provider, properties, units, tenancies, months, overdue, payments}` (`internal/rentals/api.go`). Months are oldest first, with each unit's reading, usage and what it owes worked out. |
+| … | `/api/rentals/…` | user | Every change below answers `200` with the whole book after it, `404` for anything not the user's, and `400` with the reason when refused. Only the latest month can change. |
+| PUT | `…/settings` | user | Body `{water_provider}` |
+| POST, PUT, DELETE | `…/properties`, `…/properties/{id}` | user | Body `{name}`. Deleting needs it to have no units. |
+| POST, PUT, DELETE | `…/units`, `…/units/{id}` | user | Body `{code, property_id, section, water, rent, extra, extra_label, notes, moved_in, deposit}`, and `{vacant, reading}` when adding. Earlier months keep a deleted unit; `POST …/units/{id}/restore` undoes it within the month. |
+| PUT | `…/units/{id}/reading` | user | Body `{previous, present, replaced_usage}`; `present` is `null` until read |
+| POST | `…/units/{id}/move-out`, `…/move-in`, `…/undo-move` | user | Bodies `{date, reading, water_owed, rent_owed}`, `{date, reading, rent, extra, extra_label, first_rent, deposit}` and none |
+| POST, PUT, DELETE | `…/months`, `…/months/{id}` | user | Body `{starts_on, ends_on, cut_off_on}`. Starting one carries over what is unpaid as overdue; deleting the latest undoes that while it has no payments or moves. |
+| PUT | `…/months/{id}/bills` | user | Body `{bills: [{name, usage, amount}]}`, the month's whole list of main meters |
+| POST | `…/months/{id}/slips-printed` | user | Marks the month's slips as printed |
+| POST, PUT, DELETE | `…/payments`, `…/payments/{id}` | user | Body `{unit_id, kind, overdue_id, amount, paid_on}`: for this month's `rent` or `water`, or an overdue item |
+| POST, PUT, DELETE | `…/overdue`, `…/overdue/{id}` | user | Body `{unit_id, kind, month, amount, note}` |
 | GET | `/api/downloads` | – | `{android: {url, size, updated, version, version_name, changelog?} \| null}`: the APK, while there is one (`ANDROID_APK`). `version` is its `versionCode`, which the app compares with its own. `?since=<versionCode>` keeps only the `changelog` entries newer than that. |
 | GET | `/download/rentals.apk` | – | The Android app, or `404` |
 | GET | `/healthz` | – | `{status: "ok", version}` if the database is reachable, else `503` |

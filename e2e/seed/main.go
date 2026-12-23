@@ -5,8 +5,7 @@
 //	go run ./e2e/seed -url http://server:8080 -email preview@example.com -password preview-password
 //
 // It goes through the API, as a user would, so it needs no access to the
-// database and keeps working as the schema changes. When you replace the
-// example feature, replace what this adds too.
+// database and keeps working as the schema changes.
 package main
 
 import (
@@ -17,17 +16,11 @@ import (
 	"log"
 	"net/http"
 	"net/http/cookiejar"
+	"strings"
 	"time"
-)
 
-// notes are added oldest first, so the list shows the last one at the top.
-var notes = []string{
-	"Welcome! This preview starts with a few sample notes.",
-	"Groceries: eggs, rice, miso, spring onions",
-	"Book the dentist for next month",
-	"Idea: a weekly summary email",
-	"Call the bank about the card replacement",
-}
+	"github.com/rudnam/rentals/internal/rentals"
+)
 
 func main() {
 	base := flag.String("url", "http://localhost:8080", "the app's address")
@@ -38,15 +31,27 @@ func main() {
 	jar, _ := cookiejar.New(nil)
 	c := &client{base: *base, http: &http.Client{Jar: jar, Timeout: 30 * time.Second}}
 	c.must("POST", "/api/login", map[string]string{"email": *email, "password": *password})
-	for _, body := range notes {
-		c.must("POST", "/api/notes", map[string]string{"body": body})
+	c.must("POST", "/api/rentals/months", map[string]string{"starts_on": "2026-11-11", "ends_on": "2026-12-10", "cut_off_on": "2026-12-19"})
+	c.must("POST", "/api/rentals/properties", map[string]string{"name": "Sample building"})
+	property := c.book.Properties[0].ID
+	units := []string{"1A", "1B", "2A", "2B"}
+	for i, code := range units {
+		c.must("POST", "/api/rentals/units", map[string]any{
+			"code": code, "property_id": property, "section": "Floor " + code[:1], "water": "billed",
+			"rent": 6000 + 500*i, "reading": 100 * i, "vacant": code == "2B",
+		})
+		unit := c.book.Units[len(c.book.Units)-1].ID
+		c.must("PUT", fmt.Sprintf("/api/rentals/units/%d/reading", unit), map[string]any{"previous": 100 * i, "present": 100*i + 5 + i})
 	}
-	fmt.Printf("Added %d sample notes for %s\n", len(notes), *email)
+	bills := []map[string]any{{"name": "Main", "usage": 26, "amount": 1170}}
+	c.must("PUT", fmt.Sprintf("/api/rentals/months/%d/bills", c.book.Months[0].ID), map[string]any{"bills": bills})
+	fmt.Printf("Added a month with %d sample units for %s\n", len(units), *email)
 }
 
 type client struct {
 	base string
 	http *http.Client
+	book rentals.Book // as the last change left it
 }
 
 // must sends body as JSON and stops the program on anything but a 2xx. The
@@ -71,5 +76,11 @@ func (c *client) must(method, path string, body any) {
 		var e struct{ Error string }
 		_ = json.NewDecoder(res.Body).Decode(&e)
 		log.Fatalf("%s %s: %s %s", method, path, res.Status, e.Error)
+	}
+	if strings.HasPrefix(path, "/api/rentals/") {
+		c.book = rentals.Book{}
+		if err := json.NewDecoder(res.Body).Decode(&c.book); err != nil {
+			log.Fatal(err)
+		}
 	}
 }

@@ -11,82 +11,104 @@ import (
 	"time"
 )
 
-const createBillingPeriod = `-- name: CreateBillingPeriod :one
-INSERT INTO billing_periods (
-    user_id, label, cut_off_date,
-    mw_1a_cum, mw_1a_amount, mw_2a_cum, mw_2a_amount,
-    mw_3a_cum, mw_3a_amount, mw_4a_cum, mw_4a_amount, created_at
-)
+const createOverdueItem = `-- name: CreateOverdueItem :exec
+
+INSERT INTO overdue_items (user_id, unit_id, tenancy_id, kind, period_label, amount, note, charge_period_id, origin, created_at)
 VALUES (
-    ?1, ?2, ?3,
-    ?4, ?5, ?6, ?7,
-    ?8, ?9, ?10, ?11, ?12
+    ?1, ?2, ?3, ?4, ?5,
+    ?6, ?7, ?8, ?9, ?10
 )
-RETURNING id
-`
-
-type CreateBillingPeriodParams struct {
-	UserID     int64
-	Label      string
-	CutOffDate string
-	Mw1aCum    float64
-	Mw1aAmount float64
-	Mw2aCum    float64
-	Mw2aAmount float64
-	Mw3aCum    float64
-	Mw3aAmount float64
-	Mw4aCum    float64
-	Mw4aAmount float64
-	CreatedAt  time.Time
-}
-
-func (q *Queries) CreateBillingPeriod(ctx context.Context, arg CreateBillingPeriodParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, createBillingPeriod,
-		arg.UserID,
-		arg.Label,
-		arg.CutOffDate,
-		arg.Mw1aCum,
-		arg.Mw1aAmount,
-		arg.Mw2aCum,
-		arg.Mw2aAmount,
-		arg.Mw3aCum,
-		arg.Mw3aAmount,
-		arg.Mw4aCum,
-		arg.Mw4aAmount,
-		arg.CreatedAt,
-	)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
-}
-
-const createOverdueItem = `-- name: CreateOverdueItem :one
-INSERT INTO overdue_items (user_id, unit_id, kind, period_label, amount, note, created_at)
-VALUES (
-    ?1, ?2, ?3,
-    ?4, ?5, ?6, ?7
-)
-RETURNING id
 `
 
 type CreateOverdueItemParams struct {
-	UserID      int64
-	UnitID      int64
-	Kind        string
-	PeriodLabel string
-	Amount      float64
-	Note        string
-	CreatedAt   time.Time
+	UserID         int64
+	UnitID         int64
+	TenancyID      sql.NullInt64
+	Kind           string
+	PeriodLabel    string
+	Amount         float64
+	Note           string
+	ChargePeriodID sql.NullInt64
+	Origin         string
+	CreatedAt      time.Time
 }
 
-func (q *Queries) CreateOverdueItem(ctx context.Context, arg CreateOverdueItemParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, createOverdueItem,
+// Overdue items and payments.
+func (q *Queries) CreateOverdueItem(ctx context.Context, arg CreateOverdueItemParams) error {
+	_, err := q.db.ExecContext(ctx, createOverdueItem,
 		arg.UserID,
 		arg.UnitID,
+		arg.TenancyID,
 		arg.Kind,
 		arg.PeriodLabel,
 		arg.Amount,
 		arg.Note,
+		arg.ChargePeriodID,
+		arg.Origin,
+		arg.CreatedAt,
+	)
+	return err
+}
+
+const createPayment = `-- name: CreatePayment :exec
+INSERT INTO payments (user_id, unit_id, period_id, tenancy_id, overdue_id, kind, amount, paid_on, created_at)
+VALUES (
+    ?1, ?2, ?3, ?4, ?5,
+    ?6, ?7, ?8, ?9
+)
+`
+
+type CreatePaymentParams struct {
+	UserID    int64
+	UnitID    int64
+	PeriodID  int64
+	TenancyID sql.NullInt64
+	OverdueID sql.NullInt64
+	Kind      string
+	Amount    float64
+	PaidOn    string
+	CreatedAt time.Time
+}
+
+func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) error {
+	_, err := q.db.ExecContext(ctx, createPayment,
+		arg.UserID,
+		arg.UnitID,
+		arg.PeriodID,
+		arg.TenancyID,
+		arg.OverdueID,
+		arg.Kind,
+		arg.Amount,
+		arg.PaidOn,
+		arg.CreatedAt,
+	)
+	return err
+}
+
+const createPeriod = `-- name: CreatePeriod :one
+
+INSERT INTO billing_periods (user_id, label, starts_on, ends_on, cut_off_date, created_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+RETURNING id
+`
+
+type CreatePeriodParams struct {
+	UserID     int64
+	Label      string
+	StartsOn   string
+	EndsOn     string
+	CutOffDate string
+	CreatedAt  time.Time
+}
+
+// Months.
+func (q *Queries) CreatePeriod(ctx context.Context, arg CreatePeriodParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, createPeriod,
+		arg.UserID,
+		arg.Label,
+		arg.StartsOn,
+		arg.EndsOn,
+		arg.CutOffDate,
 		arg.CreatedAt,
 	)
 	var id int64
@@ -94,34 +116,53 @@ func (q *Queries) CreateOverdueItem(ctx context.Context, arg CreateOverdueItemPa
 	return id, err
 }
 
-const createRentPayment = `-- name: CreateRentPayment :one
-INSERT INTO rent_payments (user_id, unit_id, period_label, paid_date, paid_amount, note, updated_at)
+const createProperty = `-- name: CreateProperty :one
+INSERT INTO properties (user_id, name, created_at)
+VALUES (?1, ?2, ?3)
+RETURNING id
+`
+
+type CreatePropertyParams struct {
+	UserID    int64
+	Name      string
+	CreatedAt time.Time
+}
+
+func (q *Queries) CreateProperty(ctx context.Context, arg CreatePropertyParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, createProperty, arg.UserID, arg.Name, arg.CreatedAt)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const createTenancy = `-- name: CreateTenancy :one
+INSERT INTO tenancies (user_id, unit_id, moved_in, deposit, start_period_id, start_usage, first_rent)
 VALUES (
-    ?1, ?2, ?3,
-    ?4, ?5, ?6, ?7
+    ?1, ?2, ?3, ?4,
+    ?5, ?6, ?7
 )
 RETURNING id
 `
 
-type CreateRentPaymentParams struct {
-	UserID      int64
-	UnitID      int64
-	PeriodLabel string
-	PaidDate    string
-	PaidAmount  float64
-	Note        string
-	UpdatedAt   time.Time
+type CreateTenancyParams struct {
+	UserID        int64
+	UnitID        int64
+	MovedIn       string
+	Deposit       string
+	StartPeriodID sql.NullInt64
+	StartUsage    float64
+	FirstRent     sql.NullFloat64
 }
 
-func (q *Queries) CreateRentPayment(ctx context.Context, arg CreateRentPaymentParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, createRentPayment,
+func (q *Queries) CreateTenancy(ctx context.Context, arg CreateTenancyParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, createTenancy,
 		arg.UserID,
 		arg.UnitID,
-		arg.PeriodLabel,
-		arg.PaidDate,
-		arg.PaidAmount,
-		arg.Note,
-		arg.UpdatedAt,
+		arg.MovedIn,
+		arg.Deposit,
+		arg.StartPeriodID,
+		arg.StartUsage,
+		arg.FirstRent,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -129,39 +170,41 @@ func (q *Queries) CreateRentPayment(ctx context.Context, arg CreateRentPaymentPa
 }
 
 const createUnit = `-- name: CreateUnit :one
-INSERT INTO units (user_id, code, property_group, has_water_meter, base_rent, parking_fee, move_in_date, deposit_note, notes, sort_order, created_at)
+
+INSERT INTO units (user_id, code, property_group, property_id, section, water, base_rent, parking_fee, extra_label, notes, sort_order, created_at)
 VALUES (
-    ?1, ?2, ?3, ?4,
-    ?5, ?6, ?7, ?8,
-    ?9, ?10, ?11
+    ?1, ?2, '', ?3, ?4, ?5,
+    ?6, ?7, ?8, ?9,
+    ?10, ?11
 )
 RETURNING id
 `
 
 type CreateUnitParams struct {
-	UserID        int64
-	Code          string
-	PropertyGroup string
-	HasWaterMeter int64
-	BaseRent      float64
-	ParkingFee    float64
-	MoveInDate    string
-	DepositNote   string
-	Notes         string
-	SortOrder     int64
-	CreatedAt     time.Time
+	UserID     int64
+	Code       string
+	PropertyID sql.NullInt64
+	Section    string
+	Water      string
+	BaseRent   float64
+	ParkingFee float64
+	ExtraLabel string
+	Notes      string
+	SortOrder  int64
+	CreatedAt  time.Time
 }
 
+// Units and tenants. property_group is only for the previous release.
 func (q *Queries) CreateUnit(ctx context.Context, arg CreateUnitParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, createUnit,
 		arg.UserID,
 		arg.Code,
-		arg.PropertyGroup,
-		arg.HasWaterMeter,
+		arg.PropertyID,
+		arg.Section,
+		arg.Water,
 		arg.BaseRent,
 		arg.ParkingFee,
-		arg.MoveInDate,
-		arg.DepositNote,
+		arg.ExtraLabel,
 		arg.Notes,
 		arg.SortOrder,
 		arg.CreatedAt,
@@ -171,89 +214,202 @@ func (q *Queries) CreateUnit(ctx context.Context, arg CreateUnitParams) (int64, 
 	return id, err
 }
 
-const createWaterReading = `-- name: CreateWaterReading :one
-INSERT INTO water_readings (user_id, period_id, unit_id, prev_reading, present_reading, paid_date, paid_amount)
+const createUnitMonth = `-- name: CreateUnitMonth :exec
+INSERT INTO unit_months (user_id, period_id, unit_id, tenancy_id, previous_reading, present_reading, water, rent, extra)
 VALUES (
-    ?1, ?2, ?3,
-    ?4, ?5, ?6, ?7
+    ?1, ?2, ?3, ?4, ?5,
+    ?6, ?7, ?8, ?9
 )
-ON CONFLICT (period_id, unit_id) DO UPDATE SET
-    prev_reading = excluded.prev_reading,
-    present_reading = excluded.present_reading,
-    paid_date = excluded.paid_date,
-    paid_amount = excluded.paid_amount
-RETURNING id
 `
 
-type CreateWaterReadingParams struct {
-	UserID         int64
-	PeriodID       int64
-	UnitID         int64
-	PrevReading    float64
-	PresentReading float64
-	PaidDate       string
-	PaidAmount     float64
+type CreateUnitMonthParams struct {
+	UserID          int64
+	PeriodID        int64
+	UnitID          int64
+	TenancyID       sql.NullInt64
+	PreviousReading float64
+	PresentReading  sql.NullFloat64
+	Water           string
+	Rent            float64
+	Extra           float64
 }
 
-func (q *Queries) CreateWaterReading(ctx context.Context, arg CreateWaterReadingParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, createWaterReading,
+func (q *Queries) CreateUnitMonth(ctx context.Context, arg CreateUnitMonthParams) error {
+	_, err := q.db.ExecContext(ctx, createUnitMonth,
 		arg.UserID,
 		arg.PeriodID,
 		arg.UnitID,
-		arg.PrevReading,
+		arg.TenancyID,
+		arg.PreviousReading,
 		arg.PresentReading,
-		arg.PaidDate,
-		arg.PaidAmount,
+		arg.Water,
+		arg.Rent,
+		arg.Extra,
 	)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
+	return err
 }
 
-const listBillingPeriods = `-- name: ListBillingPeriods :many
-SELECT id, label, cut_off_date, mw_1a_cum, mw_1a_amount, mw_2a_cum, mw_2a_amount, mw_3a_cum, mw_3a_amount, mw_4a_cum, mw_4a_amount, created_at
-FROM billing_periods
-WHERE user_id = ?1
-ORDER BY id DESC
+const createWaterBill = `-- name: CreateWaterBill :exec
+INSERT INTO water_bills (user_id, period_id, name, usage, amount)
+VALUES (?1, ?2, ?3, ?4, ?5)
 `
 
-type ListBillingPeriodsRow struct {
-	ID         int64
-	Label      string
-	CutOffDate string
-	Mw1aCum    float64
-	Mw1aAmount float64
-	Mw2aCum    float64
-	Mw2aAmount float64
-	Mw3aCum    float64
-	Mw3aAmount float64
-	Mw4aCum    float64
-	Mw4aAmount float64
-	CreatedAt  time.Time
+type CreateWaterBillParams struct {
+	UserID   int64
+	PeriodID int64
+	Name     string
+	Usage    float64
+	Amount   float64
 }
 
-func (q *Queries) ListBillingPeriods(ctx context.Context, userID int64) ([]ListBillingPeriodsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listBillingPeriods, userID)
+func (q *Queries) CreateWaterBill(ctx context.Context, arg CreateWaterBillParams) error {
+	_, err := q.db.ExecContext(ctx, createWaterBill,
+		arg.UserID,
+		arg.PeriodID,
+		arg.Name,
+		arg.Usage,
+		arg.Amount,
+	)
+	return err
+}
+
+const deleteOverdueItem = `-- name: DeleteOverdueItem :exec
+DELETE FROM overdue_items WHERE id = ?1 AND user_id = ?2
+`
+
+type DeleteOverdueItemParams struct {
+	ID     int64
+	UserID int64
+}
+
+func (q *Queries) DeleteOverdueItem(ctx context.Context, arg DeleteOverdueItemParams) error {
+	_, err := q.db.ExecContext(ctx, deleteOverdueItem, arg.ID, arg.UserID)
+	return err
+}
+
+const deletePayment = `-- name: DeletePayment :exec
+DELETE FROM payments WHERE id = ?1 AND user_id = ?2
+`
+
+type DeletePaymentParams struct {
+	ID     int64
+	UserID int64
+}
+
+func (q *Queries) DeletePayment(ctx context.Context, arg DeletePaymentParams) error {
+	_, err := q.db.ExecContext(ctx, deletePayment, arg.ID, arg.UserID)
+	return err
+}
+
+const deletePeriod = `-- name: DeletePeriod :exec
+DELETE FROM billing_periods WHERE id = ?1 AND user_id = ?2
+`
+
+type DeletePeriodParams struct {
+	ID     int64
+	UserID int64
+}
+
+func (q *Queries) DeletePeriod(ctx context.Context, arg DeletePeriodParams) error {
+	_, err := q.db.ExecContext(ctx, deletePeriod, arg.ID, arg.UserID)
+	return err
+}
+
+const deleteProperty = `-- name: DeleteProperty :exec
+DELETE FROM properties WHERE id = ?1 AND user_id = ?2
+`
+
+type DeletePropertyParams struct {
+	ID     int64
+	UserID int64
+}
+
+func (q *Queries) DeleteProperty(ctx context.Context, arg DeletePropertyParams) error {
+	_, err := q.db.ExecContext(ctx, deleteProperty, arg.ID, arg.UserID)
+	return err
+}
+
+const deleteTenancy = `-- name: DeleteTenancy :exec
+DELETE FROM tenancies WHERE id = ?1 AND user_id = ?2
+`
+
+type DeleteTenancyParams struct {
+	ID     int64
+	UserID int64
+}
+
+func (q *Queries) DeleteTenancy(ctx context.Context, arg DeleteTenancyParams) error {
+	_, err := q.db.ExecContext(ctx, deleteTenancy, arg.ID, arg.UserID)
+	return err
+}
+
+const deleteWaterBills = `-- name: DeleteWaterBills :exec
+DELETE FROM water_bills WHERE period_id = ?1 AND user_id = ?2
+`
+
+type DeleteWaterBillsParams struct {
+	PeriodID int64
+	UserID   int64
+}
+
+func (q *Queries) DeleteWaterBills(ctx context.Context, arg DeleteWaterBillsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteWaterBills, arg.PeriodID, arg.UserID)
+	return err
+}
+
+const getWaterProvider = `-- name: GetWaterProvider :one
+
+SELECT water_provider FROM rental_settings WHERE user_id = ?1
+`
+
+// Reading the whole book. Lists are in the order they were added.
+func (q *Queries) GetWaterProvider(ctx context.Context, userID int64) (string, error) {
+	row := q.db.QueryRowContext(ctx, getWaterProvider, userID)
+	var water_provider string
+	err := row.Scan(&water_provider)
+	return water_provider, err
+}
+
+const listOverdueItems = `-- name: ListOverdueItems :many
+SELECT id, unit_id, tenancy_id, kind, period_label, amount, note, charge_period_id, origin, paid_at
+FROM overdue_items
+WHERE user_id = ?1
+ORDER BY id
+`
+
+type ListOverdueItemsRow struct {
+	ID             int64
+	UnitID         int64
+	TenancyID      sql.NullInt64
+	Kind           string
+	PeriodLabel    string
+	Amount         float64
+	Note           string
+	ChargePeriodID sql.NullInt64
+	Origin         string
+	PaidAt         sql.NullTime
+}
+
+func (q *Queries) ListOverdueItems(ctx context.Context, userID int64) ([]ListOverdueItemsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOverdueItems, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListBillingPeriodsRow{}
+	items := []ListOverdueItemsRow{}
 	for rows.Next() {
-		var i ListBillingPeriodsRow
+		var i ListOverdueItemsRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.Label,
-			&i.CutOffDate,
-			&i.Mw1aCum,
-			&i.Mw1aAmount,
-			&i.Mw2aCum,
-			&i.Mw2aAmount,
-			&i.Mw3aCum,
-			&i.Mw3aAmount,
-			&i.Mw4aCum,
-			&i.Mw4aAmount,
-			&i.CreatedAt,
+			&i.UnitID,
+			&i.TenancyID,
+			&i.Kind,
+			&i.PeriodLabel,
+			&i.Amount,
+			&i.Note,
+			&i.ChargePeriodID,
+			&i.Origin,
+			&i.PaidAt,
 		); err != nil {
 			return nil, err
 		}
@@ -268,40 +424,228 @@ func (q *Queries) ListBillingPeriods(ctx context.Context, userID int64) ([]ListB
 	return items, nil
 }
 
-const listRentPayments = `-- name: ListRentPayments :many
-SELECT id, unit_id, period_label, paid_date, paid_amount, note, updated_at
-FROM rent_payments
+const listPayments = `-- name: ListPayments :many
+SELECT id, unit_id, period_id, tenancy_id, overdue_id, kind, amount, paid_on
+FROM payments
 WHERE user_id = ?1
-ORDER BY id DESC
+ORDER BY id
 `
 
-type ListRentPaymentsRow struct {
-	ID          int64
-	UnitID      int64
-	PeriodLabel string
-	PaidDate    string
-	PaidAmount  float64
-	Note        string
-	UpdatedAt   time.Time
+type ListPaymentsRow struct {
+	ID        int64
+	UnitID    int64
+	PeriodID  int64
+	TenancyID sql.NullInt64
+	OverdueID sql.NullInt64
+	Kind      string
+	Amount    float64
+	PaidOn    string
 }
 
-func (q *Queries) ListRentPayments(ctx context.Context, userID int64) ([]ListRentPaymentsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listRentPayments, userID)
+func (q *Queries) ListPayments(ctx context.Context, userID int64) ([]ListPaymentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPayments, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListRentPaymentsRow{}
+	items := []ListPaymentsRow{}
 	for rows.Next() {
-		var i ListRentPaymentsRow
+		var i ListPaymentsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.UnitID,
-			&i.PeriodLabel,
-			&i.PaidDate,
-			&i.PaidAmount,
-			&i.Note,
-			&i.UpdatedAt,
+			&i.PeriodID,
+			&i.TenancyID,
+			&i.OverdueID,
+			&i.Kind,
+			&i.Amount,
+			&i.PaidOn,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPeriods = `-- name: ListPeriods :many
+SELECT id, label, starts_on, ends_on, cut_off_date, slips_printed
+FROM billing_periods
+WHERE user_id = ?1
+ORDER BY id
+`
+
+type ListPeriodsRow struct {
+	ID           int64
+	Label        string
+	StartsOn     string
+	EndsOn       string
+	CutOffDate   string
+	SlipsPrinted int64
+}
+
+func (q *Queries) ListPeriods(ctx context.Context, userID int64) ([]ListPeriodsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPeriods, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPeriodsRow{}
+	for rows.Next() {
+		var i ListPeriodsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Label,
+			&i.StartsOn,
+			&i.EndsOn,
+			&i.CutOffDate,
+			&i.SlipsPrinted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProperties = `-- name: ListProperties :many
+SELECT id, name FROM properties WHERE user_id = ?1 ORDER BY id
+`
+
+type ListPropertiesRow struct {
+	ID   int64
+	Name string
+}
+
+func (q *Queries) ListProperties(ctx context.Context, userID int64) ([]ListPropertiesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listProperties, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPropertiesRow{}
+	for rows.Next() {
+		var i ListPropertiesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTenancies = `-- name: ListTenancies :many
+SELECT id, unit_id, moved_in, moved_out, deposit, start_period_id, start_usage, first_rent, end_period_id, end_reading
+FROM tenancies
+WHERE user_id = ?1
+ORDER BY id
+`
+
+type ListTenanciesRow struct {
+	ID            int64
+	UnitID        int64
+	MovedIn       string
+	MovedOut      string
+	Deposit       string
+	StartPeriodID sql.NullInt64
+	StartUsage    float64
+	FirstRent     sql.NullFloat64
+	EndPeriodID   sql.NullInt64
+	EndReading    sql.NullFloat64
+}
+
+func (q *Queries) ListTenancies(ctx context.Context, userID int64) ([]ListTenanciesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTenancies, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTenanciesRow{}
+	for rows.Next() {
+		var i ListTenanciesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UnitID,
+			&i.MovedIn,
+			&i.MovedOut,
+			&i.Deposit,
+			&i.StartPeriodID,
+			&i.StartUsage,
+			&i.FirstRent,
+			&i.EndPeriodID,
+			&i.EndReading,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnitMonths = `-- name: ListUnitMonths :many
+SELECT id, period_id, unit_id, tenancy_id, previous_reading, present_reading, replaced_usage, water, rent, extra
+FROM unit_months
+WHERE user_id = ?1
+ORDER BY id
+`
+
+type ListUnitMonthsRow struct {
+	ID              int64
+	PeriodID        int64
+	UnitID          int64
+	TenancyID       sql.NullInt64
+	PreviousReading float64
+	PresentReading  sql.NullFloat64
+	ReplacedUsage   float64
+	Water           string
+	Rent            float64
+	Extra           float64
+}
+
+func (q *Queries) ListUnitMonths(ctx context.Context, userID int64) ([]ListUnitMonthsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnitMonths, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnitMonthsRow{}
+	for rows.Next() {
+		var i ListUnitMonthsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PeriodID,
+			&i.UnitID,
+			&i.TenancyID,
+			&i.PreviousReading,
+			&i.PresentReading,
+			&i.ReplacedUsage,
+			&i.Water,
+			&i.Rent,
+			&i.Extra,
 		); err != nil {
 			return nil, err
 		}
@@ -317,24 +661,23 @@ func (q *Queries) ListRentPayments(ctx context.Context, userID int64) ([]ListRen
 }
 
 const listUnits = `-- name: ListUnits :many
-SELECT id, code, property_group, has_water_meter, base_rent, parking_fee, move_in_date, deposit_note, notes, sort_order, created_at
+SELECT id, code, property_id, section, water, base_rent, parking_fee, extra_label, notes, removed_period_id
 FROM units
 WHERE user_id = ?1
-ORDER BY sort_order ASC, id ASC
+ORDER BY sort_order, id
 `
 
 type ListUnitsRow struct {
-	ID            int64
-	Code          string
-	PropertyGroup string
-	HasWaterMeter int64
-	BaseRent      float64
-	ParkingFee    float64
-	MoveInDate    string
-	DepositNote   string
-	Notes         string
-	SortOrder     int64
-	CreatedAt     time.Time
+	ID              int64
+	Code            string
+	PropertyID      sql.NullInt64
+	Section         string
+	Water           string
+	BaseRent        float64
+	ParkingFee      float64
+	ExtraLabel      string
+	Notes           string
+	RemovedPeriodID sql.NullInt64
 }
 
 func (q *Queries) ListUnits(ctx context.Context, userID int64) ([]ListUnitsRow, error) {
@@ -349,15 +692,14 @@ func (q *Queries) ListUnits(ctx context.Context, userID int64) ([]ListUnitsRow, 
 		if err := rows.Scan(
 			&i.ID,
 			&i.Code,
-			&i.PropertyGroup,
-			&i.HasWaterMeter,
+			&i.PropertyID,
+			&i.Section,
+			&i.Water,
 			&i.BaseRent,
 			&i.ParkingFee,
-			&i.MoveInDate,
-			&i.DepositNote,
+			&i.ExtraLabel,
 			&i.Notes,
-			&i.SortOrder,
-			&i.CreatedAt,
+			&i.RemovedPeriodID,
 		); err != nil {
 			return nil, err
 		}
@@ -372,95 +714,36 @@ func (q *Queries) ListUnits(ctx context.Context, userID int64) ([]ListUnitsRow, 
 	return items, nil
 }
 
-const listUnpaidOverdueItems = `-- name: ListUnpaidOverdueItems :many
-SELECT id, unit_id, kind, period_label, amount, note, paid_at, created_at
-FROM overdue_items
-WHERE user_id = ?1 AND paid_at IS NULL
-ORDER BY id ASC
+const listWaterBills = `-- name: ListWaterBills :many
+SELECT id, period_id, name, usage, amount
+FROM water_bills
+WHERE user_id = ?1
+ORDER BY id
 `
 
-type ListUnpaidOverdueItemsRow struct {
-	ID          int64
-	UnitID      int64
-	Kind        string
-	PeriodLabel string
-	Amount      float64
-	Note        string
-	PaidAt      sql.NullTime
-	CreatedAt   time.Time
-}
-
-func (q *Queries) ListUnpaidOverdueItems(ctx context.Context, userID int64) ([]ListUnpaidOverdueItemsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listUnpaidOverdueItems, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListUnpaidOverdueItemsRow{}
-	for rows.Next() {
-		var i ListUnpaidOverdueItemsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.UnitID,
-			&i.Kind,
-			&i.PeriodLabel,
-			&i.Amount,
-			&i.Note,
-			&i.PaidAt,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listWaterReadingsByPeriod = `-- name: ListWaterReadingsByPeriod :many
-SELECT id, period_id, unit_id, prev_reading, present_reading, paid_date, paid_amount
-FROM water_readings
-WHERE user_id = ?1 AND period_id = ?2
-ORDER BY id ASC
-`
-
-type ListWaterReadingsByPeriodParams struct {
-	UserID   int64
+type ListWaterBillsRow struct {
+	ID       int64
 	PeriodID int64
+	Name     string
+	Usage    float64
+	Amount   float64
 }
 
-type ListWaterReadingsByPeriodRow struct {
-	ID             int64
-	PeriodID       int64
-	UnitID         int64
-	PrevReading    float64
-	PresentReading float64
-	PaidDate       string
-	PaidAmount     float64
-}
-
-func (q *Queries) ListWaterReadingsByPeriod(ctx context.Context, arg ListWaterReadingsByPeriodParams) ([]ListWaterReadingsByPeriodRow, error) {
-	rows, err := q.db.QueryContext(ctx, listWaterReadingsByPeriod, arg.UserID, arg.PeriodID)
+func (q *Queries) ListWaterBills(ctx context.Context, userID int64) ([]ListWaterBillsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listWaterBills, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListWaterReadingsByPeriodRow{}
+	items := []ListWaterBillsRow{}
 	for rows.Next() {
-		var i ListWaterReadingsByPeriodRow
+		var i ListWaterBillsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.PeriodID,
-			&i.UnitID,
-			&i.PrevReading,
-			&i.PresentReading,
-			&i.PaidDate,
-			&i.PaidAmount,
+			&i.Name,
+			&i.Usage,
+			&i.Amount,
 		); err != nil {
 			return nil, err
 		}
@@ -475,188 +758,317 @@ func (q *Queries) ListWaterReadingsByPeriod(ctx context.Context, arg ListWaterRe
 	return items, nil
 }
 
-const markOverduePaid = `-- name: MarkOverduePaid :execrows
-UPDATE overdue_items
-SET paid_at = ?1
-WHERE id = ?2 AND user_id = ?3
+const setMovedOut = `-- name: SetMovedOut :exec
+UPDATE tenancies SET moved_out = ?1, end_period_id = ?2, end_reading = ?3 WHERE id = ?4 AND user_id = ?5
 `
 
-type MarkOverduePaidParams struct {
+type SetMovedOutParams struct {
+	MovedOut    string
+	EndPeriodID sql.NullInt64
+	EndReading  sql.NullFloat64
+	ID          int64
+	UserID      int64
+}
+
+func (q *Queries) SetMovedOut(ctx context.Context, arg SetMovedOutParams) error {
+	_, err := q.db.ExecContext(ctx, setMovedOut,
+		arg.MovedOut,
+		arg.EndPeriodID,
+		arg.EndReading,
+		arg.ID,
+		arg.UserID,
+	)
+	return err
+}
+
+const setOverduePaidAt = `-- name: SetOverduePaidAt :exec
+UPDATE overdue_items SET paid_at = ?1 WHERE id = ?2 AND user_id = ?3
+`
+
+type SetOverduePaidAtParams struct {
 	PaidAt sql.NullTime
 	ID     int64
 	UserID int64
 }
 
-func (q *Queries) MarkOverduePaid(ctx context.Context, arg MarkOverduePaidParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, markOverduePaid, arg.PaidAt, arg.ID, arg.UserID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+func (q *Queries) SetOverduePaidAt(ctx context.Context, arg SetOverduePaidAtParams) error {
+	_, err := q.db.ExecContext(ctx, setOverduePaidAt, arg.PaidAt, arg.ID, arg.UserID)
+	return err
 }
 
-const markOverdueUnpaid = `-- name: MarkOverdueUnpaid :execrows
-UPDATE overdue_items
-SET paid_at = NULL
-WHERE id = ?1 AND user_id = ?2
+const setReading = `-- name: SetReading :exec
+UPDATE unit_months
+SET previous_reading = ?1, present_reading = ?2, replaced_usage = ?3
+WHERE id = ?4 AND user_id = ?5
 `
 
-type MarkOverdueUnpaidParams struct {
+type SetReadingParams struct {
+	PreviousReading float64
+	PresentReading  sql.NullFloat64
+	ReplacedUsage   float64
+	ID              int64
+	UserID          int64
+}
+
+func (q *Queries) SetReading(ctx context.Context, arg SetReadingParams) error {
+	_, err := q.db.ExecContext(ctx, setReading,
+		arg.PreviousReading,
+		arg.PresentReading,
+		arg.ReplacedUsage,
+		arg.ID,
+		arg.UserID,
+	)
+	return err
+}
+
+const setSlipsPrinted = `-- name: SetSlipsPrinted :exec
+UPDATE billing_periods SET slips_printed = 1 WHERE id = ?1 AND user_id = ?2
+`
+
+type SetSlipsPrintedParams struct {
 	ID     int64
 	UserID int64
 }
 
-func (q *Queries) MarkOverdueUnpaid(ctx context.Context, arg MarkOverdueUnpaidParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, markOverdueUnpaid, arg.ID, arg.UserID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+func (q *Queries) SetSlipsPrinted(ctx context.Context, arg SetSlipsPrintedParams) error {
+	_, err := q.db.ExecContext(ctx, setSlipsPrinted, arg.ID, arg.UserID)
+	return err
 }
 
-const unitBelongsToUser = `-- name: UnitBelongsToUser :one
-SELECT COUNT(*)
-FROM units
-WHERE id = ?1 AND user_id = ?2
+const setUnitMonthTerms = `-- name: SetUnitMonthTerms :exec
+UPDATE unit_months
+SET tenancy_id = ?1, water = ?2, rent = ?3, extra = ?4
+WHERE id = ?5 AND user_id = ?6
 `
 
-type UnitBelongsToUserParams struct {
-	ID     int64
-	UserID int64
+type SetUnitMonthTermsParams struct {
+	TenancyID sql.NullInt64
+	Water     string
+	Rent      float64
+	Extra     float64
+	ID        int64
+	UserID    int64
 }
 
-func (q *Queries) UnitBelongsToUser(ctx context.Context, arg UnitBelongsToUserParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, unitBelongsToUser, arg.ID, arg.UserID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
+func (q *Queries) SetUnitMonthTerms(ctx context.Context, arg SetUnitMonthTermsParams) error {
+	_, err := q.db.ExecContext(ctx, setUnitMonthTerms,
+		arg.TenancyID,
+		arg.Water,
+		arg.Rent,
+		arg.Extra,
+		arg.ID,
+		arg.UserID,
+	)
+	return err
 }
 
-const updateBillingPeriod = `-- name: UpdateBillingPeriod :execrows
-UPDATE billing_periods
-SET label = ?1,
-    cut_off_date = ?2,
-    mw_1a_cum = ?3,
-    mw_1a_amount = ?4,
-    mw_2a_cum = ?5,
-    mw_2a_amount = ?6,
-    mw_3a_cum = ?7,
-    mw_3a_amount = ?8,
-    mw_4a_cum = ?9,
-    mw_4a_amount = ?10
-WHERE id = ?11 AND user_id = ?12
+const setUnitRemoved = `-- name: SetUnitRemoved :exec
+UPDATE units SET removed_period_id = ?1 WHERE id = ?2 AND user_id = ?3
 `
 
-type UpdateBillingPeriodParams struct {
-	Label      string
-	CutOffDate string
-	Mw1aCum    float64
-	Mw1aAmount float64
-	Mw2aCum    float64
-	Mw2aAmount float64
-	Mw3aCum    float64
-	Mw3aAmount float64
-	Mw4aCum    float64
-	Mw4aAmount float64
+type SetUnitRemovedParams struct {
+	RemovedPeriodID sql.NullInt64
+	ID              int64
+	UserID          int64
+}
+
+func (q *Queries) SetUnitRemoved(ctx context.Context, arg SetUnitRemovedParams) error {
+	_, err := q.db.ExecContext(ctx, setUnitRemoved, arg.RemovedPeriodID, arg.ID, arg.UserID)
+	return err
+}
+
+const setUnitRent = `-- name: SetUnitRent :exec
+UPDATE units
+SET base_rent = ?1, parking_fee = ?2, extra_label = ?3
+WHERE id = ?4 AND user_id = ?5
+`
+
+type SetUnitRentParams struct {
+	BaseRent   float64
+	ParkingFee float64
+	ExtraLabel string
 	ID         int64
 	UserID     int64
 }
 
-func (q *Queries) UpdateBillingPeriod(ctx context.Context, arg UpdateBillingPeriodParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateBillingPeriod,
-		arg.Label,
-		arg.CutOffDate,
-		arg.Mw1aCum,
-		arg.Mw1aAmount,
-		arg.Mw2aCum,
-		arg.Mw2aAmount,
-		arg.Mw3aCum,
-		arg.Mw3aAmount,
-		arg.Mw4aCum,
-		arg.Mw4aAmount,
+func (q *Queries) SetUnitRent(ctx context.Context, arg SetUnitRentParams) error {
+	_, err := q.db.ExecContext(ctx, setUnitRent,
+		arg.BaseRent,
+		arg.ParkingFee,
+		arg.ExtraLabel,
 		arg.ID,
 		arg.UserID,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	return err
 }
 
-const updateUnit = `-- name: UpdateUnit :execrows
+const setWaterProvider = `-- name: SetWaterProvider :exec
+
+INSERT INTO rental_settings (user_id, water_provider)
+VALUES (?1, ?2)
+ON CONFLICT (user_id) DO UPDATE SET water_provider = excluded.water_provider
+`
+
+type SetWaterProviderParams struct {
+	UserID        int64
+	WaterProvider string
+}
+
+// Settings.
+func (q *Queries) SetWaterProvider(ctx context.Context, arg SetWaterProviderParams) error {
+	_, err := q.db.ExecContext(ctx, setWaterProvider, arg.UserID, arg.WaterProvider)
+	return err
+}
+
+const updateOverdueItem = `-- name: UpdateOverdueItem :exec
+UPDATE overdue_items
+SET kind = ?1, period_label = ?2, amount = ?3, note = ?4
+WHERE id = ?5 AND user_id = ?6
+`
+
+type UpdateOverdueItemParams struct {
+	Kind        string
+	PeriodLabel string
+	Amount      float64
+	Note        string
+	ID          int64
+	UserID      int64
+}
+
+func (q *Queries) UpdateOverdueItem(ctx context.Context, arg UpdateOverdueItemParams) error {
+	_, err := q.db.ExecContext(ctx, updateOverdueItem,
+		arg.Kind,
+		arg.PeriodLabel,
+		arg.Amount,
+		arg.Note,
+		arg.ID,
+		arg.UserID,
+	)
+	return err
+}
+
+const updatePayment = `-- name: UpdatePayment :exec
+UPDATE payments SET amount = ?1, paid_on = ?2 WHERE id = ?3 AND user_id = ?4
+`
+
+type UpdatePaymentParams struct {
+	Amount float64
+	PaidOn string
+	ID     int64
+	UserID int64
+}
+
+func (q *Queries) UpdatePayment(ctx context.Context, arg UpdatePaymentParams) error {
+	_, err := q.db.ExecContext(ctx, updatePayment,
+		arg.Amount,
+		arg.PaidOn,
+		arg.ID,
+		arg.UserID,
+	)
+	return err
+}
+
+const updatePeriod = `-- name: UpdatePeriod :exec
+UPDATE billing_periods
+SET label = ?1, starts_on = ?2, ends_on = ?3, cut_off_date = ?4
+WHERE id = ?5 AND user_id = ?6
+`
+
+type UpdatePeriodParams struct {
+	Label      string
+	StartsOn   string
+	EndsOn     string
+	CutOffDate string
+	ID         int64
+	UserID     int64
+}
+
+func (q *Queries) UpdatePeriod(ctx context.Context, arg UpdatePeriodParams) error {
+	_, err := q.db.ExecContext(ctx, updatePeriod,
+		arg.Label,
+		arg.StartsOn,
+		arg.EndsOn,
+		arg.CutOffDate,
+		arg.ID,
+		arg.UserID,
+	)
+	return err
+}
+
+const updateProperty = `-- name: UpdateProperty :exec
+UPDATE properties SET name = ?1 WHERE id = ?2 AND user_id = ?3
+`
+
+type UpdatePropertyParams struct {
+	Name   string
+	ID     int64
+	UserID int64
+}
+
+func (q *Queries) UpdateProperty(ctx context.Context, arg UpdatePropertyParams) error {
+	_, err := q.db.ExecContext(ctx, updateProperty, arg.Name, arg.ID, arg.UserID)
+	return err
+}
+
+const updateTenancy = `-- name: UpdateTenancy :exec
+UPDATE tenancies SET moved_in = ?1, deposit = ?2 WHERE id = ?3 AND user_id = ?4
+`
+
+type UpdateTenancyParams struct {
+	MovedIn string
+	Deposit string
+	ID      int64
+	UserID  int64
+}
+
+func (q *Queries) UpdateTenancy(ctx context.Context, arg UpdateTenancyParams) error {
+	_, err := q.db.ExecContext(ctx, updateTenancy,
+		arg.MovedIn,
+		arg.Deposit,
+		arg.ID,
+		arg.UserID,
+	)
+	return err
+}
+
+const updateUnit = `-- name: UpdateUnit :exec
 UPDATE units
 SET code = ?1,
-    property_group = ?2,
-    has_water_meter = ?3,
-    base_rent = ?4,
-    parking_fee = ?5,
-    move_in_date = ?6,
-    deposit_note = ?7,
+    property_id = ?2,
+    section = ?3,
+    water = ?4,
+    base_rent = ?5,
+    parking_fee = ?6,
+    extra_label = ?7,
     notes = ?8
 WHERE id = ?9 AND user_id = ?10
 `
 
 type UpdateUnitParams struct {
-	Code          string
-	PropertyGroup string
-	HasWaterMeter int64
-	BaseRent      float64
-	ParkingFee    float64
-	MoveInDate    string
-	DepositNote   string
-	Notes         string
-	ID            int64
-	UserID        int64
+	Code       string
+	PropertyID sql.NullInt64
+	Section    string
+	Water      string
+	BaseRent   float64
+	ParkingFee float64
+	ExtraLabel string
+	Notes      string
+	ID         int64
+	UserID     int64
 }
 
-func (q *Queries) UpdateUnit(ctx context.Context, arg UpdateUnitParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateUnit,
+func (q *Queries) UpdateUnit(ctx context.Context, arg UpdateUnitParams) error {
+	_, err := q.db.ExecContext(ctx, updateUnit,
 		arg.Code,
-		arg.PropertyGroup,
-		arg.HasWaterMeter,
+		arg.PropertyID,
+		arg.Section,
+		arg.Water,
 		arg.BaseRent,
 		arg.ParkingFee,
-		arg.MoveInDate,
-		arg.DepositNote,
+		arg.ExtraLabel,
 		arg.Notes,
 		arg.ID,
 		arg.UserID,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const updateWaterReading = `-- name: UpdateWaterReading :execrows
-UPDATE water_readings
-SET prev_reading = ?1,
-    present_reading = ?2,
-    paid_date = ?3,
-    paid_amount = ?4
-WHERE id = ?5 AND user_id = ?6
-`
-
-type UpdateWaterReadingParams struct {
-	PrevReading    float64
-	PresentReading float64
-	PaidDate       string
-	PaidAmount     float64
-	ID             int64
-	UserID         int64
-}
-
-func (q *Queries) UpdateWaterReading(ctx context.Context, arg UpdateWaterReadingParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateWaterReading,
-		arg.PrevReading,
-		arg.PresentReading,
-		arg.PaidDate,
-		arg.PaidAmount,
-		arg.ID,
-		arg.UserID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	return err
 }
