@@ -1,0 +1,272 @@
+# verify: on every push and pull request, ./verify.sh, with the browser
+#   tests' screenshots kept as the e2e-results artifact.
+# android: on every push and pull request, the native Android app: its JVM
+#   tests, which also draw every screen (kept a week as the native-screenshots
+#   artifact), Android Lint, an unsigned release APK (R8 checked) kept a week
+#   as the android-apk artifact, and an installable "Rentals Preview" APK
+#   as the rentals-preview-apk artifact. android/build.sh sign signs the
+#   release one; the release key never comes here (releases:
+#   android-release.yml). It runs beside verify and deploy doesn't wait for
+#   it: the server doesn't depend on the app, and the app is released
+#   separately, only once the whole of CI has passed.
+# On a pull request, both also attach their screenshots to the ci-pr-<number>
+#   pre-release (.github/pr-results.sh), where ./ci-results.sh fetches them.
+# deploy: on pushes to main, build the image, push it to ECR and run it on
+#   the AWS instance (rudnam/rudnam-infra). Also on demand from main: Actions
+#   → CI → Run workflow with a commit SHA redeploys that commit (a rollback);
+#   its image is reused from ECR, or rebuilt if ECR no longer has it.
+#
+# Third-party actions are pinned to commit SHAs, since the deploy job holds
+# AWS credentials; Dependabot (.github/dependabot.yml) proposes updates.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit SHA to deploy (from the commit list on main)
+        required: true
+
+jobs:
+  verify:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the ci-pr pre-release with the screenshots
+      pull-requests: write # PR artifact publishing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The Go tests' module and build caches, kept between runs so they
+      # compile only what changed. A new key every run saves the updated
+      # cache; restore-keys picks the newest one for the same go.sum and Go.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/go-mod
+            ${{ runner.temp }}/go-build
+          key: verify-go-${{ hashFiles('go.sum', 'Dockerfile') }}-${{ github.run_id }}
+          restore-keys: verify-go-${{ hashFiles('go.sum', 'Dockerfile') }}-
+      - run: ./verify.sh
+        env:
+          GO_MOD_CACHE: ${{ runner.temp }}/go-mod
+          GO_BUILD_CACHE: ${{ runner.temp }}/go-build
+      - name: Upload screenshots and failure traces
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-results
+          path: e2e/test-results/
+          if-no-files-found: ignore
+      - name: Attach screenshots to the pull request's ci-pr release
+        if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: .github/pr-results.sh e2e-results e2e/test-results
+      - name: Publish screenshots as PR artifact
+        if: always() && !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh extension install github/gh-pr-artifact --pin v0.5.1
+          python3 .github/scripts/publish-pr-screenshots.py \
+            --pr "${{ github.event.pull_request.number }}" \
+            --sha "${{ github.event.pull_request.head.sha }}" \
+            --name web-screenshots \
+            --title "Web screenshots" \
+            --mode web \
+            --root e2e/test-results
+
+  # Signs in as the github-deploy IAM user (secrets AWS_ACCESS_KEY_ID and
+  # AWS_SECRET_ACCESS_KEY), which can do nothing but assume the deploy role
+  # for an hour. The role, and everything it can touch, is defined in
+  # rudnam/rudnam-infra; the repo variables AWS_DEPLOY_ROLE_ARN and
+  # DEPLOY_BUCKET come from its outputs.
+  deploy:
+    needs: verify
+    # Runs only once the repo is set up for deploys (see rudnam-infra).
+    if: >-
+      always() && github.ref == 'refs/heads/main' && vars.AWS_DEPLOY_ROLE_ARN != '' &&
+      ((github.event_name == 'push' && needs.verify.result == 'success') ||
+       github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    # One deploy at a time; a newer one waits rather than cancelling one
+    # that's halfway through.
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    env:
+      # The app's name in rudnam-infra: its ECR repository, its folder in the
+      # deploy bucket and its Compose project on the instance (and so its
+      # database volume). Fixed, not the repository name, so renaming the
+      # repository can't break deploys; the deploy role may only touch this app.
+      APP: rentals
+      AWS_REGION: ap-southeast-2
+      SHA: ${{ inputs.sha || github.sha }}
+    steps:
+      - name: Check the commit SHA
+        run: |
+          [[ $SHA =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Not a full commit SHA: $SHA"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-duration-seconds: 3600
+          aws-region: ${{ env.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+
+      # ECR tags are immutable, so an image that's already there is exactly
+      # this commit's build.
+      - name: Is the image already in ECR?
+        id: image
+        run: |
+          if aws ecr describe-images --repository-name "$APP" --image-ids "imageTag=$SHA" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.image.outputs.exists != 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - if: steps.image.outputs.exists != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          build-args: VERSION=${{ env.SHA }}
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.APP }}:${{ env.SHA }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # The instance runs exactly the Compose files of this commit.
+      - name: Upload Compose files
+        run: |
+          dest="s3://${{ vars.DEPLOY_BUCKET }}/apps/$APP/$SHA"
+          aws s3 cp docker-compose.yml "$dest/docker-compose.yml"
+          aws s3 cp deploy/aws.yml "$dest/deploy/aws.yml"
+
+      - name: Deploy on the instance
+        run: |
+          id=$(aws ssm send-command \
+            --document-name rudnam-deploy \
+            --targets Key=tag:Role,Values=apps \
+            --parameters "App=$APP,Sha=$SHA" \
+            --comment "$APP ${SHA::7} (run $GITHUB_RUN_ID)" \
+            --query Command.CommandId --output text)
+          echo "SSM command $id"
+          while :; do
+            sleep 10
+            status=$(aws ssm list-command-invocations --command-id "$id" \
+              --query 'CommandInvocations[0].Status' --output text)
+            case $status in Pending|InProgress|Delayed|None) continue ;; esac
+            break
+          done
+          aws ssm list-command-invocations --command-id "$id" --details \
+            --query 'CommandInvocations[0].CommandPlugins[0].Output' --output text | tail -20
+          echo "status: $status"
+          [ "$status" = Success ]
+
+  android:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the pull request's preview APK and screenshots, as pre-releases
+      pull-requests: write # the comment linking to it
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # Pull requests save their cache too (by default only main does), so a
+          # push rebuilds only the modules it changed. GitHub gives a pull
+          # request's cache to that pull request alone; main's is untouched by it.
+          cache-read-only: false
+      # One Gradle run for everything, so the build is set up once and its tasks overlap:
+      # every module's tests (android/*/src/test, which also draw the screens into
+      # build/outputs/roborazzi), Android Lint, the release APK unsigned (building it checks
+      # R8's shrinking) and the preview build. --continue: a failing test doesn't stop the
+      # rest, so the preview is still published; the job still fails.
+      - run: ./gradlew assembleRelease assemblePreview testDebugUnitTest lintNative --continue -Proborazzi.test.record=true
+        working-directory: android
+      # On a pull request, the preview build as a pre-release asset: a plain download link a
+      # phone can open, which artifacts aren't. Updated on every push;
+      # android-preview-cleanup.yml deletes it when the pull request closes.
+      - name: Publish the preview APK
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && hashFiles('android/app/build/outputs/apk/preview/app-preview.apk') != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          tag="android-pr-$PR"
+          cp android/app/build/outputs/apk/preview/app-preview.apk rentals-preview.apk
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/rentals-preview.apk"
+          notes="Rentals Preview: the Android app as built from #$PR (a release build, installs beside Rentals). Updated on every push to the pull request; deleted when it closes."
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" rentals-preview.apk --clobber
+            gh release edit "$tag" --notes "$notes Last built from $SHA."
+          else
+            gh release create "$tag" rentals-preview.apk --prerelease --latest=false --target "$SHA" --title "Android preview for #$PR" --notes "$notes Last built from $SHA."
+            gh pr comment "$PR" --body "**Android preview:** [rentals-preview.apk]($url). Open it on the phone to install \"Rentals Preview\" beside the real app; it's rebuilt on every push. (In a private repository the link needs the browser signed in to GitHub, or it answers 404.)"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        continue-on-error: true
+        with:
+          name: native-screenshots
+          path: android/**/build/outputs/roborazzi/
+          retention-days: 7
+      - name: Attach screenshots to the pull request's ci-pr release
+        if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: .github/pr-results.sh native-screenshots $(find android -path '*/build/outputs/roborazzi' -type d)
+      - name: Publish screenshots as PR artifact
+        if: always() && !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh extension install github/gh-pr-artifact --pin v0.5.1
+          python3 .github/scripts/publish-pr-screenshots.py \
+            --pr "${{ github.event.pull_request.number }}" \
+            --sha "${{ github.event.pull_request.head.sha }}" \
+            --name android-screenshots \
+            --title "Android screenshots" \
+            --mode android \
+            --root android
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && hashFiles('android/app/build/outputs/apk/release/app-release-unsigned.apk') != '' }}
+        with:
+          name: android-apk
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          retention-days: 7
+      # Installable on a phone: "Rentals Preview" (beside the real app), signed with the
+      # repository's preview key.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && hashFiles('android/app/build/outputs/apk/preview/app-preview.apk') != '' }}
+        with:
+          name: rentals-preview-apk
+          path: android/app/build/outputs/apk/preview/app-preview.apk
+          retention-days: 7

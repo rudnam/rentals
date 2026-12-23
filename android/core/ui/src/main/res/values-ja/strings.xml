@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline">サーバーに接続できませんでした。接続を確認して、もう一度お試しください。</string>
+    <string name="went_wrong">問題が発生しました。もう一度お試しください。</string>
+    <string name="back">戻る</string>
+</resources>

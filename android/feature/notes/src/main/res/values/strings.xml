@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notes">Notes</string>
+    <string name="settings">Settings</string>
+    <string name="new_note">Write a note…</string>
+    <string name="add_note">Add note</string>
+    <string name="delete_note">Delete note</string>
+    <string name="no_notes">No notes yet</string>
+    <string name="no_notes_hint">Write one above. Notes you add without a connection are sent when you\'re back online.</string>
+    <string name="waiting_to_send">Waiting to send</string>
+    <string name="not_saved">Not saved: %1$s</string>
+    <string name="not_saved_unknown">the server refused it.</string>
+</resources>

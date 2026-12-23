@@ -1,0 +1,42 @@
+.env
+*.sql.gz
+/backups/
+
+# Browser test deps and output (see verify.sh)
+e2e/node_modules/
+e2e/test-results/
+e2e/playwright-report/
+
+# Frontend deps and build output (dist/.gitkeep stays so go:embed always has a folder)
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
+
+# Android: generated build output, the SDK path, the release files and, above
+# all, the signing key (android/preview.jks is committed: it protects nothing)
+android/**/build/
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/keystore/
+*.keystore
+*.jks
+!android/preview.jks
+android/*.apk
+android/*.aab
+
+# The APK the server offers for download (ANDROID_APK). The folder itself is
+# kept, so Docker doesn't create it as root when it mounts it.
+/downloads/*
+!/downloads/.gitkeep
+
+# CI results fetched by ./ci-results.sh
+/ci-results/
+
+# Python bytecode (android/changelog.py's tests)
+__pycache__/
+*.pyc
+
+# Claude Code: worktrees of parallel sessions, and personal settings
+.claude/worktrees/
+.claude/settings.local.json

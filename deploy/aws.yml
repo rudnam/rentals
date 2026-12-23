@@ -1,0 +1,23 @@
+# Run on the AWS instance managed by rudnam/rudnam-infra, behind its shared
+# Caddy and CloudFront. GitHub Actions deploys this (see
+# .github/workflows/deploy.yml); the instance sets
+#   COMPOSE_FILE=docker-compose.yml:deploy/aws.yml
+# and APP_IMAGE to the ECR image of the commit being deployed.
+#
+# No ports here: Caddy reaches the app as "rentals" on the shared "edge"
+# network. The memory limit keeps this app's share of the small (1 GB)
+# instance fixed, so one app can't starve the others. The database is the
+# file /data/app.db on the "data" volume, which the host's Litestream
+# replicates to S3 (rudnam-infra); keep that path.
+services:
+  app:
+    mem_limit: 128m
+    networks:
+      default:
+      edge:
+        aliases:
+          - rentals
+
+networks:
+  edge:
+    external: true

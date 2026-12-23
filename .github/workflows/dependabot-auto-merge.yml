@@ -1,0 +1,147 @@
+# Squash-merges Dependabot pull requests once CI passes, and runs the
+# post-merge steps (deploy, preview cleanup, and Android release when
+# labelled android-release) that GitHub suppresses for GITHUB_TOKEN merges.
+name: Dependabot auto-merge
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Open Dependabot pull request number to merge
+        required: true
+        type: string
+
+concurrency:
+  group: dependabot-auto-merge
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       startsWith(github.event.workflow_run.head_branch, 'dependabot/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write # squash-merge, delete branch, delete preview release/tag
+      pull-requests: write # merge pull request
+      actions: write # dispatch ci.yml and android-release.yml
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EVENT_NAME: ${{ github.event_name }}
+      INPUT_PR: ${{ inputs.pr }}
+      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Merge Dependabot pull request
+        run: |
+          set -euo pipefail
+
+          fail_or_skip() {
+            local msg="$1"
+            echo "$msg" | tee -a "$GITHUB_STEP_SUMMARY"
+            if [[ $EVENT_NAME == workflow_dispatch ]]; then
+              exit 1
+            fi
+            exit 0
+          }
+
+          if [[ $EVENT_NAME == workflow_dispatch ]]; then
+            [[ $INPUT_PR =~ ^[0-9]+$ ]] || {
+              echo "::error::Invalid PR number: $INPUT_PR"
+              exit 1
+            }
+            pr_json=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$INPUT_PR")
+            head_sha=$(jq -r '.head.sha' <<<"$pr_json")
+            ok=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$head_sha" --status success --json databaseId --jq length)
+            [[ $ok -gt 0 ]] || {
+              echo "::error::CI has not passed on #$INPUT_PR (${head_sha::7}) yet."
+              exit 1
+            }
+          else
+            prs_json=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:${HEAD_BRANCH}")
+            pr_json=$(jq -c --arg sha "$HEAD_SHA" '[.[] | select(.head.sha == $sha)][0] // empty' <<<"$prs_json")
+            if [[ -z $pr_json ]]; then
+              echo "Skipping: no open pull request on $HEAD_BRANCH matching ${HEAD_SHA::7}." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            head_sha="$HEAD_SHA"
+          fi
+
+          pr=$(jq -r '.number' <<<"$pr_json")
+          state=$(jq -r '.state' <<<"$pr_json")
+          draft=$(jq -r '.draft' <<<"$pr_json")
+          author=$(jq -r '.user.login' <<<"$pr_json")
+          base_ref=$(jq -r '.base.ref' <<<"$pr_json")
+          head_repo=$(jq -r '.head.repo.full_name // empty' <<<"$pr_json")
+
+          [[ $state == open ]] || fail_or_skip "Skipping #$pr: state is '$state', not 'open'."
+          [[ $draft == false ]] || fail_or_skip "Skipping #$pr: pull request is a draft."
+          [[ $author == "dependabot[bot]" ]] || fail_or_skip "Skipping #$pr: author is '$author', not 'dependabot[bot]'."
+          [[ $base_ref == main ]] || fail_or_skip "Skipping #$pr: base branch is '$base_ref', not 'main'."
+          [[ $head_repo == "$GITHUB_REPOSITORY" ]] || fail_or_skip "Skipping #$pr: head repo is '$head_repo', not '$GITHUB_REPOSITORY'."
+
+          mergeable=$(jq -r '.mergeable // "null"' <<<"$pr_json")
+          for _ in 1 2 3 4 5; do
+            [[ $mergeable != null ]] && break
+            sleep 3
+            pr_json=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr")
+            mergeable=$(jq -r '.mergeable // "null"' <<<"$pr_json")
+          done
+          if [[ $mergeable != true ]]; then
+            echo "Skipping #$pr: not mergeable (Dependabot will rebase)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          is_android_release=$(jq -r 'any(.labels[]; .name == "android-release")' <<<"$pr_json")
+          gh pr merge "$pr" \
+            --repo "$GITHUB_REPOSITORY" \
+            --squash \
+            --delete-branch \
+            --match-head-commit "$head_sha"
+
+          # GITHUB_TOKEN merges do not trigger PR cleanup workflows.
+          gh release delete "android-pr-$pr" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
+          gh release delete "ci-pr-$pr" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
+
+          merge_sha=$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json mergeCommit --jq '.mergeCommit.oid')
+          [[ $merge_sha =~ ^[0-9a-f]{40}$ ]] || {
+            echo "::error::Unexpected merge commit SHA for #$pr: $merge_sha"
+            exit 1
+          }
+
+          # GITHUB_TOKEN merges do not trigger on: push in ci.yml.
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref main -f "sha=$merge_sha"
+
+          if [[ $is_android_release == true ]]; then
+            status=""
+            conclusion=""
+            while true; do
+              run_info=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$merge_sha" --json status,conclusion --jq '.[0] // empty')
+              if [[ -n $run_info ]]; then
+                status=$(jq -r '.status' <<<"$run_info")
+                conclusion=$(jq -r '.conclusion // empty' <<<"$run_info")
+                [[ $status == completed ]] && break
+              fi
+              sleep 15
+            done
+            if [[ $conclusion != success ]]; then
+              echo "::error::CI deploy for ${merge_sha::7} finished with conclusion '$conclusion'; skipping Android release."
+              exit 1
+            fi
+            gh workflow run android-release.yml --repo "$GITHUB_REPOSITORY" --ref main
+          fi
+
+          {
+            echo "Merged Dependabot PR #$pr (\`${merge_sha::7}\`)."
+            echo "- Dispatched \`ci.yml\` deploy for \`$merge_sha\`."
+            if [[ $is_android_release == true ]]; then
+              echo "- \`ci.yml\` succeeded; dispatched \`android-release.yml\`."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,211 @@
+# Releases the Android app. It builds and signs the app with
+# android/build.sh, publishes the APK on rentals.rudnam.com with
+# android/publish.sh (copies installed from it are offered it as an update,
+# through GET /api/downloads), and keeps both files as a GitHub release,
+# android-<versionCode>, whose .aab android-play.yml then sends to the Play
+# Console (the track PLAY_TRACK names, else internal testing). The versionCode
+# is one above the published APK (android/version.sh).
+#
+# It runs:
+#   - by itself, once CI has passed on main, when the commit came from a pull
+#     request labelled android-release (android-release-label.yml adds it);
+#   - by hand: Actions → Android release → Run workflow, on main.
+#
+# The signing key is in the android-release environment, which only the
+# release job uses and which only allows main: secrets ANDROID_KEYSTORE_BASE64
+# (base64 of keystore/rentals.jks), ANDROID_KEYSTORE_PASSWORD and
+# ANDROID_KEY_PASSWORD, and the variable ANDROID_UPLOAD_CERT_SHA256 (the
+# key's certificate, android/README.md), which the build must be signed with.
+# AWS access is CI's deploy role (see ci.yml), which may upload to the
+# bucket's downloads/rentals/ and run rudnam-downloads (rudnam-infra).
+# Until the repository has AWS_DEPLOY_ROLE_ARN, the release only builds and
+# keeps the GitHub release.
+name: Android release
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: Version name people see (e.g. 2.2). Empty for <build.gradle.kts's>.<versionCode>, e.g. 2.0.10
+        required: false
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  # Whether to release, and which commit. No secrets here.
+  decide:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      release: ${{ steps.decide.outputs.release }}
+      sha: ${{ steps.decide.outputs.sha }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - id: decide
+        run: |
+          [[ $SHA =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Not a commit SHA: $SHA"; exit 1; }
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
+            ok=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$SHA" --status success --json databaseId --jq length)
+            [[ $ok -gt 0 ]] || { echo "::error::CI hasn't passed on ${SHA::7} (yet). Release once it has."; exit 1; }
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The pull request this commit was merged from, if it has the label.
+          prs=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" \
+            --jq '[.[] | select(.merged_at != null and any(.labels[]; .name == "android-release")) | .number] | join(" ")')
+          if [[ -n $prs ]]; then
+            echo "Releasing: merged from #$prs, labelled android-release" >> "$GITHUB_STEP_SUMMARY"
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No release: ${SHA::7} didn't come from a pull request labelled android-release" >> "$GITHUB_STEP_SUMMARY"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    needs: decide
+    if: needs.decide.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    environment: android-release
+    permissions:
+      contents: write # the GitHub release
+      pull-requests: read
+    outputs:
+      tag: ${{ steps.keep.outputs.tag }}
+    env:
+      AWS_REGION: ap-southeast-2
+      # The upload key's certificate (android/README.md); the build must be signed with it.
+      UPLOAD_CERT_SHA256: ${{ vars.ANDROID_UPLOAD_CERT_SHA256 }}
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ needs.decide.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.decide.outputs.sha }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # A release never reuses a cache another branch could have written.
+          cache-read-only: true
+
+      - name: Choose the version
+        env:
+          NAME: ${{ inputs.version_name }}
+        run: |
+          code=$(android/version.sh)
+          base=$(sed -n 's/.*RENTALS_VERSION_NAME") ?: "\(.*\)".*/\1/p' android/app/build.gradle.kts)
+          name=${NAME:-$base.$code}
+          [[ $name =~ ^[0-9A-Za-z.+-]{1,32}$ ]] || { echo "::error::Not a version name: $name"; exit 1; }
+          echo "RENTALS_VERSION_CODE=$code" >> "$GITHUB_ENV"
+          echo "RENTALS_VERSION_NAME=$name" >> "$GITHUB_ENV"
+          echo "Releasing $name (versionCode $code)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Put the signing key in place
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          [[ -n $KEYSTORE && -n $STORE_PASSWORD && -n $KEY_PASSWORD ]] || { echo "::error::The android-release environment is missing its secrets"; exit 1; }
+          [[ $UPLOAD_CERT_SHA256 =~ ^[0-9a-fA-F]{64}$ ]] || { echo "::error::Set the ANDROID_UPLOAD_CERT_SHA256 variable (android/README.md)"; exit 1; }
+          umask 077
+          mkdir -p android/keystore
+          base64 -d <<<"$KEYSTORE" > android/keystore/rentals.jks
+          printf 'storePassword=%s\nkeyPassword=%s\n' "$STORE_PASSWORD" "$KEY_PASSWORD" > android/keystore/keystore.properties
+
+      - name: Build changelog
+        run: |
+          # `gh release list --json` has no body field, so read releases from the REST API
+          # (newest first), in the shape changelog.py expects.
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" \
+            --jq '[.[] | select(.draft | not) | select(.prerelease | not) | {tagName: .tag_name, name, body}]' \
+            > "$RUNNER_TEMP/releases.json"
+          prev_tag=$(jq -r '[.[] | select(.tagName | test("^android-[0-9]+$"))][0].tagName // empty' "$RUNNER_TEMP/releases.json")
+          if [[ -n $prev_tag ]]; then
+            commits=$(gh api "repos/$GITHUB_REPOSITORY/compare/${prev_tag}...$SHA" --jq '.commits[].sha' 2>/dev/null || echo "$SHA")
+          else
+            commits=$SHA
+          fi
+          : > "$RUNNER_TEMP/prs-raw.jsonl"
+          for c in $commits; do
+            gh api "repos/$GITHUB_REPOSITORY/commits/$c/pulls" \
+              --jq '.[] | select(.merged_at != null) | {number, body}' >> "$RUNNER_TEMP/prs-raw.jsonl" || true
+          done
+          jq -s 'unique_by(.number)' "$RUNNER_TEMP/prs-raw.jsonl" > "$RUNNER_TEMP/prs.json"
+          mkdir -p android/app/src/main/assets
+          python3 android/changelog.py build \
+            --version "$RENTALS_VERSION_CODE" \
+            --version-name "$RENTALS_VERSION_NAME" \
+            --prs-file "$RUNNER_TEMP/prs.json" \
+            --releases-file "$RUNNER_TEMP/releases.json" \
+            --out-json android/app/src/main/assets/changelog.json \
+            --out-release-notes "$RUNNER_TEMP/release-notes.md"
+
+      - name: Build
+        run: ./android/build.sh
+
+      - name: Check the signature
+        run: |
+          apksigner=$(printf "%s\n" "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$apksigner" verify --print-certs android/rentals.apk | tee /dev/stderr |
+            grep -qi "certificate SHA-256 digest: $UPLOAD_CERT_SHA256" ||
+            { echo "::error::rentals.apk isn't signed with the upload key"; exit 1; }
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -rf android/keystore
+
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        if: vars.AWS_DEPLOY_ROLE_ARN != ''
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-duration-seconds: 3600
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Publish on rentals.rudnam.com
+        if: vars.AWS_DEPLOY_ROLE_ARN != ''
+        run: ./android/publish.sh
+
+      - name: Keep the files as a GitHub release
+        id: keep
+        run: |
+          tag=android-$RENTALS_VERSION_CODE
+          cp android/rentals.apk "rentals-$RENTALS_VERSION_NAME.apk"
+          cp android/rentals.aab "rentals-$RENTALS_VERSION_NAME.aab"
+          gh release create "$tag" --target "$SHA" \
+            --title "Android $RENTALS_VERSION_NAME" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            "rentals-$RENTALS_VERSION_NAME.apk" "rentals-$RENTALS_VERSION_NAME.aab"
+          echo "GitHub release: $tag" >> "$GITHUB_STEP_SUMMARY"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  # Its own job, so a failed upload can be retried (android-play.yml, by
+  # hand) without building a new version.
+  play:
+    needs: release
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/android-play.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}

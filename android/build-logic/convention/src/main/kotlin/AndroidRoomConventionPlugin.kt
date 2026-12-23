@@ -1,0 +1,22 @@
+import androidx.room.gradle.RoomExtension
+import com.rudnam.rentals.libs
+import org.gradle.api.Plugin
+import org.gradle.api.Project
+import org.gradle.kotlin.dsl.configure
+import org.gradle.kotlin.dsl.dependencies
+
+/** Room, with its schemas kept in the repository so migrations can be checked against them. */
+class AndroidRoomConventionPlugin : Plugin<Project> {
+    override fun apply(target: Project) = with(target) {
+        pluginManager.apply("androidx.room")
+        pluginManager.apply("com.google.devtools.ksp")
+        extensions.configure<RoomExtension> {
+            schemaDirectory("$projectDir/schemas")
+        }
+        dependencies {
+            add("implementation", libs.findLibrary("androidx-room-runtime").get())
+            add("implementation", libs.findLibrary("androidx-room-ktx").get())
+            add("ksp", libs.findLibrary("androidx-room-compiler").get())
+        }
+    }
+}

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_named">バージョン %1$s があります</string>
+    <string name="update_unnamed">新しいバージョンがあります</string>
+    <string name="update_now">アップデート</string>
+    <string name="update_later">あとで</string>
+    <string name="demo_title">サンプルデータのデモです。</string>
+    <string name="demo_body">自由に変更できます。ほかの人には見えず、1日以内に削除されます。</string>
+    <string name="demo_create">アカウントを作成</string>
+    <string name="confirm_email">メールアドレスの確認: %1$s にお送りしたリンクを開いてください。</string>
+    <string name="confirm_again">再送する</string>
+    <string name="confirm_sent">送信しました。%1$s の受信箱をご確認ください。</string>
+
+    <string name="settings">設定</string>
+    <string name="account">アカウント</string>
+    <string name="signed_in_as">ログイン中</string>
+    <string name="appearance">外観</string>
+    <string name="appearance_auto">自動</string>
+    <string name="appearance_light">ライト</string>
+    <string name="appearance_dark">ダーク</string>
+    <string name="language">言語</string>
+    <string name="language_device">端末の言語に合わせます</string>
+    <string name="sign_out">ログアウト</string>
+    <string name="end_demo">デモを終了</string>
+    <string name="version">バージョン %1$s</string>
+    <string name="delete_account">アカウントを削除</string>
+    <string name="delete_account_body">アカウントとその中のすべてを完全に削除します。</string>
+    <string name="delete_password">パスワード</string>
+    <string name="delete_email">確認のためメールアドレスを入力</string>
+    <string name="delete_confirm">削除</string>
+    <string name="cancel">キャンセル</string>
+</resources>

@@ -1,0 +1,22 @@
+# Gradle and the IDE
+.gradle/
+build/
+.kotlin/
+local.properties
+*.iml
+.idea/
+captures/
+*.hprof
+
+# The signing key and its passwords: only on the owner's machine, backed up elsewhere.
+keystore/
+# The pull-request preview key protects nothing and is shared on purpose
+# (app/build.gradle.kts); the repository's .gitignore ignores other keys.
+!/preview.jks
+
+# Release outputs build.sh copies here.
+rentals.apk
+rentals.aab
+# Generated at release time from PR and release notes (changelog.py).
+app/src/main/assets/changelog.json
+__pycache__/

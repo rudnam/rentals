@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline">Couldn’t reach the server. Check the connection and try again.</string>
+    <string name="went_wrong">Something went wrong. Try again.</string>
+    <string name="back">Back</string>
+</resources>

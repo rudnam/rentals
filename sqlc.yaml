@@ -1,0 +1,27 @@
+# sqlc turns each feature's queries.sql into typed Go in that feature's
+# package (sqlc_*.go; don't edit those). Regenerate with scripts/gen.sh.
+# Queries use only SQL that SQLite and PostgreSQL share, with named
+# parameters (sqlc.arg), so an app that ever moves to PostgreSQL needs new
+# migrations, not new queries.
+version: "2"
+sql:
+  - engine: sqlite
+    schema: internal/db/migrations
+    queries: internal/account/queries.sql
+    gen:
+      go: &go
+        package: account
+        out: internal/account
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        output_querier_file_name: sqlc_querier.go
+        omit_unused_structs: true
+        emit_empty_slices: true
+  - engine: sqlite
+    schema: internal/db/migrations
+    queries: internal/notes/queries.sql
+    gen:
+      go:
+        <<: *go
+        package: notes
+        out: internal/notes

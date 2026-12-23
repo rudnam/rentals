@@ -1,0 +1,27 @@
+package account
+
+// The JSON this feature sends. scripts/gen.sh turns the types in each
+// feature's api.go into TypeScript (web/src/gen/), so the web app can't
+// drift from the server.
+
+// Me is the signed-in account (GET /api/me, and sign-in and sign-up).
+type Me struct {
+	Email string `json:"email"`
+	// False for accounts that only sign in with Google.
+	HasPassword bool `json:"has_password"`
+	// The server emailed a link to confirm the address, and it hasn't been opened yet.
+	ConfirmEmail bool `json:"confirm_email"`
+	// A throwaway demo account full of sample data, deleted within a day.
+	Demo bool `json:"demo"`
+	// The new session's token, for the Android app only.
+	Token string `json:"token,omitempty"`
+}
+
+// AuthOptions tells the sign-in page which ways to sign in exist.
+type AuthOptions struct {
+	Google bool `json:"google"`
+	// Visitors can try a demo without an account (POST /api/demo).
+	Demo bool `json:"demo"`
+	// A forgotten password can be reset by email.
+	Reset bool `json:"reset"`
+}

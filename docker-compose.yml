@@ -1,0 +1,47 @@
+# Core stack: the app, with its SQLite database on a volume. Provider-neutral.
+#
+# Where it runs is a layer in deploy/, chosen with COMPOSE_FILE:
+#   deploy/local.yml  http://localhost:8080, for development (.env.example)
+#   deploy/aws.yml    production on AWS, set by the deploy (see README.md)
+
+services:
+  app:
+    # Built from this folder locally; production sets APP_IMAGE to the
+    # commit's image in ECR.
+    image: ${APP_IMAGE:-rentals:local}
+    build:
+      context: .
+      args:
+        VERSION: ${APP_VERSION:-dev}
+    restart: unless-stopped
+    environment:
+      # Defaults assume an HTTPS proxy in front (production);
+      # deploy/local.yml overrides them for http://localhost.
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      TRUST_PROXY: ${TRUST_PROXY:-true}
+      PUBLIC_ORIGIN: https://${DOMAIN:-localhost}
+      ALLOW_SIGNUP: ${ALLOW_SIGNUP:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      ANDROID_PACKAGE: ${ANDROID_PACKAGE:-}
+      ANDROID_CERT_FINGERPRINTS: ${ANDROID_CERT_FINGERPRINTS:-}
+      DEMO: ${DEMO:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      # The Android app's APK, offered at /download/rentals.apk and to the
+      # app as an update while the file exists; until then, nothing is
+      # offered. In production, rudnam-infra's rudnam-downloads copies it into
+      # downloads/ beside this file, and android/publish.sh puts it there.
+      ANDROID_APK: /downloads/rentals.apk
+    volumes:
+      # The database. Litestream on the host (rudnam-infra) replicates it.
+      - data:/data
+      - ./downloads:/downloads:ro
+    # No ports here; the deploy/ layer decides how traffic reaches the app.
+
+volumes:
+  data:
