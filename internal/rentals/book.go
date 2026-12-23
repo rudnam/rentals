@@ -120,7 +120,24 @@ func loadBook(ctx context.Context, q *Queries, userID int64) (*book, error) {
 	if err := b.loadMonths(ctx, q, userID); err != nil {
 		return nil, err
 	}
+	for i := range b.Overdue {
+		b.Overdue[i].DueBy = b.dueBy(&b.Overdue[i])
+	}
 	return b, nil
+}
+
+// dueBy is the cut-off of the month after the water's, or empty.
+func (b *book) dueBy(o *OverdueItem) string {
+	r := b.overdueRows[o.ID]
+	if o.Kind != kindWater || r.Origin == originMoveOut {
+		return ""
+	}
+	for i := 1; i < len(b.Months); i++ {
+		if m := &b.Months[i-1]; r.ChargePeriodID.Int64 == m.ID || o.Month == m.Name {
+			return b.Months[i].CutOffOn
+		}
+	}
+	return ""
 }
 
 func (b *book) loadMonths(ctx context.Context, q *Queries, userID int64) error {

@@ -197,7 +197,7 @@ Delete `internal/notes/`, the `notes` table in `internal/db/migrations/001_init.
 | POST, PUT, DELETE | `…/units`, `…/units/{id}` | user | Body `{code, property_id, section, water, rent, extra, extra_label, notes, moved_in, deposit}`, and `{vacant, reading}` when adding. Earlier months keep a deleted unit; `POST …/units/{id}/restore` undoes it within the month. |
 | PUT | `…/units/{id}/reading` | user | Body `{previous, present, replaced_usage}`; `present` is `null` until read |
 | POST | `…/units/{id}/move-out`, `…/move-in`, `…/undo-move` | user | Bodies `{date, reading, water_owed, rent_owed}`, `{date, reading, rent, extra, extra_label, first_rent, deposit}` and none |
-| POST, PUT, DELETE | `…/months`, `…/months/{id}` | user | Body `{starts_on, ends_on, cut_off_on}`. Starting one carries over what is unpaid as overdue; deleting the latest undoes that while it has no payments or moves. |
+| POST, PUT, DELETE | `…/months`, `…/months/{id}` | user | Body `{starts_on, ends_on, cut_off_on}`. Starting one carries over what is unpaid: rent as overdue, and water with `due_by`, the new month's cut-off, until which it isn't late; deleting the latest undoes that while it has no payments or moves. |
 | PUT | `…/months/{id}/bills` | user | Body `{bills: [{name, usage, amount}]}`, the month's whole list of main meters |
 | POST | `…/months/{id}/slips-printed` | user | Marks the month's slips as printed |
 | POST, PUT, DELETE | `…/payments`, `…/payments/{id}` | user | Body `{unit_id, kind, overdue_id, amount, paid_on}`: for this month's `rent` or `water`, or an overdue item |

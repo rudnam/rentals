@@ -12,6 +12,7 @@ import {
   today,
   type Kind,
   type OverdueItem,
+  type Payment,
   type Row,
 } from './book';
 import { useDesk } from './desk';
@@ -107,7 +108,35 @@ function WaterPart({ row: r }: { row: Row }) {
         <RecordButton row={r} kind="water" />
       </div>
       <Paid row={r} kind="water" />
+      <LastBill row={r} />
     </section>
+  );
+}
+
+/** Last month's water, paid during this month. */
+function LastBill({ row: r }: { row: Row }) {
+  const { book, month, current, ask } = useDesk();
+  const last = current && !r.vacant ? book.months.at(-2) : undefined;
+  if (!last) return null;
+  const paid = book.payments.filter(
+    (p) => p.unit_id === r.unit.id && p.month_id === month.id && p.kind === 'water' && p.overdue_month === last.name && p.tenancy_id === r.um.tenancy_id,
+  );
+  if (!r.due.length && !paid.length) return null;
+  return (
+    <div className="last-bill">
+      <h4>
+        {last.name} bill
+        {r.due.length > 0 && <span>due by {shortDate(r.due[0].due_by)}</span>}
+      </h4>
+      <ul>
+        {r.due.map((o) => (
+          <OverdueLine key={o.id} row={r} item={o} />
+        ))}
+      </ul>
+      {paid.map((p) => (
+        <PaidLine key={p.id} payment={p} onChange={() => ask(<EditPaymentDialog payment={p} code={r.unit.code} />)} />
+      ))}
+    </div>
   );
 }
 
@@ -141,6 +170,20 @@ function RecordButton({ row: r, kind }: { row: Row; kind: Kind }) {
   );
 }
 
+function PaidLine({ payment: p, onChange }: { payment: Payment; onChange?: () => void }) {
+  return (
+    <p className="paid">
+      <Icon name="check" />
+      Paid {peso(p.amount)} on {shortDate(p.paid_on)}
+      {onChange && (
+        <button type="button" className="text" aria-label={`Change this ${p.kind} payment`} onClick={onChange}>
+          Change
+        </button>
+      )}
+    </p>
+  );
+}
+
 /** The month's payments, and what they leave. */
 function Paid({ row: r, kind }: { row: Row; kind: Kind }) {
   const { book, month, current, ask } = useDesk();
@@ -152,20 +195,7 @@ function Paid({ row: r, kind }: { row: Row; kind: Kind }) {
   return (
     <>
       {list.map((p) => (
-        <p key={p.id} className="paid">
-          <Icon name="check" />
-          Paid {peso(p.amount)} on {shortDate(p.paid_on)}
-          {current && (
-            <button
-              type="button"
-              className="text"
-              aria-label={`Change this ${kind} payment`}
-              onClick={() => ask(<EditPaymentDialog payment={p} code={r.unit.code} />)}
-            >
-              Change
-            </button>
-          )}
-        </p>
+        <PaidLine key={p.id} payment={p} onChange={current ? () => ask(<EditPaymentDialog payment={p} code={r.unit.code} />) : undefined} />
       ))}
       {list.length > 0 && c.left > 0 && <p className="muted">{peso(c.left)} left</p>}
       {list.length > 0 && over >= 1 && <p className="muted">{peso(over)} over</p>}
