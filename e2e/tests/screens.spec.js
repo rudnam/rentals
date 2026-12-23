@@ -18,7 +18,7 @@ for (const [name, viewport] of [
     await shot('1-sign-in');
 
     await page.getByRole('button', { name: 'Try the demo' }).click();
-    await expect(page.getByText('BA-1A')).toBeVisible();
+    await expect(page.getByText('BA-1A', { exact: true })).toBeVisible();
     await shot('2-water-billing');
 
     await page.getByRole('tab', { name: /Rent & Overdue/i }).click();
