@@ -1,0 +1,139 @@
+import { isBilled, paysRent, peso, shortDate, type Row } from './book';
+import { useDesk, type Filter, type Sort } from './desk';
+import { Choice, Icon } from './ui';
+
+const filters: Record<Filter, (r: Row) => boolean> = {
+  all: () => true,
+  rent: (r) => r.um.rent_charge.left > 0,
+  water: (r) => r.um.water_charge.left > 0,
+  overdue: (r) => r.owed > 0,
+};
+const sorts: Record<Exclude<Sort, 'unit'>, (r: Row) => number> = {
+  rent: (r) => (paysRent(r) ? r.um.rent_charge.left : -1),
+  water: (r) => (isBilled(r) ? r.um.water_charge.left : -1),
+  overdue: (r) => r.owed,
+};
+
+/** The list as filtered and sorted; the details' next and previous follow it too. */
+export function useListed(): Row[] {
+  const { rows, list } = useDesk();
+  const find = list.find.trim().toLowerCase();
+  const shown = rows.filter(
+    (r) =>
+      filters[list.filter](r) &&
+      (!list.property || r.unit.property_id === list.property) &&
+      `${r.unit.code} ${r.unit.notes}${r.vacant ? ' vacant' : ''}`.toLowerCase().includes(find),
+  );
+  if (list.sort !== 'unit') {
+    const by = sorts[list.sort];
+    shown.sort((a, b) => (list.up ? by(a) - by(b) : by(b) - by(a)));
+  } else if (list.up) shown.reverse();
+  return shown;
+}
+
+export function Units() {
+  const { book, list, setList, selected, open } = useDesk();
+  const shown = useListed();
+  const most = Math.max(1, ...shown.map((r) => r.owed));
+  return (
+    <>
+      <div className="head sticky">
+        <h1>Units</h1>
+        <div className="tools">
+          <Choice
+            label="Show"
+            options={[
+              ['all', 'All'],
+              ['rent', 'Rent due'],
+              ['water', 'Water due'],
+              ['overdue', 'Overdue'],
+            ]}
+            value={list.filter}
+            onChange={(filter) => setList({ filter })}
+          />
+          {book.properties.length > 1 && (
+            <select aria-label="Property" value={list.property} onChange={(e) => setList({ property: Number(e.target.value) })}>
+              <option value={0}>All properties</option>
+              {book.properties.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <label className="find">
+            <Icon name="search" />
+            <input
+              type="search"
+              placeholder="Find a unit"
+              aria-label="Find a unit"
+              value={list.find}
+              onChange={(e) => setList({ find: e.target.value })}
+            />
+          </label>
+        </div>
+      </div>
+      <div className="unit-row titles">
+        {(['unit', 'rent', 'water', 'overdue'] as Sort[]).map((k) => (
+          <button
+            key={k}
+            type="button"
+            aria-pressed={k === list.sort}
+            className={k === list.sort && list.up ? 'up' : ''}
+            onClick={() => setList({ sort: k, up: k === list.sort && !list.up })}
+          >
+            {k[0].toUpperCase() + k.slice(1)}
+          </button>
+        ))}
+      </div>
+      <div className="unit-list">
+        {shown.map((r) => (
+          <button
+            key={r.unit.id}
+            type="button"
+            className="unit-row"
+            data-unit={r.unit.id}
+            aria-pressed={r.unit.id === selected}
+            onClick={() => open(r.unit.id === selected ? null : r.unit.id)}
+          >
+            <strong>{r.unit.code}</strong>
+            <Status row={r} kind="rent" />
+            <Status row={r} kind="water" />
+            <span className={r.owed ? 'owed' : 'owed none'}>
+              <i style={{ transform: `scaleX(${r.owed / most})` }} />
+              <b>{peso(r.owed)}</b>
+            </span>
+          </button>
+        ))}
+        {!shown.length && <p className="muted empty">No units match.</p>}
+      </div>
+    </>
+  );
+}
+
+function Status({ row: r, kind }: { row: Row; kind: 'rent' | 'water' }) {
+  const c = kind === 'rent' ? r.um.rent_charge : r.um.water_charge;
+  const none =
+    kind === 'rent'
+      ? r.vacant
+        ? 'Vacant'
+        : !c.due && 'No rent set'
+      : r.vacant
+        ? ' '
+        : r.um.water !== 'billed'
+          ? 'Not billed'
+          : !c.due && (r.um.present === null ? 'Not read yet' : 'No bill yet');
+  if (none && !c.paid) return <span className="status muted">{none}</span>;
+  return (
+    <span className={`status ${c.left ? 'due' : 'paid'}`} data-kind={kind === 'rent' ? 'Rent' : 'Water'}>
+      {c.left ? (
+        `${peso(c.left)} due`
+      ) : (
+        <>
+          <Icon name="check" />
+          {shortDate(c.paid_on) || 'Paid'}
+        </>
+      )}
+    </span>
+  );
+}

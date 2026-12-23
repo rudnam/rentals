@@ -6,6 +6,7 @@ import (
 
 	"github.com/rudnam/rentals/internal/config"
 	"github.com/rudnam/rentals/internal/db"
+	"github.com/rudnam/rentals/internal/rentals"
 )
 
 func withDemo(c *config.Config) {
@@ -39,31 +40,17 @@ func TestDemoSeedsRentals(t *testing.T) {
 	}
 	startDemo(t, c, "en")
 
-	var dash struct {
-		Period            struct{ Label string } `json:"period"`
-		Units             []struct{ Code string } `json:"units"`
-		TotalManilaBill   float64                 `json:"total_manila_bill"`
-		TotalInhouseUsage float64                 `json:"total_inhouse_usage"`
-		RatePerCum        float64                 `json:"rate_per_cum"`
+	var b rentals.Book
+	if code := c.do("GET", "/api/rentals/book", nil, &b); code != 200 {
+		t.Fatalf("GET /api/rentals/book: %d", code)
 	}
-	if code := c.do("GET", "/api/rentals/dashboard", nil, &dash); code != 200 {
-		t.Fatalf("GET /api/rentals/dashboard: %d", code)
-	}
-	if dash.Period.Label != "Nov 11 - Dec 10" {
-		t.Errorf("period label = %q, want Nov 11 - Dec 10", dash.Period.Label)
-	}
-	if len(dash.Units) < 35 {
-		t.Errorf("units = %d, want >= 35", len(dash.Units))
-	}
-	if dash.TotalManilaBill != 6167 {
-		t.Errorf("total_manila_bill = %v, want 6167", dash.TotalManilaBill)
-	}
-	if dash.TotalInhouseUsage != 138 {
-		t.Errorf("total_inhouse_usage = %v, want 138", dash.TotalInhouseUsage)
-	}
-	if dash.RatePerCum != 44.69 {
-		t.Errorf("rate_per_cum = %v, want 44.69", dash.RatePerCum)
-	}
+	m := b.Months[0]
+	eq(t, "label", m.Label, "Nov 11 - Dec 10")
+	eq(t, "units", len(m.Units), 40)
+	eq(t, "properties", len(b.Properties), 5)
+	eq(t, "total bill", m.TotalBill, 6167.0)
+	eq(t, "usage", m.Usage, 138.0)
+	eq(t, "rate", m.Rate, 44.69)
 }
 
 func TestDemoIsDeleted(t *testing.T) {

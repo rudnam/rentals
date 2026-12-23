@@ -18,19 +18,31 @@ for (const [name, viewport] of [
     await shot('1-sign-in');
 
     await page.getByRole('button', { name: 'Try the demo' }).click();
-    await expect(page.getByText('BA-1A', { exact: true })).toBeVisible();
-    await shot('2-water-billing');
-
-    await page.getByRole('tab', { name: /Rent & Overdue/i }).click();
-    await expect(page.getByText('GP-T3-15C')).toBeVisible();
-    await shot('3-rent-overdue');
-
-    await page.getByRole('tab', { name: /Print Slips/i }).click();
-    await expect(page.locator('.slip-card')).toHaveCount(24);
-    await shot('4-print-slips');
+    const heading = (text) => page.getByRole('heading', { name: text, level: 1 });
+    const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    await expect(heading('Home')).toBeVisible();
+    await shot('2-home');
+    for (const [i, name] of ['Units', 'Water', 'History', 'Slips'].entries()) {
+      await page.getByRole('navigation').getByRole('button', { name }).click();
+      await expect(heading(name)).toBeVisible();
+      await page.waitForTimeout(300); // let it settle
+      await shot(`${i + 3}-${name.toLowerCase()}`);
+      expect(await overflow(), name).toBeLessThanOrEqual(0);
+    }
+    await page.goto('/app/#/settings');
+    await expect(heading('Settings')).toBeVisible();
+    await page.locator('summary').first().click();
+    await page.waitForTimeout(300);
+    await shot('7-settings');
+    await page.goto('/app/#/units');
+    await page.locator('.unit-list button').first().click();
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: test.info().outputPath(`${name}-8-unit.png`) });
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: test.info().outputPath(`${name}-9-edit-unit.png`) });
 
     // Nothing may overflow sideways.
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    expect(overflow).toBeLessThanOrEqual(0);
+    expect(await overflow()).toBeLessThanOrEqual(0);
   });
 }

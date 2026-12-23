@@ -1,0 +1,593 @@
+// One small form for each thing the owner sets up or records.
+import { useState } from 'react';
+import type { BookChange } from '../../api';
+import {
+  count,
+  datesLabel,
+  finalWater,
+  hasMeter,
+  inputDate,
+  monthChoices,
+  monthLabel,
+  nextDates,
+  owing,
+  peso,
+  today,
+  unfinished,
+  type Book,
+  type Month,
+  type MonthDates,
+  type OverdueItem,
+  type Payment,
+  type Property,
+  type Row,
+  type Tenancy,
+  type Unit,
+} from './book';
+import { useDesk } from './desk';
+import { DialogForm, Field, Icon, MoneyField, toNumber, type Values } from './ui';
+
+const num = (s: string | undefined) => toNumber(s ?? '') ?? 0;
+/** The change that takes back the last thing added. */
+const removeLast =
+  (path: string, list: (b: Book) => { id: number }[]) =>
+  (_: Book, after: Book): BookChange[] => [['DELETE', `${path}/${Math.max(...list(after).map((x) => x.id))}`]];
+export const undoPayment = removeLast('/payments', (b) => b.payments);
+
+// ---------- money ----------
+
+/** For one unit from its details, or any unit from Home. */
+export function PaymentDialog({ unitId, owingKey }: { unitId?: number; owingKey?: string }) {
+  const { rows, month, save } = useDesk();
+  const owe = rows.filter((r) => owing(r, month).length);
+  const [unit, setUnit] = useState(unitId ?? 0);
+  const row = rows.find((r) => r.unit.id === unit);
+  const list = row ? owing(row, month) : [];
+  const [key, setKey] = useState(owingKey ?? list[0]?.key ?? '');
+  const item = list.find((o) => o.key === key);
+  const [amount, setAmount] = useState(item ? String(item.left) : '');
+
+  function pick(id: number, k?: string) {
+    const r = rows.find((x) => x.unit.id === id);
+    const l = r ? owing(r, month) : [];
+    const o = l.find((x) => x.key === k) ?? l[0];
+    setUnit(id);
+    setKey(o?.key ?? '');
+    setAmount(o ? String(o.left) : '');
+  }
+  const input = (v: Values) => ({
+    unit_id: unit,
+    overdue_id: item?.overdue?.id ?? null,
+    kind: item?.kind ?? '',
+    amount: num(v.amount),
+    paid_on: v.paid_on,
+  });
+  return (
+    <DialogForm
+      title={unitId && row ? `${row.unit.code} payment` : 'Record a payment'}
+      save="Save payment"
+      onSave={(v) => save(['POST', '/payments', input(v)], `${row?.unit.code} ${peso(num(v.amount))} recorded`, undoPayment)}
+    >
+      <div className="fields">
+        {!unitId && (
+          <label className="wide">
+            Unit
+            <select value={unit || ''} required onChange={(e) => pick(Number(e.target.value))}>
+              <option value="">Choose a unit</option>
+              {owe.map((r) => (
+                <option key={r.unit.id} value={r.unit.id}>
+                  {r.unit.code}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label className="wide">
+          Payment for
+          <select value={key} required disabled={!row} onChange={(e) => pick(unit, e.target.value)}>
+            {!row && <option value="">Choose a unit first</option>}
+            {list.map((o) => (
+              <option key={o.key} value={o.key}>
+                {o.label}, {peso(o.left)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Field label="Date paid" name="paid_on" type="date" defaultValue={today()} required />
+        <MoneyField label="Amount (₱)" name="amount" value={amount} onChange={(e) => setAmount(e.target.value)} required />
+      </div>
+    </DialogForm>
+  );
+}
+
+export function EditPaymentDialog({ payment: p, code }: { payment: Payment; code: string }) {
+  const { save } = useDesk();
+  const old = { unit_id: p.unit_id, overdue_id: p.overdue_id, kind: p.kind, amount: p.amount, paid_on: p.paid_on };
+  // Free text dates can't be put back.
+  const canUndo = inputDate(p.paid_on) !== '';
+  return (
+    <DialogForm
+      title={`${code} ${p.kind} payment`}
+      save="Save payment"
+      onSave={(v) =>
+        save(
+          ['PUT', `/payments/${p.id}`, { ...old, amount: num(v.amount), paid_on: v.paid_on }],
+          'Payment saved',
+          canUndo ? () => [['PUT', `/payments/${p.id}`, old]] : undefined,
+        )
+      }
+      remove="Remove payment"
+      onRemove={() => save(['DELETE', `/payments/${p.id}`], 'Payment removed', canUndo ? () => [['POST', '/payments', old]] : undefined)}
+    >
+      <div className="fields">
+        <Field label="Date paid" name="paid_on" type="date" defaultValue={inputDate(p.paid_on)} required />
+        <MoneyField label="Amount (₱)" name="amount" defaultValue={p.amount} required />
+      </div>
+    </DialogForm>
+  );
+}
+
+export function OverdueDialog({ row, item }: { row: Row; item?: OverdueItem }) {
+  const { month, save } = useDesk();
+  const [kind, setKind] = useState<string>(item?.kind ?? 'rent');
+  const old = item && { unit_id: item.unit_id, kind: item.kind, month: item.month, amount: item.left, note: item.note };
+  const partPaid = item && item.left < item.amount;
+  const input = (v: Values) => ({ unit_id: row.unit.id, kind, month: v.month, amount: num(v.amount), note: v.note });
+  return (
+    <DialogForm
+      title={item ? 'Edit overdue item' : `Add overdue to ${row.unit.code}`}
+      save={item ? 'Save' : 'Add overdue'}
+      onSave={(v) =>
+        item
+          ? save(['PUT', `/overdue/${item.id}`, input(v)], 'Overdue item saved', () => [['PUT', `/overdue/${item.id}`, old]])
+          : save(['POST', '/overdue', input(v)], 'Overdue added', removeLast('/overdue', (b) => b.overdue))
+      }
+      remove="Remove item"
+      onRemove={
+        item && !partPaid
+          ? () =>
+              save(
+                ['DELETE', `/overdue/${item.id}`],
+                'Overdue item removed',
+                // Only the current tenant's can be added again.
+                item.tenancy_id === row.um.tenancy_id ? () => [['POST', '/overdue', old]] : undefined,
+              )
+          : undefined
+      }
+    >
+      <div className="fields">
+        <label>
+          Type
+          <select value={kind} onChange={(e) => setKind(e.target.value)}>
+            <option value="rent">Rent</option>
+            <option value="water">Water</option>
+          </select>
+        </label>
+        <label>
+          Month
+          <select name="month" defaultValue={item?.month}>
+            {monthChoices(month, item?.month).map((m) => (
+              <option key={m}>{m}</option>
+            ))}
+          </select>
+        </label>
+        <MoneyField
+          key={item ? 'amount' : kind}
+          label={partPaid ? 'Still owed (₱)' : 'Amount (₱)'}
+          name="amount"
+          defaultValue={item ? item.left : kind === 'rent' ? row.um.rent + row.um.extra || '' : ''}
+          required
+        />
+        <Field label="Note" name="note" defaultValue={item?.note} maxLength={60} />
+      </div>
+    </DialogForm>
+  );
+}
+
+// ---------- tenants ----------
+
+export function MoveOutDialog({ row, tenancy }: { row: Row; tenancy?: Tenancy }) {
+  const { book, save } = useDesk();
+  const { unit, um } = row;
+  const meter = hasMeter(row);
+  const [reading, setReading] = useState(String(um.present ?? um.previous));
+  const [water, setWater] = useState<string | null>(null); // once typed over
+  const owed = water ?? String(finalWater(book, row, num(reading)));
+  const id = unit.id;
+  return (
+    <DialogForm
+      title={`Move out of ${unit.code}`}
+      save="Mark as vacant"
+      onSave={(v) =>
+        save(
+          ['POST', `/units/${id}/move-out`, { date: v.date, reading: num(reading), water_owed: num(v.water), rent_owed: num(v.rent) }],
+          `${unit.code} is vacant`,
+          () => [
+            ['POST', `/units/${id}/undo-move`],
+            ...(um.present !== null && num(reading) > um.present ? [readingChange(row)] : []),
+          ],
+        )
+      }
+    >
+      <div className="fields">
+        <Field label="Move-out date" name="date" type="date" defaultValue={today()} required wide={!meter} />
+        {meter && <MoneyField label="Last meter reading" value={reading} onChange={(e) => setReading(e.target.value)} required />}
+        <MoneyField label="Rent still owed (₱)" name="rent" defaultValue={um.rent_charge.left} />
+        {um.water === 'billed' && <MoneyField label="Water still owed (₱)" name="water" value={owed} onChange={(e) => setWater(e.target.value)} />}
+      </div>
+      <p className="hint">
+        {tenancy?.deposit && `Deposit: ${tenancy.deposit}. `}Anything unpaid stays listed under the previous tenant.
+      </p>
+    </DialogForm>
+  );
+}
+
+/** Puts a unit's reading back as it is in row. */
+const readingChange = ({ unit, um }: Row): BookChange => [
+  'PUT',
+  `/units/${unit.id}/reading`,
+  { previous: um.previous, present: um.present, replaced_usage: um.replaced_usage },
+];
+
+export function MoveInDialog({ row }: { row: Row }) {
+  const { book, save } = useDesk();
+  const { unit, um } = row;
+  const meter = hasMeter(row);
+  const last = book.tenancies.findLast((t) => t.unit_id === unit.id)?.last_reading ?? 0;
+  const start = Math.max(um.present ?? um.previous, last);
+  const undo = (): BookChange[] => [
+    ['POST', `/units/${unit.id}/undo-move`],
+    ['PUT', `/units/${unit.id}`, unitInput(unit)],
+    ...(um.present !== null ? [readingChange(row)] : []),
+  ];
+  return (
+    <DialogForm
+      title={`Move in to ${unit.code}`}
+      save="Move in"
+      onSave={(v) =>
+        save(
+          [
+            'POST',
+            `/units/${unit.id}/move-in`,
+            {
+              date: v.date,
+              reading: num(v.reading),
+              rent: num(v.rent),
+              extra: num(v.extra),
+              extra_label: v.extra_label ?? '',
+              first_rent: v.first ? num(v.first) : null,
+              deposit: v.deposit,
+            },
+          ],
+          `Tenant moved in to ${unit.code}`,
+          undo,
+        )
+      }
+    >
+      <div className="fields">
+        <Field label="Move-in date" name="date" type="date" defaultValue={today()} required wide={!meter} />
+        {meter && <MoneyField label="Starting reading" name="reading" defaultValue={start} required />}
+        <RentFields unit={unit} />
+        <MoneyField label="First rent, if partial (₱)" name="first" />
+        <Field label="Deposit" name="deposit" maxLength={60} />
+      </div>
+    </DialogForm>
+  );
+}
+
+/** Rent and any extra charge, which is named once there is one. */
+function RentFields({ unit }: { unit?: Unit }) {
+  const [extra, setExtra] = useState(unit?.extra ? String(unit.extra) : '');
+  return (
+    <>
+      <MoneyField label="Rent (₱)" name="rent" defaultValue={unit?.rent || ''} />
+      <MoneyField label="Extra charge (₱)" name="extra" value={extra} onChange={(e) => setExtra(e.target.value)} />
+      {num(extra) > 0 && (
+        <Field wide label="What the extra charge is for" name="extra_label" defaultValue={unit?.extra_label} placeholder="Motor" maxLength={20} />
+      )}
+    </>
+  );
+}
+
+export function MeterDialog({ row }: { row: Row }) {
+  const { save } = useDesk();
+  const { unit, um } = row;
+  return (
+    <DialogForm
+      title="Was the meter replaced?"
+      save="Save meter change"
+      cancel="Correct the reading"
+      onSave={async (v) => {
+        const [last, start] = [num(v.last), num(v.start)];
+        if (last < um.previous) throw new Error(`The old meter's last reading can't be lower than ${um.previous}.`);
+        if (start > um.present!) throw new Error(`The new meter can't start above its present reading, ${um.present}.`);
+        await save(
+          ['PUT', `/units/${unit.id}/reading`, { previous: start, present: um.present, replaced_usage: um.replaced_usage + last - um.previous }],
+          'Meter change saved',
+          () => [readingChange(row)],
+        );
+      }}
+    >
+      <p>
+        {unit.code} was {um.previous} last month and now reads {um.present}. If that’s a typing mistake, go back and correct it.
+      </p>
+      <div className="fields">
+        <MoneyField label="Old meter, last reading" name="last" required />
+        <MoneyField label="New meter, first reading" name="start" defaultValue={0} required />
+      </div>
+    </DialogForm>
+  );
+}
+
+// ---------- set-up ----------
+
+const unitInput = (u: Unit, t?: Tenancy) => ({
+  code: u.code,
+  property_id: u.property_id,
+  section: u.section,
+  water: u.water,
+  rent: u.rent,
+  extra: u.extra,
+  extra_label: u.extra_label,
+  notes: u.notes,
+  moved_in: t?.moved_in ?? '',
+  deposit: t?.deposit ?? '',
+});
+
+export function UnitDialog({ row, propertyId }: { row?: Row; propertyId?: number }) {
+  const { book, rows, save } = useDesk();
+  const unit = row?.unit;
+  const tenancy = book.tenancies.find((t) => t.id === row?.um.tenancy_id);
+  const [water, setWater] = useState<string>(unit?.water ?? 'own');
+  const [vacant, setVacant] = useState(row?.vacant ?? false);
+  const input = (v: Values) => ({
+    code: v.code,
+    property_id: Number(v.property_id),
+    section: v.section ?? '',
+    water,
+    rent: num(v.rent),
+    extra: num(v.extra),
+    extra_label: v.extra_label ?? '',
+    notes: v.notes,
+    moved_in: v.moved_in ?? '',
+    deposit: v.deposit ?? '',
+    vacant,
+    reading: num(v.reading),
+  });
+  return (
+    <DialogForm
+      title={unit ? `Edit ${unit.code}` : 'Add unit'}
+      save={unit ? 'Save unit' : 'Add unit'}
+      onSave={(v) =>
+        unit
+          ? save(['PUT', `/units/${unit.id}`, input(v)], `${v.code} saved`, () => [['PUT', `/units/${unit.id}`, unitInput(unit, tenancy)]])
+          : save(['POST', '/units', input(v)], `${v.code} added`, removeLast('/units', (b) => b.units))
+      }
+      remove="Remove unit"
+      onRemove={
+        unit &&
+        (() => save(['DELETE', `/units/${unit.id}`], `${unit.code} removed`, () => [['POST', `/units/${unit.id}/restore`]]))
+      }
+    >
+      <div className="fields">
+        <Field label="Unit name" name="code" defaultValue={unit?.code} required maxLength={20} />
+        <label>
+          Property
+          <select name="property_id" defaultValue={unit?.property_id ?? propertyId}>
+            {book.properties.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <RentFields unit={unit} />
+        {!unit && (
+          <label>
+            Tenant
+            <select value={vacant ? 'vacant' : ''} onChange={(e) => setVacant(e.target.value === 'vacant')}>
+              <option value="">Occupied</option>
+              <option value="vacant">Vacant</option>
+            </select>
+          </label>
+        )}
+        {!vacant && (
+          <Field
+            label="Moved in"
+            name="moved_in"
+            defaultValue={tenancy?.moved_in}
+            maxLength={30}
+            type={inputDate(tenancy?.moved_in ?? '') || !tenancy?.moved_in ? 'date' : 'text'}
+            wide={!!unit}
+          />
+        )}
+      </div>
+      <details className="more" open={!unit}>
+        <summary>
+          Water, deposit and note
+          <Icon name="next" />
+        </summary>
+        <div className="fields">
+          <label className="wide">
+            Water
+            <select value={water} onChange={(e) => setWater(e.target.value)}>
+              <option value="own">Own meter, pays the provider</option>
+              <option value="billed">In-house meter, billed by you</option>
+              <option value="common">In-house meter, not billed</option>
+            </select>
+          </label>
+          {water !== 'own' && (
+            <>
+              <Field label="Floor or section" name="section" defaultValue={unit?.section} list="sections" maxLength={24} wide={!!unit} />
+              <datalist id="sections">
+                {[...new Set(rows.map((r) => r.unit.section).filter(Boolean))].map((s) => (
+                  <option key={s} value={s} />
+                ))}
+              </datalist>
+              {!unit && <MoneyField label="Starting reading" name="reading" />}
+            </>
+          )}
+          {!vacant && <Field label="Deposit" name="deposit" defaultValue={tenancy?.deposit} maxLength={60} />}
+          <Field label="Note" name="notes" defaultValue={unit?.notes} maxLength={200} wide={vacant} />
+        </div>
+      </details>
+    </DialogForm>
+  );
+}
+
+export function PropertyDialog({ property: p }: { property?: Property }) {
+  const { save } = useDesk();
+  return (
+    <DialogForm
+      title={p ? 'Edit property' : 'Add property'}
+      save={p ? 'Save property' : 'Add property'}
+      onSave={(v) =>
+        p
+          ? save(['PUT', `/properties/${p.id}`, v], 'Property saved', () => [['PUT', `/properties/${p.id}`, { name: p.name }]])
+          : save(['POST', '/properties', v], 'Property added', removeLast('/properties', (b) => b.properties))
+      }
+      remove="Remove property"
+      onRemove={p && (() => save(['DELETE', `/properties/${p.id}`], 'Property removed', () => [['POST', '/properties', { name: p.name }]]))}
+    >
+      <div className="fields">
+        <Field wide label="Name" name="name" defaultValue={p?.name} required maxLength={40} />
+      </div>
+    </DialogForm>
+  );
+}
+
+export function ProviderDialog() {
+  const { book, save } = useDesk();
+  const old = { water_provider: book.water_provider };
+  return (
+    <DialogForm
+      title="Water provider"
+      save="Save provider"
+      onSave={(v) => save(['PUT', '/settings', { water_provider: v.name }], 'Provider saved', () => [['PUT', '/settings', old]])}
+    >
+      <div className="fields">
+        <Field wide label="Name" name="name" defaultValue={book.water_provider} required maxLength={30} />
+      </div>
+    </DialogForm>
+  );
+}
+
+export function MainMeterDialog({ name }: { name?: string }) {
+  const { month, save } = useDesk();
+  const { bills } = month;
+  const path = `/months/${month.id}/bills`;
+  const undo = (): BookChange[] => [['PUT', path, { bills }]];
+  return (
+    <DialogForm
+      title={name ? 'Edit main meter' : 'Add main meter'}
+      save={name ? 'Save meter' : 'Add meter'}
+      onSave={(v) => {
+        const next = name
+          ? bills.map((b) => (b.name === name ? { ...b, name: v.name } : b))
+          : [...bills, { name: v.name, usage: 0, amount: 0 }];
+        return save(['PUT', path, { bills: next }], name ? 'Meter saved' : 'Meter added', undo);
+      }}
+      remove="Remove meter"
+      onRemove={
+        name
+          ? async () => {
+              if (bills.find((b) => b.name === name)?.amount) {
+                throw new Error('It has a bill this month. Clear the bill first, or remove the meter next month.');
+              }
+              await save(['PUT', path, { bills: bills.filter((b) => b.name !== name) }], 'Meter removed', undo);
+            }
+          : undefined
+      }
+    >
+      <div className="fields">
+        <Field wide label="Name" name="name" defaultValue={name} required maxLength={20} />
+      </div>
+    </DialogForm>
+  );
+}
+
+// ---------- months ----------
+
+export function DateFields({ dates }: { dates: MonthDates }) {
+  return (
+    <div className="fields">
+      <Field label="From" name="starts_on" type="date" defaultValue={dates.starts_on} required />
+      <Field label="To" name="ends_on" type="date" defaultValue={dates.ends_on} required />
+      <Field label="Cut-off" name="cut_off_on" type="date" defaultValue={dates.cut_off_on} required />
+    </div>
+  );
+}
+
+export function StartMonthDialog() {
+  const { book, save, goMonth } = useDesk();
+  const last = book.months.at(-1)!;
+  const { unread, bills } = unfinished(last);
+  const missing = [unread && `${count(unread, 'meter')} not read`, bills && `${count(bills, 'water bill')} not entered`].filter(Boolean);
+  return (
+    <DialogForm
+      title="Start a new month"
+      save="Start month"
+      cancel="Not yet"
+      onSave={async (v) => {
+        const after = await save(['POST', '/months', v], 'New month started', removeLast('/months', (b) => b.months));
+        goMonth(after.months.at(-1)!.id);
+      }}
+    >
+      <p>Present readings become the previous readings, and any unpaid water or rent moves to Overdue.</p>
+      {missing.length > 0 && (
+        <p className="error">
+          {monthLabel(last)} isn’t finished: {missing.join(', ')}. Its water bills would be wrong.
+        </p>
+      )}
+      <DateFields dates={nextDates(last)} />
+    </DialogForm>
+  );
+}
+
+function DatesDialog({ month: m }: { month: Month }) {
+  const { save } = useDesk();
+  const old = { starts_on: inputDate(m.starts_on), ends_on: inputDate(m.ends_on), cut_off_on: inputDate(m.cut_off_on) };
+  const undo = old.starts_on && old.cut_off_on ? (): BookChange[] => [['PUT', `/months/${m.id}`, old]] : undefined;
+  return (
+    <DialogForm title="Change dates" save="Save dates" onSave={(v) => save(['PUT', `/months/${m.id}`, v], 'Dates saved', undo)}>
+      <DateFields dates={old} />
+    </DialogForm>
+  );
+}
+
+export function MonthsDialog() {
+  const { book, month, ask, goMonth } = useDesk();
+  const latest = book.months.at(-1)!;
+  return (
+    <>
+      <h2 id="dialog-title">Months</h2>
+      <div className="month-list">
+        {[...book.months].reverse().map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            aria-current={m.id === month.id}
+            onClick={() => {
+              goMonth(m.id);
+              ask(null);
+            }}
+          >
+            {monthLabel(m)}
+            <small>{m.total_bill ? `${peso(m.total_bill)} water` : 'Not billed yet'}</small>
+          </button>
+        ))}
+      </div>
+      <div className="dialog-buttons">
+        <button type="button" className="btn main" onClick={() => ask(<StartMonthDialog key="start" />)}>
+          Start {datesLabel(nextDates(latest))}
+        </button>
+        <button type="button" className="btn" onClick={() => ask(<DatesDialog key="dates" month={latest} />)}>
+          Change dates of {monthLabel(latest)}
+        </button>
+        <button type="button" className="btn" onClick={() => ask(null)}>
+          Close
+        </button>
+      </div>
+    </>
+  );
+}

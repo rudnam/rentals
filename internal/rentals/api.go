@@ -1,80 +1,125 @@
 package rentals
 
-import "time"
-
 // The JSON types this feature sends; scripts/gen.sh turns them into TypeScript
 // (web/src/gen/rentals.ts).
+//
+// Dates are text: YYYY-MM-DD, or free text ("Nov 27") in old records.
 
-type Dashboard struct {
-	Period            BillingPeriod  `json:"period"`
-	Periods           []BillingPeriod `json:"periods"`
-	Units             []Unit         `json:"units"`
-	WaterReadings     []WaterReading `json:"water_readings"`
-	TotalManilaBill   float64        `json:"total_manila_bill"`
-	TotalInhouseUsage float64        `json:"total_inhouse_usage"`
-	RatePerCum        float64        `json:"rate_per_cum"`
-	RentPayments      []RentPayment  `json:"rent_payments"`
-	OverdueItems      []OverdueItem  `json:"overdue_items"`
+// Book is everything the owner keeps, and the answer to every change, so the
+// page never works from stale data.
+type Book struct {
+	WaterProvider string     `json:"water_provider"`
+	Properties    []Property `json:"properties"`
+	Units         []Unit     `json:"units"`
+	Tenancies     []Tenancy  `json:"tenancies"`
+	// Months are oldest first. Only the last one can be changed.
+	Months []Month `json:"months"`
+	// Overdue holds only what is still owed.
+	Overdue  []OverdueItem `json:"overdue"`
+	Payments []Payment     `json:"payments"`
+}
+
+type Property struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
 }
 
 type Unit struct {
-	ID            int64     `json:"id"`
-	Code          string    `json:"code"`
-	PropertyGroup string    `json:"property_group"`
-	HasWaterMeter bool      `json:"has_water_meter"`
-	BaseRent      float64   `json:"base_rent"`
-	ParkingFee    float64   `json:"parking_fee"`
-	MoveInDate    string    `json:"move_in_date"`
-	DepositNote   string    `json:"deposit_note"`
-	Notes         string    `json:"notes"`
-	SortOrder     int64     `json:"sort_order"`
-	CreatedAt     time.Time `json:"created_at"`
+	ID         int64  `json:"id"`
+	Code       string `json:"code"`
+	PropertyID int64  `json:"property_id"`
+	// Section is the floor or part of the building, which groups readings and slips.
+	Section    string  `json:"section"`
+	Water      string  `json:"water" tstype:"'own' | 'billed' | 'common'"`
+	Rent       float64 `json:"rent"`
+	Extra      float64 `json:"extra"`
+	ExtraLabel string  `json:"extra_label"`
+	Notes      string  `json:"notes"`
 }
 
-type BillingPeriod struct {
-	ID         int64     `json:"id"`
-	Label      string    `json:"label"`
-	CutOffDate string    `json:"cut_off_date"`
-	MW1ACum    float64   `json:"mw_1a_cum"`
-	MW1AAmount float64   `json:"mw_1a_amount"`
-	MW2ACum    float64   `json:"mw_2a_cum"`
-	MW2AAmount float64   `json:"mw_2a_amount"`
-	MW3ACum    float64   `json:"mw_3a_cum"`
-	MW3AAmount float64   `json:"mw_3a_amount"`
-	MW4ACum    float64   `json:"mw_4a_cum"`
-	MW4AAmount float64   `json:"mw_4a_amount"`
-	CreatedAt  time.Time `json:"created_at"`
+type Tenancy struct {
+	ID       int64  `json:"id"`
+	UnitID   int64  `json:"unit_id"`
+	MovedIn  string `json:"moved_in"`
+	MovedOut string `json:"moved_out"`
+	Deposit  string `json:"deposit"`
+	// LastReading is the in-house meter's when they left.
+	LastReading *float64 `json:"last_reading" tstype:"number | null,required"`
 }
 
-type WaterReading struct {
-	ID             int64   `json:"id"`
-	PeriodID       int64   `json:"period_id"`
-	UnitID         int64   `json:"unit_id"`
-	PrevReading    float64 `json:"prev_reading"`
-	PresentReading float64 `json:"present_reading"`
-	Usage          float64 `json:"usage"`
-	AmountDue      float64 `json:"amount_due"`
-	PaidDate       string  `json:"paid_date"`
-	PaidAmount     float64 `json:"paid_amount"`
+type Month struct {
+	ID    int64  `json:"id"`
+	Label string `json:"label"`
+	// Name is what overdue items call it, e.g. "Dec '26".
+	Name         string      `json:"name"`
+	StartsOn     string      `json:"starts_on"`
+	EndsOn       string      `json:"ends_on"`
+	CutOffOn     string      `json:"cut_off_on"`
+	SlipsPrinted bool        `json:"slips_printed"`
+	Bills        []WaterBill `json:"bills"`
+	Units        []UnitMonth `json:"units"`
+	TotalBill    float64     `json:"total_bill"`
+	Usage        float64     `json:"usage"`
+	Rate         float64     `json:"rate"`
 }
 
-type RentPayment struct {
-	ID          int64     `json:"id"`
-	UnitID      int64     `json:"unit_id"`
-	PeriodLabel string    `json:"period_label"`
-	PaidDate    string    `json:"paid_date"`
-	PaidAmount  float64   `json:"paid_amount"`
-	Note        string    `json:"note"`
-	UpdatedAt   time.Time `json:"updated_at"`
+type WaterBill struct {
+	Name   string  `json:"name"`
+	Usage  float64 `json:"usage"`
+	Amount float64 `json:"amount"`
+}
+
+// UnitMonth is a unit in one month.
+type UnitMonth struct {
+	UnitID int64 `json:"unit_id"`
+	// TenancyID is null while the unit is vacant.
+	TenancyID *int64  `json:"tenancy_id" tstype:"number | null,required"`
+	Water     string  `json:"water" tstype:"'own' | 'billed' | 'common'"`
+	Rent      float64 `json:"rent"`
+	Extra     float64 `json:"extra"`
+	Previous  float64 `json:"previous"`
+	// Present is null until the meter is read.
+	Present *float64 `json:"present" tstype:"number | null,required"`
+	// ReplacedUsage was counted by a meter replaced this month.
+	ReplacedUsage float64 `json:"replaced_usage"`
+	// Usage is all the meter counted. Before is the part from before this
+	// tenant moved in this month, which BilledUsage leaves out.
+	Usage       float64 `json:"usage"`
+	Before      float64 `json:"before"`
+	BilledUsage float64 `json:"billed_usage"`
+	WaterCharge Charge  `json:"water_charge"`
+	RentCharge  Charge  `json:"rent_charge"`
+}
+
+// Charge is what a tenant owes for one month's rent or water.
+type Charge struct {
+	Due  float64 `json:"due"`
+	Paid float64 `json:"paid"`
+	Left float64 `json:"left"`
+	// PaidOn is the date of the last payment.
+	PaidOn string `json:"paid_on"`
 }
 
 type OverdueItem struct {
-	ID          int64      `json:"id"`
-	UnitID      int64      `json:"unit_id"`
-	Kind        string     `json:"kind"`
-	PeriodLabel string     `json:"period_label"`
-	Amount      float64    `json:"amount"`
-	Note        string     `json:"note"`
-	PaidAt      *time.Time `json:"paid_at,omitempty"`
-	CreatedAt   time.Time  `json:"created_at"`
+	ID        int64   `json:"id"`
+	UnitID    int64   `json:"unit_id"`
+	TenancyID *int64  `json:"tenancy_id" tstype:"number | null,required"`
+	Kind      string  `json:"kind" tstype:"'water' | 'rent'"`
+	Month     string  `json:"month"`
+	Amount    float64 `json:"amount"`
+	Left      float64 `json:"left"`
+	Note      string  `json:"note"`
+}
+
+type Payment struct {
+	ID        int64  `json:"id"`
+	UnitID    int64  `json:"unit_id"`
+	MonthID   int64  `json:"month_id"`
+	TenancyID *int64 `json:"tenancy_id" tstype:"number | null,required"`
+	// OverdueID is set when it paid an overdue item, for OverdueMonth.
+	OverdueID    *int64  `json:"overdue_id" tstype:"number | null,required"`
+	OverdueMonth string  `json:"overdue_month"`
+	Kind         string  `json:"kind" tstype:"'water' | 'rent'"`
+	Amount       float64 `json:"amount"`
+	PaidOn       string  `json:"paid_on"`
 }

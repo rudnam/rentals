@@ -15,9 +15,12 @@ function parse(): Route {
 export function useRoute(): Route {
   const [route, setRoute] = useState(parse);
   useEffect(() => {
+    let page = parse().page;
     const on = () => {
-      setRoute(parse());
-      window.scrollTo(0, 0);
+      const next = parse();
+      setRoute(next);
+      if (next.page !== page) window.scrollTo(0, 0);
+      page = next.page;
     };
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);

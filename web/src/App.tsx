@@ -63,35 +63,47 @@ export function App() {
   /** From a demo to the sign-up form. Signing out deletes the demo. */
   async function leaveDemo() {
     await api.signOut();
+    replaceRoute('home');
     setSession({ status: 'signed-out', mode: 'sign-up' });
   }
 
   async function signOut() {
     await api.signOut();
+    replaceRoute('home');
     setSession({ status: 'signed-out' });
   }
 
   // The emailed reset link, whether or not this browser is signed in.
   const resetting = route.page === 'reset' && (session.status === 'signed-in' || session.status === 'signed-out');
 
+  if (session.status === 'signed-in' && !resetting) {
+    const { me, notice } = session;
+    return (
+      <RentalsPage
+        account={{ email: me.email, demo: !!me.demo, onSignOut: signOut }}
+        notices={
+          <>
+            {notice && (
+              <p role={notice.ok ? 'status' : 'alert'} className={notice.ok ? 'notice' : 'notice error'}>
+                {notice.message}
+              </p>
+            )}
+            {me.demo && <DemoBanner onCreateAccount={leaveDemo} onEnd={signOut} />}
+            {me.confirm_email && <ConfirmEmail email={me.email} />}
+          </>
+        }
+      />
+    );
+  }
+
   return (
     <>
-      <header className="topbar no-print">
+      <header className="topbar">
         <a className="brand" href="/">
           Rentals
         </a>
-        <span className="account">
-          {session.status === 'signed-in' && (
-            <>
-              <span className="muted">{session.me.demo ? t('Demo') : session.me.email}</span>
-              <button className="link" onClick={signOut}>
-                {session.me.demo ? t('End demo') : t('Sign out')}
-              </button>
-            </>
-          )}
-        </span>
       </header>
-      <main className="page page-wide">
+      <main className="page">
         {session.status === 'loading' && (
           <p className="muted">{session.demo ? t('Setting up your demo…') : t('Loading…')}</p>
         )}
@@ -120,25 +132,13 @@ export function App() {
             onDemo={startDemo}
           />
         )}
-        {!resetting && session.status === 'signed-in' && (
-          <div className="stack">
-            {session.notice && (
-              <p role={session.notice.ok ? 'status' : 'alert'} className={session.notice.ok ? 'notice' : 'notice error'}>
-                {session.notice.message}
-              </p>
-            )}
-            {session.me.demo && <DemoBanner onCreateAccount={leaveDemo} />}
-            {session.me.confirm_email && <ConfirmEmail email={session.me.email} />}
-            <RentalsPage />
-          </div>
-        )}
       </main>
     </>
   );
 }
 
 /** In a demo: what this is, and the way to an account of one's own. */
-function DemoBanner({ onCreateAccount }: { onCreateAccount: () => void }) {
+function DemoBanner({ onCreateAccount, onEnd }: { onCreateAccount: () => void; onEnd: () => void }) {
   return (
     <div className="notice row" role="note">
       <span className="grow">
@@ -147,6 +147,9 @@ function DemoBanner({ onCreateAccount }: { onCreateAccount: () => void }) {
       </span>
       <button type="button" className="secondary" onClick={onCreateAccount}>
         {t('Create your account')}
+      </button>
+      <button type="button" className="link" onClick={onEnd}>
+        {t('End demo')}
       </button>
     </div>
   );

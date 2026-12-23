@@ -3,71 +3,140 @@
 //////////
 // source: api.go
 
-export interface Dashboard {
-  period: BillingPeriod;
-  periods: BillingPeriod[];
+/**
+ * Book is everything the owner keeps, and the answer to every change, so the
+ * page never works from stale data.
+ */
+export interface Book {
+  water_provider: string;
+  properties: Property[];
   units: Unit[];
-  water_readings: WaterReading[];
-  total_manila_bill: number /* float64 */;
-  total_inhouse_usage: number /* float64 */;
-  rate_per_cum: number /* float64 */;
-  rent_payments: RentPayment[];
-  overdue_items: OverdueItem[];
+  tenancies: Tenancy[];
+  /**
+   * Months are oldest first. Only the last one can be changed.
+   */
+  months: Month[];
+  /**
+   * Overdue holds only what is still owed.
+   */
+  overdue: OverdueItem[];
+  payments: Payment[];
+}
+export interface Property {
+  id: number /* int64 */;
+  name: string;
 }
 export interface Unit {
   id: number /* int64 */;
   code: string;
-  property_group: string;
-  has_water_meter: boolean;
-  base_rent: number /* float64 */;
-  parking_fee: number /* float64 */;
-  move_in_date: string;
-  deposit_note: string;
+  property_id: number /* int64 */;
+  /**
+   * Section is the floor or part of the building, which groups readings and slips.
+   */
+  section: string;
+  water: 'own' | 'billed' | 'common';
+  rent: number /* float64 */;
+  extra: number /* float64 */;
+  extra_label: string;
   notes: string;
-  sort_order: number /* int64 */;
-  created_at: string;
 }
-export interface BillingPeriod {
+export interface Tenancy {
+  id: number /* int64 */;
+  unit_id: number /* int64 */;
+  moved_in: string;
+  moved_out: string;
+  deposit: string;
+  /**
+   * LastReading is the in-house meter's when they left.
+   */
+  last_reading: number | null;
+}
+export interface Month {
   id: number /* int64 */;
   label: string;
-  cut_off_date: string;
-  mw_1a_cum: number /* float64 */;
-  mw_1a_amount: number /* float64 */;
-  mw_2a_cum: number /* float64 */;
-  mw_2a_amount: number /* float64 */;
-  mw_3a_cum: number /* float64 */;
-  mw_3a_amount: number /* float64 */;
-  mw_4a_cum: number /* float64 */;
-  mw_4a_amount: number /* float64 */;
-  created_at: string;
-}
-export interface WaterReading {
-  id: number /* int64 */;
-  period_id: number /* int64 */;
-  unit_id: number /* int64 */;
-  prev_reading: number /* float64 */;
-  present_reading: number /* float64 */;
+  /**
+   * Name is what overdue items call it, e.g. "Dec '26".
+   */
+  name: string;
+  starts_on: string;
+  ends_on: string;
+  cut_off_on: string;
+  slips_printed: boolean;
+  bills: WaterBill[];
+  units: UnitMonth[];
+  total_bill: number /* float64 */;
   usage: number /* float64 */;
-  amount_due: number /* float64 */;
-  paid_date: string;
-  paid_amount: number /* float64 */;
+  rate: number /* float64 */;
 }
-export interface RentPayment {
-  id: number /* int64 */;
+export interface WaterBill {
+  name: string;
+  usage: number /* float64 */;
+  amount: number /* float64 */;
+}
+/**
+ * UnitMonth is a unit in one month.
+ */
+export interface UnitMonth {
   unit_id: number /* int64 */;
-  period_label: string;
-  paid_date: string;
-  paid_amount: number /* float64 */;
-  note: string;
-  updated_at: string;
+  /**
+   * TenancyID is null while the unit is vacant.
+   */
+  tenancy_id: number | null;
+  water: 'own' | 'billed' | 'common';
+  rent: number /* float64 */;
+  extra: number /* float64 */;
+  previous: number /* float64 */;
+  /**
+   * Present is null until the meter is read.
+   */
+  present: number | null;
+  /**
+   * ReplacedUsage was counted by a meter replaced this month.
+   */
+  replaced_usage: number /* float64 */;
+  /**
+   * Usage is all the meter counted. Before is the part from before this
+   * tenant moved in this month, which BilledUsage leaves out.
+   */
+  usage: number /* float64 */;
+  before: number /* float64 */;
+  billed_usage: number /* float64 */;
+  water_charge: Charge;
+  rent_charge: Charge;
+}
+/**
+ * Charge is what a tenant owes for one month's rent or water.
+ */
+export interface Charge {
+  due: number /* float64 */;
+  paid: number /* float64 */;
+  left: number /* float64 */;
+  /**
+   * PaidOn is the date of the last payment.
+   */
+  paid_on: string;
 }
 export interface OverdueItem {
   id: number /* int64 */;
   unit_id: number /* int64 */;
-  kind: string;
-  period_label: string;
+  tenancy_id: number | null;
+  kind: 'water' | 'rent';
+  month: string;
   amount: number /* float64 */;
+  left: number /* float64 */;
   note: string;
-  paid_at?: string;
-  created_at: string;
+}
+export interface Payment {
+  id: number /* int64 */;
+  unit_id: number /* int64 */;
+  month_id: number /* int64 */;
+  tenancy_id: number | null;
+  /**
+   * OverdueID is set when it paid an overdue item, for OverdueMonth.
+   */
+  overdue_id: number | null;
+  overdue_month: string;
+  kind: 'water' | 'rent';
+  amount: number /* float64 */;
+  paid_on: string;
 }
