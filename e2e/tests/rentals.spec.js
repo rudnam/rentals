@@ -51,6 +51,7 @@ test('payments and overdue months, with undo', async ({ page }) => {
   await page.getByRole('button', { name: 'Overdue', exact: true }).first().click();
   await page.locator('.unit-list button').first().click();
   const items = details(page).locator('.overdue-item');
+  await expect(items.first()).toBeVisible(); // the details have opened
   const n = await items.count();
   await details(page).getByRole('button', { name: /^Mark .* paid$/ }).first().click();
   await expect(items).toHaveCount(n - 1);
