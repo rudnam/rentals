@@ -123,7 +123,7 @@ The code is split by **feature**: each one owns its SQL, HTTP handlers and page.
 | `cmd/server/` | Entry point: loads config, connects, migrates, serves, and shuts down cleanly on `SIGTERM`. |
 | `internal/config/` | Reads and validates every setting from the environment. |
 | `internal/db/` | Opens the SQLite database, migrations (`migrations/*.sql`, embedded), shared errors, and `db.Now()` (timestamps are stored as UTC). |
-| `internal/httpx/` | HTTP plumbing every feature shares: handlers that return errors, JSON in and out, middleware (security headers, CSRF origin check, logging, panic recovery), rate limiting. |
+| `internal/httpx/` | HTTP plumbing every feature shares: handlers that return errors, JSON in and out, middleware (security headers, CSRF origin check, compressed JSON, logging, panic recovery), rate limiting. |
 | `internal/account/` | Feature: sign-up, sign-in, sessions and the `RequireUser` middleware; also Sign in with Google (`google.go`), confirming emails (`verify.go`), password reset (`reset.go`), letting someone else open your records (`helpers.go`) and an Android app's bearer-token sign-in (`app.go`). |
 | `internal/mailer/` | Sends the app's emails over SMTP (`SMTP_*`). |
 | `internal/rentals/` | Feature: the landlord's book. `book.go` reads it all and works out rates and what is owed, `rentals.go` has each change, `http.go` the routes. `sheet.go` reads the spreadsheet the app replaces, `import.go` saves what it says, and `export.go` writes the book as that same spreadsheet. |

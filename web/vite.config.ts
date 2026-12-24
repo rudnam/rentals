@@ -22,6 +22,8 @@ export default defineConfig({
     // index.html is the app, which the server serves at /app/; landing.html
     // is the introduction at / and privacy.html the policy at /privacy.
     rollupOptions: {
+      // React keeps its own file, which a phone needn't fetch again after a deploy.
+      output: { manualChunks: (id) => (id.includes('node_modules') ? 'vendor' : undefined) },
       input: {
         app: resolve(import.meta.dirname, 'index.html'),
         landing: resolve(import.meta.dirname, 'landing.html'),

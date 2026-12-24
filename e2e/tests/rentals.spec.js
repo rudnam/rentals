@@ -165,8 +165,10 @@ test('the water of a month can be finished after the next one starts', async ({ 
   await shot('0-water');
   await page.getByRole('button', { name: 'Show calculation' }).click();
   await shot('0-worked');
+  const saved = page.waitForResponse(/\/reading$/);
   await reading.fill('');
   await reading.blur();
+  await saved; // before leaving the page
   await expect(reading).toHaveValue('');
   await page.clock.setFixedTime(new Date('2026-12-12T09:00:00'));
   await page.reload();
@@ -570,6 +572,50 @@ test('a page of slips zooms in on a phone, and Back closes it', async ({ page })
   await expect(dialog).toBeHidden();
 });
 
+test('shapes stand in while the records load, and a slow save shows it', async ({ page }) => {
+  await page.setViewportSize({ width: 344, height: 800 });
+  await openSample(page);
+  let arrive;
+  await page.route('**/api/rentals/book', async (route) => {
+    await new Promise((done) => (arrive = done));
+    await route.continue();
+  });
+  await page.reload();
+  await expect(page.getByRole('status')).toHaveText('Loading…');
+  await page.screenshot({ path: test.info().outputPath('phone-loading.png') });
+  // The sections can be opened already.
+  await section(page, 'Units');
+  await expect(page.locator('h1')).toHaveText('Units');
+  await expect(page.locator('.unit-row .bone').first()).toBeVisible();
+  arrive();
+  await expect(page.locator('.unit-row', { hasText: 'BA-1A' })).toBeVisible();
+  await expect(page.locator('.bone')).toHaveCount(0);
+
+  let answer;
+  await page.route('**/api/rentals/payments', async (route) => {
+    await new Promise((done) => (answer = done));
+    await route.continue();
+  });
+  await section(page, 'Home');
+  await page.getByRole('button', { name: 'Record a payment' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: /Shop-B/ }).click();
+  await dialog.getByLabel('Amount (₱)').fill('9000');
+  const save = dialog.getByRole('button', { name: 'Save payment' });
+  await save.click();
+  await expect(save).toHaveAttribute('aria-busy', 'true');
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: test.info().outputPath('phone-saving.png') });
+  answer();
+  await expect(dialog).toBeHidden();
+
+  // Signed out, it goes back to asking who it is.
+  await page.context().clearCookies();
+  await page.unroute('**/api/rentals/book');
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+});
+
 test('slips print a page for each floor', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-08T09:00:00'));
   await openSample(page);
@@ -705,7 +751,7 @@ test('the app keeps its own look, whichever stylesheet loads first', async ({ pa
 test('the sidebar can be made wider, and stays that way', async ({ page }) => {
   await openSample(page);
   const aside = page.locator('aside');
-  const width = async () => (await aside.boundingBox()).width;
+  const width = async () => (await aside.boundingBox())?.width; // none while the loaded page takes over
   expect(await width()).toBe(244);
   await page.mouse.move(244, 400);
   await page.mouse.down();

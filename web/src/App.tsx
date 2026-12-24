@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { api, ApiError, errorMessage, openAccount, type Access, type Me, type Owner } from './api';
+import { api, ApiError, bookSoon, errorMessage, openAccount, type Access, type Me, type Owner } from './api';
 import { AuthForm } from './components/AuthForm';
 import { ResetPasswordForm } from './components/ResetPasswordForm';
 import { RentalsPage } from './features/rentals/RentalsPage';
+import { Skeleton } from './features/rentals/Skeleton';
 import { t, tx, useLanguage } from './i18n';
 import { initialNotice, type Notice } from './notice';
 import { replaceRoute, useRoute } from './router';
@@ -13,12 +14,35 @@ type Session =
   | { status: 'signed-in'; me: Me; notice?: Notice | null }
   | { status: 'error'; message: string };
 
+// Whether someone was signed in here last time: what to show and ask for
+// before the server answers. It's only a guess, and opens nothing.
+const guess = {
+  key: 'rentals:signed-in',
+  get: () => {
+    try {
+      return localStorage.getItem(guess.key) === '1';
+    } catch {
+      return false; // storage blocked
+    }
+  },
+  set: (on: boolean) => {
+    try {
+      if (on) localStorage.setItem(guess.key, '1');
+      else localStorage.removeItem(guess.key);
+    } catch {
+      // The next visit starts without it.
+    }
+  },
+};
+
 export function App() {
   const [session, setSession] = useState<Session>({ status: 'loading' });
   const route = useRoute();
   useLanguage(); // redraw everything when the language changes
 
   useEffect(() => {
+    if (guess.get()) bookSoon();
+    else api.authOptions().catch(() => {});
     api
       .me()
       // e.g. "Your email address is confirmed", after opening the emailed link.
@@ -31,6 +55,11 @@ export function App() {
         setSession({ status: 'signed-out', notice: initialNotice });
       });
   }, []);
+
+  useEffect(() => {
+    if (session.status === 'signed-in') guess.set(true);
+    if (session.status === 'signed-out') guess.set(false);
+  }, [session.status]);
 
   const me = session.status === 'signed-in' ? session.me : null;
   const [access, setAccess] = useState<Access | null>(null);
@@ -93,6 +122,7 @@ export function App() {
     );
   }
 
+  if (session.status === 'loading' && guess.get() && route.page !== 'reset') return <Skeleton />;
   return (
     <main className="page signing-in">
       <a className="brand" href="/">

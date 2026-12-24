@@ -79,6 +79,7 @@ func New(cfg config.Config, conn *sql.DB, static fs.FS, version string) http.Han
 		httpx.LogRequests,
 		httpx.Recover,
 		httpx.SecurityHeaders,
+		httpx.CompressJSON,
 		httpx.AllowApp,
 		httpx.CheckOrigin(cfg.PublicOrigin),
 	)
