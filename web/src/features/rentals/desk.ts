@@ -34,9 +34,10 @@ export interface Desk {
   setList: (l: Partial<UnitsList>) => void;
   startNext: () => void;
   /** Opens Water at the first reading or bill still to enter. */
-  enter: (what: Entering) => void;
+  enter: (what: Entering, monthId?: number) => void;
   entering: MutableRefObject<Entering | null>;
-  go: (view: View) => void;
+  /** Opens a screen, at the month it's about unless another is given or was chosen. */
+  go: (view: View, monthId?: number) => void;
   goMonth: (id: number) => void;
   open: (unitId: number | null) => void;
   ask: (dialog: ReactNode) => void;

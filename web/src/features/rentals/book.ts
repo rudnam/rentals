@@ -197,6 +197,14 @@ export function unclosed(book: Book): Month | undefined {
   const before = book.months.at(-2);
   return before && missing(before) ? before : undefined;
 }
+/**
+ * The month a screen is about: Water stays on last month until its readings
+ * and bills are in, and Slips until this month's are.
+ */
+export function monthFor(book: Book, view: string): Month {
+  const [before, latest] = [book.months.at(-2), book.months.at(-1)!];
+  return before && missing(view === 'slips' ? latest : before) && ['water', 'slips'].includes(view) ? before : latest;
+}
 /** The month to start now without asking: its first day has come, and it closes nothing unfinished. */
 export const startsItself = (book: Book) => (unclosed(book) ? undefined : nextMonth(book));
 

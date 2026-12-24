@@ -102,10 +102,12 @@ function Slip({ row: r, first }: { row: Row; first: boolean }) {
   const { month } = useDesk();
   const { um, unit } = r;
   const read = um.present !== null;
-  const owed = (kind: string) => [...r.overdue, ...r.due].filter((o) => o.kind === kind && isCurrent(r, o));
+  // Once the next month has started, this month's water is owed from before
+  // too, but it's already the amount to be paid.
+  const owed = (kind: string) => [...r.overdue, ...r.due].filter((o) => o.kind === kind && isCurrent(r, o) && !(kind === 'water' && o.month === month.name));
   const when = (o: OverdueItem) => o.month.replace(' ', '');
   // Paid ahead, or since: what's still to pay is what the slip asks for.
-  const paid = round2(um.water_charge.paid + um.water_charge.credit);
+  const paid = round2(um.water_charge.due - um.water_charge.left);
   const lines: [string, string | number][] = [
     ['Unit #', unit.code],
     ['Period Covered', month.label],
