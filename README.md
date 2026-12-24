@@ -97,7 +97,6 @@ All settings are environment variables (read in `internal/config`).
 | `AUTH_RATE_LIMIT` | `10` | Sign-in and sign-up attempts per minute per client IP. |
 | `ANDROID_PACKAGE`, `ANDROID_CERT_FINGERPRINTS` | empty | The Android app's package and signing certificates: Google sign-in returns to `<package>://`, and `/.well-known/assetlinks.json` lists them. See [android/README.md](android/README.md). |
 | `ANDROID_APK` | empty | The Android app's APK (`docker-compose.yml` sets `/downloads/rentals.apk`). While the file exists, the site offers it at `/download/rentals.apk`, and copies of the app installed from it are told its version and update from it. Without the setting or the file, nothing is offered. See [android/README.md](android/README.md). |
-| `DEMO` | as `ALLOW_SIGNUP` | Offer "Try the demo": each visitor gets a throwaway account with sample data in their language (`internal/demo`), without signing up. It has no password and is deleted when they end it or after a day. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | empty | Show "Continue with Google" on the sign-in page. Needs `PUBLIC_ORIGIN`. See [Sign in with Google](#sign-in-with-google). |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` | empty, `587` | Email a link to confirm each new account's address, and links to reset forgotten passwords (port 587 with STARTTLS, or 465). `MAIL_FROM` is e.g. `Rentals <no-reply@example.com>`. Needs `PUBLIC_ORIGIN`. Without these, nobody is asked to confirm, and "Forgot your password?" isn't offered. |
 
@@ -125,9 +124,8 @@ The code is split by **feature**: each one owns its SQL, HTTP handlers and page.
 | `internal/config/` | Reads and validates every setting from the environment. |
 | `internal/db/` | Opens the SQLite database, migrations (`migrations/*.sql`, embedded), shared errors, and `db.Now()` (timestamps are stored as UTC). |
 | `internal/httpx/` | HTTP plumbing every feature shares: handlers that return errors, JSON in and out, middleware (security headers, CSRF origin check, logging, panic recovery), rate limiting. |
-| `internal/account/` | Feature: sign-up, sign-in, sessions and the `RequireUser` middleware; also Sign in with Google (`google.go`), confirming emails (`verify.go`), password reset (`reset.go`), letting someone else open your records (`helpers.go`), demo accounts (`demo.go`) and an Android app's bearer-token sign-in (`app.go`). |
+| `internal/account/` | Feature: sign-up, sign-in, sessions and the `RequireUser` middleware; also Sign in with Google (`google.go`), confirming emails (`verify.go`), password reset (`reset.go`), letting someone else open your records (`helpers.go`) and an Android app's bearer-token sign-in (`app.go`). |
 | `internal/mailer/` | Sends the app's emails over SMTP (`SMTP_*`). |
-| `internal/demo/` | Fills a demo account with sample properties, units and one month of readings, bills and payments. |
 | `internal/rentals/` | Feature: the landlord's book. `book.go` reads it all and works out rates and what is owed, `rentals.go` has each change, `http.go` the routes. `sheet.go` reads the spreadsheet the app replaces, and `import.go` saves what it says. |
 | `internal/xlsx/` | Reads the cells of an Excel workbook. |
 | `internal/server/` | Wires the features into one handler; serves the web app and the Android app's APK (`download.go`, which reads the APK's version in `apkversion.go`). Its tests run the whole API against a real database (a fresh SQLite file per test). |
@@ -182,11 +180,10 @@ Delete `internal/notes/`, the `notes` table in `internal/db/migrations/001_init.
 |---|---|---|---|
 | POST | `/api/signup`, `/api/login` | – | `{email}` and a session cookie. Body `{email, password}`. |
 | POST | `/api/logout` | – | `204` |
-| GET | `/api/me` | user | `{email, has_password, confirm_email, demo}` |
+| GET | `/api/me` | user | `{email, has_password, confirm_email, demo}` (`demo` is always false) |
 | DELETE | `/api/me` | user | `204`. Deletes the account and all its data. Body `{password}`, or `{email}` for accounts without a password. |
 | GET, POST, DELETE | `/api/access` | user | `{helpers: [email], owners: [{id, email}]}`: who may open this account's records, and whose records it may open. POST and DELETE take `{email}` and add or remove a helper. Owners are listed once this account's own email is confirmed. |
-| GET | `/api/auth/options` | – | `{google, demo, reset}`: which ways to sign in exist, whether visitors can try a demo, and whether a forgotten password can be reset by email |
-| POST | `/api/demo` | – | Body `{tz}` (the visitor's time zone). Signs in to a new demo account filled with sample data, in the `Accept-Language` language; `201` with `/api/me`'s answer. Only when `DEMO` is on; rate-limited like sign-up. |
+| GET | `/api/auth/options` | – | `{google, demo, reset}`: which ways to sign in exist (`demo` is always false, for installed Android apps), and whether a forgotten password can be reset by email |
 | GET | `/api/auth/google`, `/api/auth/google/callback` | – | Sign in with Google (redirects). The Android app adds `app_challenge` (and `app_variant=preview` from the preview build) and is sent back to `<package>://auth` (`internal/account/app.go`). |
 | GET | `/api/verify-email?token=` | – | The link in a confirmation email; redirects to the app |
 | POST | `/api/verify-email` | user | `204`. Sends the confirmation email again. |

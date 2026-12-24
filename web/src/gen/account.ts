@@ -17,7 +17,7 @@ export interface Me {
    */
   confirm_email: boolean;
   /**
-   * A throwaway demo account full of sample data, deleted within a day.
+   * Always false: there was a demo, and installed Android apps still read this.
    */
   demo: boolean;
   /**
@@ -31,7 +31,7 @@ export interface Me {
 export interface AuthOptions {
   google: boolean;
   /**
-   * Visitors can try a demo without an account (POST /api/demo).
+   * Always false, as in Me: it hides the demo in installed Android apps.
    */
   demo: boolean;
   /**

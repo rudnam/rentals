@@ -7,23 +7,9 @@ import { t, tx, useLanguage } from './i18n';
 import { initialNotice, type Notice } from './notice';
 import { replaceRoute, useRoute } from './router';
 
-/**
- * The introduction page's "Try the demo" opens /app/?demo. Read once when
- * the app loads, then dropped from the address so a reload doesn't start
- * another demo.
- */
-const demoRequested = (() => {
-  const params = new URLSearchParams(location.search);
-  if (!params.has('demo')) return false;
-  params.delete('demo');
-  const qs = params.toString();
-  history.replaceState(null, '', location.pathname + (qs ? `?${qs}` : '') + location.hash);
-  return true;
-})();
-
 type Session =
-  | { status: 'loading'; demo?: boolean }
-  | { status: 'signed-out'; notice?: Notice | null; mode?: 'sign-up' }
+  | { status: 'loading' }
+  | { status: 'signed-out'; notice?: Notice | null }
   | { status: 'signed-in'; me: Me; notice?: Notice | null }
   | { status: 'error'; message: string };
 
@@ -42,10 +28,6 @@ export function App() {
           setSession({ status: 'error', message: errorMessage(err) });
           return;
         }
-        if (demoRequested) {
-          startDemo();
-          return;
-        }
         setSession({ status: 'signed-out', notice: initialNotice });
       });
   }, []);
@@ -54,7 +36,7 @@ export function App() {
   const [access, setAccess] = useState<Access | null>(null);
   const [owner, setOwner] = useState<Owner | null>(null);
   useEffect(() => {
-    if (!me || me.demo) return;
+    if (!me) return;
     let on = true;
     // Without it, the settings simply don't offer it.
     api.access().then((a) => on && setAccess(a), () => {});
@@ -72,23 +54,6 @@ export function App() {
     replaceRoute('home');
   }
 
-  /** Signs in to a new demo account full of sample data. */
-  async function startDemo() {
-    setSession({ status: 'loading', demo: true });
-    try {
-      setSession({ status: 'signed-in', me: await api.startDemo() });
-    } catch (err) {
-      setSession({ status: 'signed-out', notice: { message: errorMessage(err), ok: false } });
-    }
-  }
-
-  /** From a demo to the sign-up form. Signing out deletes the demo. */
-  async function leaveDemo() {
-    await api.signOut();
-    replaceRoute('home');
-    setSession({ status: 'signed-out', mode: 'sign-up' });
-  }
-
   async function signOut() {
     await api.signOut();
     replaceRoute('home');
@@ -103,7 +68,7 @@ export function App() {
     return (
       <RentalsPage
         key={owner?.id}
-        account={{ email: me.email, demo: !!me.demo, onSignOut: signOut, access, setAccess, owner, onOpen: open }}
+        account={{ email: me.email, onSignOut: signOut, access, setAccess, owner, onOpen: open }}
         notices={
           <>
             {owner && (
@@ -121,7 +86,6 @@ export function App() {
                 {notice.message}
               </p>
             )}
-            {me.demo && <DemoBanner onCreateAccount={leaveDemo} onEnd={signOut} />}
             {me.confirm_email && <ConfirmEmail email={me.email} />}
           </>
         }
@@ -135,9 +99,7 @@ export function App() {
         <img src="/icon.svg" alt="" />
         Rentals
       </a>
-      {session.status === 'loading' && (
-        <p className="muted">{session.demo ? t('Setting up your demo…') : t('Loading…')}</p>
-      )}
+      {session.status === 'loading' && <p className="muted">{t('Loading…')}</p>}
       {session.status === 'error' && (
         <p role="alert" className="error">
           {t('Could not reach the server: {error}', { error: session.message })}
@@ -156,32 +118,12 @@ export function App() {
       )}
       {!resetting && session.status === 'signed-out' && (
         <AuthForm
-          key={`${session.mode}-${session.notice?.message}`}
-          mode={session.mode}
+          key={session.notice?.message}
           notice={session.notice}
           onSignedIn={(me) => setSession({ status: 'signed-in', me })}
-          onDemo={startDemo}
         />
       )}
     </main>
-  );
-}
-
-/** In a demo: what this is, and the way to an account of one's own. */
-function DemoBanner({ onCreateAccount, onEnd }: { onCreateAccount: () => void; onEnd: () => void }) {
-  return (
-    <div className="notice row" role="note">
-      <span className="grow">
-        <strong>{t('This is a demo with sample data.')}</strong>{' '}
-        {t('Change anything you like. It’s deleted within a day.')}
-      </span>
-      <button type="button" className="secondary" onClick={onCreateAccount}>
-        {t('Create your account')}
-      </button>
-      <button type="button" className="link" onClick={onEnd}>
-        {t('End demo')}
-      </button>
-    </div>
   );
 }
 

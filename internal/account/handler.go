@@ -42,10 +42,6 @@ type Config struct {
 	// AppScheme is the Android app's package, whose URL scheme Google
 	// sign-in sends the app back to. Empty turns that off.
 	AppScheme string
-	// Demo, if set, lets visitors try a demo account it fills (demo.go),
-	// which lasts DemoTTL (default a day).
-	Demo    DemoFiller
-	DemoTTL time.Duration
 }
 
 type Handler struct {
@@ -58,9 +54,6 @@ type Handler struct {
 func NewHandler(cfg Config, st *Store) *Handler {
 	if cfg.SessionTTL == 0 {
 		cfg.SessionTTL = 30 * 24 * time.Hour
-	}
-	if cfg.DemoTTL == 0 {
-		cfg.DemoTTL = 24 * time.Hour
 	}
 	if cfg.AttemptsPerMinute <= 0 {
 		cfg.AttemptsPerMinute = 10
@@ -91,9 +84,6 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.Handle("POST /api/auth/app-token", h.rateLimited(h.appToken))
 	mux.Handle("POST /api/password/forgot", h.rateLimited(h.forgotPassword))
 	mux.Handle("POST /api/password/reset", h.rateLimited(h.resetPassword))
-	if h.cfg.Demo != nil {
-		mux.Handle("POST /api/demo", h.rateLimited(h.startDemo))
-	}
 	if h.cfg.Google != nil {
 		mux.HandleFunc("GET /api/auth/google", h.googleStart)
 		mux.HandleFunc("GET /api/auth/google/callback", h.googleCallback)
@@ -156,7 +146,7 @@ type credentials struct {
 }
 
 func (h *Handler) meFor(u User) Me {
-	return Me{Email: u.Email, HasPassword: u.HasPassword, ConfirmEmail: h.cfg.Mail != nil && !u.EmailVerified, Demo: u.Demo}
+	return Me{Email: u.Email, HasPassword: u.HasPassword, ConfirmEmail: h.cfg.Mail != nil && !u.EmailVerified}
 }
 
 func (h *Handler) rateLimited(fn httpx.HandlerFunc) httpx.HandlerFunc {
@@ -171,7 +161,7 @@ func (h *Handler) rateLimited(fn httpx.HandlerFunc) httpx.HandlerFunc {
 func normalizeEmail(raw string) (string, error) {
 	e := strings.ToLower(strings.TrimSpace(raw))
 	addr, err := mail.ParseAddress(e)
-	if err != nil || addr.Address != e || len(e) > 254 || strings.HasSuffix(e, demoDomain) {
+	if err != nil || addr.Address != e || len(e) > 254 {
 		return "", httpx.Errorf(http.StatusBadRequest, "enter a valid email address")
 	}
 	return e, nil
@@ -270,11 +260,7 @@ func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, userID in
 	if fromApp(r) {
 		ttl = appSessionTTL
 	}
-	return h.startSessionUntil(w, r, userID, h.now().Add(ttl))
-}
-
-// startSessionUntil is startSession for a session that ends at expires.
-func (h *Handler) startSessionUntil(w http.ResponseWriter, r *http.Request, userID int64, expires time.Time) (appToken string, err error) {
+	expires := h.now().Add(ttl)
 	token, hash, err := newSessionToken()
 	if err != nil {
 		return "", err
@@ -307,12 +293,6 @@ func (h *Handler) clearCookie(w http.ResponseWriter) {
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) error {
 	if token := sessionToken(r); token != "" {
-		// Ending a demo deletes it: nobody can come back to it.
-		if u, err := h.store.userBySession(r.Context(), hashToken(token)); err == nil && u.Demo {
-			if err := h.store.deleteUser(r.Context(), u.ID); err != nil {
-				return err
-			}
-		}
 		if err := h.store.deleteSession(r.Context(), hashToken(token)); err != nil {
 			return err
 		}

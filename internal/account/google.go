@@ -48,7 +48,7 @@ var googleHTTP = &http.Client{Timeout: 10 * time.Second}
 
 // options tells the sign-in page which ways to sign in exist.
 func (h *Handler) options(w http.ResponseWriter, r *http.Request) error {
-	httpx.WriteJSON(w, http.StatusOK, AuthOptions{Google: h.cfg.Google != nil, Demo: h.cfg.Demo != nil, Reset: h.cfg.Mail != nil})
+	httpx.WriteJSON(w, http.StatusOK, AuthOptions{Google: h.cfg.Google != nil, Reset: h.cfg.Mail != nil})
 	return nil
 }
 

@@ -1,27 +1,22 @@
-// The landlord's month, on the demo's sample data.
-const { test, expect, signUp } = require('./fixtures');
+// The landlord's month, on a made-up building.
+const { test, expect, signUp, openSample } = require('./fixtures');
 
-async function openDemo(page) {
-  await page.goto('/app/');
-  await page.getByRole('button', { name: 'Try the demo' }).click();
-  await expect(page.getByRole('heading', { name: '3 units still owe December rent', level: 1 })).toBeVisible();
-}
 const section = (page, name) => page.getByRole('navigation').getByRole('button', { name }).click();
 const unit = (page, code) => page.locator('main').getByRole('button', { name: new RegExp(`^${code} `) }).click();
 const details = (page) => page.getByRole('region', { name: 'Unit details' });
 const message = (page) => page.getByRole('status').last();
 
 test('a reading changes what everyone pays', async ({ page }) => {
-  await openDemo(page);
+  await openSample(page);
   await section(page, 'Water');
-  await expect(page.locator('.totals')).toContainText('₱44.69');
+  await expect(page.locator('.totals')).toContainText('₱45.00');
   const reading = page.getByLabel('Present reading for BA-1A');
   const was = Number(await reading.inputValue());
   await reading.fill(String(was + 2));
   await reading.press('Enter'); // on to the next meter
   await expect(page.getByLabel('Present reading for BA-1B')).toBeFocused();
   await expect(page.locator('.totals')).toContainText('140');
-  await expect(page.locator('.totals')).toContainText('₱44.05');
+  await expect(page.locator('.totals')).toContainText('₱44.36');
 
   // Lower than last month: a typing mistake, or a new meter.
   await reading.fill('1');
@@ -32,13 +27,13 @@ test('a reading changes what everyone pays', async ({ page }) => {
   await message(page).getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByRole('button', { name: 'Check this' })).toBeVisible();
   await reading.fill(String(was));
-  await expect(page.locator('.totals')).toContainText('₱44.69');
+  await expect(page.locator('.totals')).toContainText('₱45.00');
   await page.reload();
   await expect(reading).toHaveValue(String(was));
 });
 
 test('payments and overdue months, with undo', async ({ page }) => {
-  await openDemo(page);
+  await openSample(page);
   await page.getByRole('button', { name: 'Record a payment' }).click();
   await page.getByRole('combobox', { name: 'Unit' }).selectOption('BA-1A');
   const amount = page.getByLabel('Amount (₱)');
@@ -64,7 +59,7 @@ test('payments and overdue months, with undo', async ({ page }) => {
 });
 
 test('a tenant leaves and another moves in', async ({ page }) => {
-  await openDemo(page);
+  await openSample(page);
   await section(page, 'Units');
   await page.getByLabel('Find a unit').fill('BA-1A');
   await unit(page, 'BA-1A');
@@ -86,14 +81,14 @@ test('a tenant leaves and another moves in', async ({ page }) => {
 
 test("last month's water is due until the new cut-off, then owed from before", async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-22T09:00:00'));
-  await openDemo(page);
+  await openSample(page);
   const figure = (name) => page.locator('.figure', { hasText: name });
   await page.getByRole('button', { name: 'Nov 11 – Dec 10 Pay water by Dec 19' }).click();
   await page.getByRole('button', { name: /^Start Dec 11/ }).click();
   await page.getByRole('button', { name: 'Start month' }).click();
   await expect(page.getByRole('button', { name: 'Dec 11 – Jan 10 Pay water by Jan 19' })).toBeVisible();
-  await expect(figure('Water, December bill')).toContainText('₱0 of ₱6,167');
-  await expect(figure('Owed from before')).toContainText('19 units'); // one more: a rent not paid
+  await expect(figure('Water, December bill')).toContainText('₱0 of ₱6,210');
+  await expect(figure('Owed from before')).toContainText('13 units'); // one more: a rent not paid
   await page.screenshot({ path: test.info().outputPath('new-month.png'), fullPage: true });
 
   await page.getByRole('button', { name: /Collect water payments/ }).click();
@@ -102,17 +97,17 @@ test("last month's water is due until the new cut-off, then owed from before", a
   await expect(details(page)).toContainText('pay by Jan 19');
   await expect(details(page)).toContainText('Nothing. Unpaid months move here by themselves.');
   await details(page).getByRole('button', { name: "Mark water for Dec '26 paid" }).click();
-  await expect(details(page).locator('.last-bill')).toContainText('Paid ₱268.13 on Dec 22');
+  await expect(details(page).locator('.last-bill')).toContainText('Paid ₱270 on Dec 22');
   await expect(page.locator('.unit-list button')).toHaveCount(23);
   await page.getByRole('button', { name: 'All', exact: true }).click();
   await expect(page.locator('.unit-list button', { hasText: 'BA-1A' })).toContainText('Dec 22');
   await page.screenshot({ path: test.info().outputPath('water-due.png') });
   await section(page, 'Home');
-  await expect(figure('Water, December bill')).toContainText('₱268.13 of');
+  await expect(figure('Water, December bill')).toContainText('₱270 of');
 
   // A slip lists all that's owed, late or not.
   await section(page, 'Slips');
-  await expect(page.locator('.slip', { hasText: 'BA-1D' })).toContainText("P89.38 Dec'26");
+  await expect(page.locator('.slip', { hasText: 'BA-1D' })).toContainText("P90 Dec'26");
 
   // Once the cut-off has passed, what's left is overdue.
   await page.clock.setFixedTime(new Date('2027-01-20T09:00:00'));
@@ -120,11 +115,11 @@ test("last month's water is due until the new cut-off, then owed from before", a
   await page.reload();
   await page.getByLabel('Find a unit').fill('BA-1D');
   await expect(page.locator('.unit-list button')).toContainText('Not read yet');
-  await expect(page.locator('.unit-list button')).toContainText('₱89.38');
+  await expect(page.locator('.unit-list button')).toContainText('₱90');
 });
 
 test('a past month is only to look at, and starting one can be undone', async ({ page }) => {
-  await openDemo(page);
+  await openSample(page);
   await page.getByRole('button', { name: 'Nov 11 – Dec 10 Pay water by Dec 19' }).click();
   await page.getByRole('button', { name: /^Start Dec 11/ }).click();
   await page.getByRole('button', { name: 'Start month' }).click();
@@ -140,7 +135,7 @@ test('a past month is only to look at, and starting one can be undone', async ({
 
 test('slips print a page for each floor', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-15T09:00:00'));
-  await openDemo(page);
+  await openSample(page);
   await section(page, 'Slips');
   await expect(page.locator('.slip')).toHaveCount(24);
   await page.emulateMedia({ media: 'print' });
@@ -201,7 +196,7 @@ test('a new account is set up from nothing', async ({ page }) => {
 });
 
 test('the app keeps its own look, whichever stylesheet loads first', async ({ page }) => {
-  await openDemo(page);
+  await openSample(page);
   // Not the filled button of the sign-in page.
   await expect(page.getByRole('navigation').getByRole('button', { name: 'Units' })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await page.evaluate(() => {
@@ -213,7 +208,7 @@ test('the app keeps its own look, whichever stylesheet loads first', async ({ pa
 });
 
 test('the sidebar can be made wider, and stays that way', async ({ page }) => {
-  await openDemo(page);
+  await openSample(page);
   const aside = page.locator('aside');
   const width = async () => (await aside.boundingBox()).width;
   expect(await width()).toBe(244);
@@ -257,7 +252,7 @@ test('a new account starts from its spreadsheet', async ({ page }) => {
 });
 
 test('light or dark is kept, and otherwise follows the device', async ({ page }) => {
-  await openDemo(page);
+  await openSample(page);
   const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const [light, dark] = ['rgb(238, 242, 246)', 'rgb(14, 19, 25)'];
   await page.emulateMedia({ colorScheme: 'light' });

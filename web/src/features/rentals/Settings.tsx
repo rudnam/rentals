@@ -8,9 +8,8 @@ import { Choice, DialogForm, Field, Icon } from './ui';
 
 export interface Account {
   email: string;
-  demo: boolean;
   onSignOut: () => void;
-  /** Who can open whose records; null in a demo, or until it's loaded. */
+  /** Who can open whose records; null until it's loaded. */
   access: Access | null;
   setAccess: (a: Access) => void;
   /** Whose records are open, when they aren't this account's own. */
@@ -116,9 +115,9 @@ export function Settings({ account }: { account: Account }) {
               <h2>Account</h2>
             </div>
             <div className="item">
-              <span className="email">{account.demo ? 'Demo' : account.email}</span>
+              <span className="email">{account.email}</span>
               <button type="button" className="btn" onClick={account.onSignOut}>
-                {account.demo ? 'End demo' : 'Sign out'}
+                Sign out
               </button>
             </div>
           </section>

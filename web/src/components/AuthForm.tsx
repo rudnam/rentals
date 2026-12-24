@@ -7,24 +7,18 @@ type Mode = 'sign-in' | 'sign-up' | 'forgot';
 
 export function AuthForm({
   onSignedIn,
-  onDemo,
   notice,
-  mode: initialMode = 'sign-in',
 }: {
   onSignedIn: (me: Me) => void;
-  /** Starts a demo; offered when the server has demos. */
-  onDemo?: () => void;
   notice?: Notice | null;
-  mode?: Mode;
 }) {
-  const [mode, setMode] = useState<Mode>(initialMode);
+  const [mode, setMode] = useState<Mode>('sign-in');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState(notice && !notice.ok ? notice.message : '');
   const [status, setStatus] = useState(notice?.ok ? notice.message : '');
   const [busy, setBusy] = useState(false);
   const [google, setGoogle] = useState(false);
-  const [demo, setDemo] = useState(false);
   const [reset, setReset] = useState(false);
 
   useEffect(() => {
@@ -32,7 +26,6 @@ export function AuthForm({
       .authOptions()
       .then((o) => {
         setGoogle(o.google);
-        setDemo(!!o.demo);
         setReset(!!o.reset);
       })
       .catch(() => {}); // the email form still works
@@ -144,14 +137,6 @@ export function AuthForm({
       <button type="button" className="link" onClick={() => switchTo(signingIn ? 'sign-up' : 'sign-in')}>
         {signingIn ? t('New here? Create an account') : t('Have an account? Sign in')}
       </button>
-      {demo && onDemo && (
-        <div className="demo-offer">
-          <span className="muted small">{t('Just looking?')}</span>
-          <button type="button" className="secondary" onClick={onDemo}>
-            {t('Try the demo')}
-          </button>
-        </div>
-      )}
     </form>
   );
 }
