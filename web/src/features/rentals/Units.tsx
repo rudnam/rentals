@@ -6,12 +6,12 @@ import { Choice, Icon } from './ui';
 
 const filters: Record<Filter, (r: Row) => boolean> = {
   all: () => true,
-  rent: (r) => r.um.rent_charge.left > 0,
+  rent: (r) => r.rentLeft > 0,
   water: (r) => r.waterLeft > 0,
   overdue: (r) => r.owed > 0,
 };
 const sorts: Record<Exclude<Sort, 'unit'>, (r: Row) => number> = {
-  rent: (r) => (paysRent(r) ? r.um.rent_charge.left : -1),
+  rent: (r) => (paysRent(r) || r.rentLeft ? r.rentLeft : -1),
   water: (r) => (isBilled(r) ? r.waterLeft : -1),
   overdue: (r) => r.owed,
 };
@@ -128,13 +128,13 @@ function Status({ row: r, kind }: { row: Row; kind: 'rent' | 'water' }) {
   // Until this month's water is billed, last month's is what's being paid.
   const last = kind === 'water' ? lastWater(book, month, r) : undefined;
   const settled = last && !last.left ? last : undefined;
-  const c = kind === 'rent' ? r.um.rent_charge : { ...(settled ?? r.um.water_charge), left: r.waterLeft };
+  const c = kind === 'rent' ? { ...r.um.rent_charge, left: r.rentLeft } : { ...(settled ?? r.um.water_charge), left: r.waterLeft };
   const unbilled = !c.due || (!settled && !!collectingLast(book, month));
   const none =
     kind === 'rent'
       ? r.vacant
         ? t('Vacant')
-        : !c.due && t('No rent set')
+        : !c.due && !c.left && t('No rent set')
       : r.vacant
         ? ' '
         : r.um.water !== 'billed'

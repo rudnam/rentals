@@ -143,14 +143,19 @@ func loadBook(ctx context.Context, q *Queries, userID int64) (*book, error) {
 	return b, nil
 }
 
-// dueBy is the cut-off of the month after the water's, or empty.
+// dueBy is the last day to pay what a month left unpaid, or empty: for rent
+// the month's own cut-off, and for water, billed once the month is over, the
+// next one's.
 func (b *book) dueBy(o *OverdueItem) string {
 	r := b.overdueRows[o.ID]
-	if o.Kind != kindWater || r.Origin == originMoveOut {
+	if r.Origin == originMoveOut {
 		return ""
 	}
 	for i := 1; i < len(b.Months); i++ {
 		if m := &b.Months[i-1]; r.ChargePeriodID.Int64 == m.ID || o.Month == m.Name {
+			if o.Kind == kindRent {
+				return m.CutOffOn
+			}
 			return b.Months[i].CutOffOn
 		}
 	}

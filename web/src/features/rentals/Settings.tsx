@@ -117,6 +117,16 @@ export function Settings({ account }: { account: Account }) {
               {t('Add a bill')}
             </button>
           </section>
+          <section>
+            <div className="section-head">
+              <h2>{t('Spreadsheet copy')}</h2>
+            </div>
+            <p className="muted about">{t('A sheet for each month, laid out like the water computation, with the slips and payments. It opens in Google Sheets and Excel.')}</p>
+            {/* A plain link, which more of the browsers inside other apps can download. */}
+            <a className="btn" href={api.exportLink()} download>
+              {t('Download')}
+            </a>
+          </section>
           {account.access && !account.owner && <Sharing account={account} access={account.access} />}
           <section>
             <div className="section-head">

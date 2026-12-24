@@ -126,6 +126,11 @@ func (r *sheetReader) months(book []xlsx.Sheet) error {
 		}
 		r.sheets = append(r.sheets, m)
 	}
+	if n := len(r.sheets); n > 0 {
+		// The sheets say the 19th; rent and water are now due by the 20th.
+		m := &r.sheets[n-1]
+		m.month.CutOffOn = max(m.month.CutOffOn, m.to.AddDate(0, 0, 20-m.to.Day()).Format(time.DateOnly))
+	}
 	if len(r.sheets) == 0 {
 		return bad("No monthly sheets were found. Their names should look like Nov11Dec10_26.")
 	}

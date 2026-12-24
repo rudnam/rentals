@@ -19,11 +19,14 @@ const accountHeader = "X-Account"
 
 const maxHelpers = 10
 
-// RequireOwner is RequireUser for an owner's records: with X-Account, UserFrom
-// is the owner, once they've let the signed-in user in.
+// RequireOwner is RequireUser for an owner's records: with X-Account (or, on a
+// GET, ?account=), UserFrom is the owner, once they've let the signed-in user in.
 func (h *Handler) RequireOwner(next http.Handler) http.Handler {
 	return h.RequireUser(httpx.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		raw := r.Header.Get(accountHeader)
+		if raw == "" && r.Method == http.MethodGet {
+			raw = r.URL.Query().Get("account") // a link to a download can't send a header
+		}
 		if raw == "" {
 			next.ServeHTTP(w, r)
 			return nil

@@ -398,7 +398,7 @@ test("last month's water is due until the new cut-off, then owed from before", a
   await page.getByRole('button', { name: /Collect water payments/ }).click();
   await expect(page.locator('.unit-list button')).toHaveCount(24);
   await unit(page, 'BA-1A');
-  await expect(details(page)).toContainText('pay by Jan 19');
+  await expect(details(page)).toContainText('pay by Jan 20');
   await expect(details(page)).toContainText('Nothing');
   await details(page).getByRole('button', { name: "Record payment of water for Dec '26" }).click();
   await expect(page.getByLabel('Amount (₱)')).toHaveValue('270');
@@ -420,12 +420,39 @@ test("last month's water is due until the new cut-off, then owed from before", a
   await expect(slip).not.toContainText("P225"); // its own bill isn't asked for twice
 
   // Once the cut-off has passed, what's left is overdue.
-  await page.clock.setFixedTime(new Date('2027-01-20T09:00:00'));
+  await page.clock.setFixedTime(new Date('2027-01-21T09:00:00'));
   await section(page, 'Units');
   await page.reload();
   await page.getByLabel('Find a unit').fill('BA-1D');
   await expect(page.locator('.unit-list button')).toContainText('Not read yet');
   await expect(page.locator('.unit-list button')).toContainText('₱6,590'); // with December's rent
+});
+
+test("last month's rent can be paid until the 20th before it is older debt", async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-15T09:00:00'));
+  await openSample(page);
+  const figure = (name) => page.locator('.figure', { hasText: name });
+  await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
+  await expect(figure('Older debt')).toContainText('12 units');
+  await section(page, 'Units');
+  await unit(page, 'BA-4B');
+  const last = details(page).locator('.last-bill', { hasText: "Dec '26 rent" });
+  await expect(last).toContainText('pay by Dec 20');
+  await page.screenshot({ path: test.info().outputPath('rent-due.png') });
+
+  // Money that comes in now pays that rent first.
+  await section(page, 'Home');
+  await page.getByRole('button', { name: 'Record a payment' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /BA-4B/ }).click();
+  await page.getByLabel('Amount (₱)').fill('3000');
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(1);
+  await expect(page.getByLabel(/Rent, December 2026/)).toBeChecked();
+  await page.keyboard.press('Escape');
+
+  // After the 20th it is late.
+  await page.clock.setFixedTime(new Date('2026-12-21T09:00:00'));
+  await page.reload();
+  await expect(figure('Older debt')).toContainText('13 units');
 });
 
 test('a past month is only to look at, and starting one can be undone', async ({ page }) => {
@@ -618,6 +645,18 @@ test('a new account starts from its spreadsheet', async ({ page }) => {
   await page.getByRole('button', { name: 'Save property' }).click();
   await section(page, 'Home');
   await expect(page.locator('.tile', { hasText: 'Shops' })).toBeVisible();
+});
+
+test('the records can be downloaded as a spreadsheet', async ({ page }) => {
+  await page.setViewportSize({ width: 344, height: 882 });
+  await openSample(page);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const link = page.getByRole('link', { name: 'Download' });
+  await link.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('phone-export.png') });
+  const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
+  expect(download.suggestedFilename()).toMatch(/^rentals-\d{4}-\d\d-\d\d\.xlsx$/);
+  expect(await download.failure()).toBeNull();
 });
 
 test('light or dark is kept, and otherwise follows the device', async ({ page }) => {

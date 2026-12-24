@@ -2,10 +2,15 @@ package server_test
 
 import (
 	"fmt"
+	"io"
+	"maps"
+	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/rudnam/rentals/internal/account"
 	"github.com/rudnam/rentals/internal/rentals"
+	"github.com/rudnam/rentals/internal/xlsx"
 )
 
 func TestHelperOpensAnOwnersRecords(t *testing.T) {
@@ -58,6 +63,27 @@ func TestHelperOpensAnOwnersRecords(t *testing.T) {
 	id := a.Owners[0].ID
 	if code := openBook(id); code != 200 || len(b.Units) != 1 || b.Units[0].Code != "101" {
 		t.Fatalf("open: %d, %d units", code, len(b.Units))
+	}
+	// A download is a link, which can't send the header.
+	export := func(c *client, query string) (*http.Response, []xlsx.Sheet) {
+		t.Helper()
+		resp, err := c.http.Get(c.base + "/api/rentals/export" + query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		sheets, _ := xlsx.Read(data)
+		return resp, sheets
+	}
+	if resp, sheets := export(helper, fmt.Sprintf("?account=%d", id)); resp.StatusCode != 200 || len(sheets) != 3 || !slices.ContainsFunc(slices.Collect(maps.Values(sheets[0].Cells)), func(c xlsx.Cell) bool { return c.Text == "101 (N5)" }) {
+		t.Fatalf("export: %d, %d sheets", resp.StatusCode, len(sheets))
+	}
+	if resp, _ := export(helper, "?account=999"); resp.StatusCode != 403 {
+		t.Fatalf("export of someone else's: %d", resp.StatusCode)
+	}
+	if _, sheets := export(helper, ""); len(sheets) != 1 { // their own, still empty
+		t.Fatalf("own export: %d sheets", len(sheets))
 	}
 	// Changes go to the owner's records, not the helper's.
 	helper.headers["X-Account"] = fmt.Sprint(id)

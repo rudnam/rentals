@@ -11,6 +11,7 @@ import (
 	"github.com/rudnam/rentals/internal/db"
 	"github.com/rudnam/rentals/internal/rentals"
 	"github.com/rudnam/rentals/internal/testdb"
+	"github.com/rudnam/rentals/internal/xlsx"
 )
 
 // workbook makes an .xlsx from sheets of "A1=text" and "B2=12.5" cells.
@@ -78,7 +79,7 @@ func TestReadSpreadsheet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(b.Months) != 2 || b.Months[1].StartsOn != "2025-12-11" || b.Months[1].EndsOn != "2026-01-10" || b.Months[1].CutOffOn != "2026-01-19" {
+	if len(b.Months) != 2 || b.Months[1].StartsOn != "2025-12-11" || b.Months[1].EndsOn != "2026-01-10" || b.Months[1].CutOffOn != "2026-01-20" || b.Months[0].CutOffOn != "2025-12-19" {
 		t.Fatalf("months: %+v", b.Months)
 	}
 	if len(b.Units) != 3 || b.Units[0].Code != "SR-1A" || b.Units[0].Section != "1st floor" || b.Units[0].Rent != 5000 || b.Units[0].Extra != 500 || b.Units[2].Water != "own" {
@@ -127,5 +128,107 @@ func TestReadSpreadsheet(t *testing.T) {
 		if _, err := rentals.ReadSpreadsheet(data); err == nil {
 			t.Errorf("%s was read", name)
 		}
+	}
+}
+
+// What's exported is laid out as the spreadsheet was, so it reads back the same.
+func TestWriteSpreadsheet(t *testing.T) {
+	present := func(v float64) *float64 { return &v }
+	in := rentals.Import{
+		Units: []rentals.ImportUnit{
+			{Code: "SR-1A", Property: "Sunrise", Section: "1st floor", Water: "billed", ExtraLabel: "Parking", MovedIn: "2024-05-01", Deposit: "₱5,000"},
+			{Code: "SR-1B", Property: "Sunrise", Section: "1st floor", Water: "billed", Vacant: true},
+			{Code: "Dma-A", Property: "Dma", Water: "own"},
+		},
+		Months: []rentals.ImportMonth{
+			{
+				MonthInput: rentals.MonthInput{StartsOn: "2026-10-11", EndsOn: "2026-11-10", CutOffOn: "2026-11-20"},
+				Bills:      []rentals.WaterBill{{Name: "1A", Usage: 10, Amount: 500}},
+				Units: []rentals.ImportUnitMonth{
+					{Code: "SR-1A", Previous: 100, Present: present(106), Rent: 5000, Extra: 500, Payments: []rentals.ImportPayment{{Kind: "rent", Amount: 5500, PaidOn: "2026-10-30"}}},
+					{Code: "SR-1B", Previous: 50, Present: present(54)},
+					{Code: "Dma-A", Rent: 8000, Payments: []rentals.ImportPayment{{Kind: "rent", Amount: 8000, PaidOn: "2026-11-02"}}},
+				},
+			},
+			{
+				MonthInput: rentals.MonthInput{StartsOn: "2026-11-11", EndsOn: "2026-12-10", CutOffOn: "2026-12-20"},
+				Bills:      []rentals.WaterBill{{Name: "1A", Usage: 9, Amount: 450}},
+				Units: []rentals.ImportUnitMonth{
+					{Code: "SR-1A", Previous: 106, Present: present(112), Rent: 5000, Extra: 500, Payments: []rentals.ImportPayment{
+						{Kind: "rent", Amount: 3000, PaidOn: "2026-11-28"}, {Kind: "rent", Amount: 2500, PaidOn: "2026-12-01"}, {Kind: "water", Amount: 200, PaidOn: "2026-12-01"},
+					}},
+					{Code: "SR-1B", Previous: 54, Present: present(54)},
+					{Code: "Dma-A", Rent: 8000},
+				},
+			},
+		},
+		Overdue: []rentals.ImportOverdue{
+			{Code: "SR-1A", Kind: "water", Month: "Nov '26", Amount: 100},
+			{Code: "SR-1A", Kind: "rent", Month: "Mar '25", Amount: 2000},
+		},
+	}
+	load := func(email string, in rentals.Import) rentals.Book {
+		t.Helper()
+		conn := testdb.Open(t)
+		var user int64
+		if err := conn.QueryRow(`INSERT INTO users (email, password_hash, created_at) VALUES (?, '', ?) RETURNING id`, email, db.Now()).Scan(&user); err != nil {
+			t.Fatal(err)
+		}
+		b, err := rentals.NewStore(conn).Import(context.Background(), user, in, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	first := load("a@example.com", in)
+	data, err := rentals.WriteSpreadsheet(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sheets, err := xlsx.Read(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, s := range sheets {
+		names = append(names, s.Name)
+	}
+	if got := strings.Join(names, " "); got != "Oct11Nov10_26 Nov11Dec10_26 Detail Payments" {
+		t.Fatalf("sheets: %s", got)
+	}
+	dec := sheets[1].Cells
+	if dec["A3"].Text != "1A (N5+P0.5)" || dec["B3"].Number != 112 || dec["C3"].Number != 106 || dec["D3"].Number != 6 || dec["E3"].Number != 450 ||
+		dec["I3"].Number != 5500 || dec["U3"].Number != 200 || dec["G3"].Text != "P2000 Mar'25" || dec["G4"].Text != "Moved out" || dec["F1"].Number != 75 {
+		t.Errorf("December: %+v", dec)
+	}
+	if detail := sheets[2].Cells; detail["B1"].Text != "SR-1A" || detail["B7"].Number != 450 || detail["B9"].Text != "P2000 Mar'25" {
+		t.Errorf("slips: %+v", detail)
+	}
+
+	back, err := rentals.ReadSpreadsheet(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := load("b@example.com", back)
+	show := func(b rentals.Book) string {
+		var out strings.Builder
+		codes := map[int64]string{}
+		for _, u := range b.Units {
+			codes[u.ID] = u.Code
+			fmt.Fprintln(&out, u.Code, u.Section, u.Water, u.Rent, u.Extra)
+		}
+		for _, m := range b.Months {
+			fmt.Fprintln(&out, m.StartsOn, m.EndsOn, m.CutOffOn, m.Bills)
+			for _, um := range m.Units {
+				fmt.Fprintln(&out, codes[um.UnitID], um.TenancyID != nil, um.Usage, um.WaterCharge, um.RentCharge)
+			}
+		}
+		for _, o := range b.Overdue {
+			fmt.Fprintln(&out, codes[o.UnitID], o.Kind, o.Month, o.Left)
+		}
+		return out.String()
+	}
+	if a, b := show(first), show(second); a != b {
+		t.Errorf("before:\n%s\nafter:\n%s", a, b)
 	}
 }

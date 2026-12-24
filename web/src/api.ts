@@ -65,6 +65,7 @@ export const api = {
   book: () => request<Book>('GET', '/api/rentals/book'),
   /** Every change to the book answers with the whole book after it. */
   changeBook: ([method, path, input]: BookChange) => request<Book>(method, `/api/rentals${path}`, input),
+  exportLink: () => `/api/rentals/export${owner === null ? '' : `?account=${owner}`}`,
   importSheet: (file: File) => request<Book>('POST', '/api/rentals/import', file),
 };
 
