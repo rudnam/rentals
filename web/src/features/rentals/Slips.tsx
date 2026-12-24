@@ -39,7 +39,7 @@ function pages(floors: [string, Row[]][], size: Size): [string[], Row[]][] {
  * another.
  */
 export function Slips() {
-  const { month, rows, current, tap } = useDesk();
+  const { month, rows, waterOpen, tap } = useDesk();
   const [size, setSize] = useState(savedSize);
   const floors = sections(rows.filter(isBilled));
   const slips = floors.reduce((n, [, l]) => n + l.length, 0);
@@ -51,7 +51,7 @@ export function Slips() {
   }
   function print() {
     window.print();
-    if (current && !month.slips_printed) void tap(['POST', `/months/${month.id}/slips-printed`]);
+    if (waterOpen && !month.slips_printed) void tap(['POST', `/months/${month.id}/slips-printed`]);
   }
   return (
     <>

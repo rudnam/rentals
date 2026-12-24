@@ -20,9 +20,11 @@ import {
   paysRent,
   peso,
   round2,
+  setSure,
   shortDate,
   sum,
   today,
+  usedBefore,
   type Book,
   type Month,
   type MonthDates,
@@ -108,7 +110,6 @@ function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; o
   const [amount, setAmount] = useState(given ? String(given.left) : '');
   const [typed, setTyped] = useState(false);
   const [picked, setPicked] = useState<string[] | null>(given ? [given.key] : null); // once chosen by hand
-  const [warned, setWarned] = useState(false);
   const { code } = row.unit;
   const total = num(amount);
   const keys = picked ?? guess(list, total);
@@ -125,7 +126,6 @@ function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; o
   }
   // What's over is for whoever lives there now.
   const ahead = items.filter((o) => o.kind !== 'deposit' && (!o.overdue || isCurrent(row, o.overdue)));
-  const unfinishedMonth = missing(month);
 
   if (!list.length) {
     const from = nextDates(month);
@@ -152,10 +152,6 @@ function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; o
   async function record(v: Values) {
     if (!total) throw new Error(t('Enter the amount.'));
     if (!items.length) throw new Error(t('Choose what this pays.'));
-    if (next && unfinishedMonth && !warned) {
-      setWarned(true);
-      throw new Error(t('{dates} isn’t finished: {left}. Its water bills would be wrong.', { dates: monthLabel(month), left: unfinishedMonth }));
-    }
     const input = {
       unit_id: row.unit.id,
       items: paying.map((o) => ({ overdue_id: o.overdue?.id ?? null, kind: o.kind })),
@@ -168,7 +164,7 @@ function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; o
     return save(['POST', '/payments', input], next ? `${done}, ${t('{dates} started', { dates: datesLabel(next) })}` : done, undoPayment);
   }
   return (
-    <DialogForm title={t('{unit} payment', { unit: code })} save={next && warned ? t('Save anyway') : t('Save payment')} onSave={record} onBack={onBack}>
+    <DialogForm title={t('{unit} payment', { unit: code })} save={t('Save payment')} onSave={record} onBack={onBack}>
       <div className="fields">
         <MoneyField
           label={t('Amount (₱)')}
@@ -356,10 +352,10 @@ export function MoveOutDialog({ row, tenancy }: { row: Row; tenancy?: Tenancy })
 }
 
 /** Puts a unit's reading back as it is in row. */
-const readingChange = ({ unit, um }: Row): BookChange => [
+const readingChange = ({ unit, um }: Row, month?: Month): BookChange => [
   'PUT',
   `/units/${unit.id}/reading`,
-  { previous: um.previous, present: um.present, replaced_usage: um.replaced_usage },
+  { previous: um.previous, present: um.present, replaced_usage: um.replaced_usage, month_id: month?.id ?? null },
 ];
 
 export function MoveInDialog({ row }: { row: Row }) {
@@ -422,8 +418,36 @@ function RentFields({ unit }: { unit?: Unit }) {
   );
 }
 
+/** One digit too many, or a leak: only the owner can tell. */
+export function HighReadingDialog({ row: { unit, um } }: { row: Row }) {
+  const { book, month, ask } = useDesk();
+  return (
+    <>
+      <h2 id="dialog-title">{t('Is {n} right?', { n: um.present! })}</h2>
+      <p>
+        {t('{unit} would have used {used} cu.m. Last month it used {before}. A mistake here changes everyone’s bill.', { unit: unit.code, used: um.usage, before: usedBefore(book, month, unit.id) ?? 0 })}
+      </p>
+      <div className="dialog-buttons">
+        <button type="button" className="btn main" onClick={() => ask(null)}>
+          {t('Correct the reading')}
+        </button>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            setSure(month, um);
+            ask(null);
+          }}
+        >
+          {t('It’s right')}
+        </button>
+      </div>
+    </>
+  );
+}
+
 export function MeterDialog({ row }: { row: Row }) {
-  const { save } = useDesk();
+  const { save, month } = useDesk();
   const { unit, um } = row;
   return (
     <DialogForm
@@ -435,9 +459,9 @@ export function MeterDialog({ row }: { row: Row }) {
         if (last < um.previous) throw new Error(t("The old meter's last reading can't be lower than {n}.", { n: um.previous }));
         if (start > um.present!) throw new Error(t("The new meter can't start above its present reading, {n}.", { n: um.present! }));
         await save(
-          ['PUT', `/units/${unit.id}/reading`, { previous: start, present: um.present, replaced_usage: um.replaced_usage + last - um.previous }],
+          ['PUT', `/units/${unit.id}/reading`, { previous: start, present: um.present, replaced_usage: um.replaced_usage + last - um.previous, month_id: month.id }],
           t('Meter change saved'),
-          () => [readingChange(row)],
+          () => [readingChange(row, month)],
         );
       }}
     >
@@ -529,13 +553,21 @@ export function UnitDialog({ row, propertyId }: { row?: Row; propertyId?: number
     vacant,
     reading: num(v.reading),
   });
+  // As the server does: a month that's paid keeps its rent.
+  const charge = row?.um.rent_charge;
+  const keepsRent = (v: Values) => {
+    const rent = num(v.rent) + num(v.extra);
+    if (!charge || !unit || rent === unit.rent + unit.extra) return false;
+    const covered = charge.paid + charge.credit;
+    return covered > 0 && !charge.left && (rent < charge.due || rent - covered >= 1);
+  };
   return (
     <DialogForm
       title={unit ? t('Edit {name}', { name: unit.code }) : t('Add unit')}
       save={unit ? t('Save unit') : t('Add unit')}
       onSave={(v) =>
         unit
-          ? save(['PUT', `/units/${unit.id}`, input(v)], t('{name} saved', { name: v.code }), () => [['PUT', `/units/${unit.id}`, unitInput(unit, tenancy)]])
+          ? save(['PUT', `/units/${unit.id}`, input(v)], keepsRent(v) ? t('{name} saved. The new rent starts next month.', { name: v.code }) : t('{name} saved', { name: v.code }), () => [['PUT', `/units/${unit.id}`, unitInput(unit, tenancy)]])
           : save(['POST', '/units', input(v)], t('{name} added', { name: v.code }), removeLast('/units', (b) => b.units))
       }
       remove={t('Remove unit')}
@@ -697,6 +729,9 @@ export function StartMonthDialog() {
   const { book, save, goMonth } = useDesk();
   const last = book.months.at(-1)!;
   const left = missing(last);
+  // Once this starts, the month before last can't change any more.
+  const before = book.months.at(-2);
+  const lost = before && missing(before);
   return (
     <DialogForm
       title={t('Start a new month')}
@@ -708,10 +743,12 @@ export function StartMonthDialog() {
       }}
     >
       <p>{t('Present readings become the previous readings, and unpaid rent moves to each unit’s “Owed from before”. Unpaid water can still be paid until the new month’s date.')}</p>
-      {left && (
+      {lost ? (
         <p className="error">
-          {t('{dates} isn’t finished: {left}. Its water bills would be wrong.', { dates: monthLabel(last), left })}
+          {t('{dates} isn’t finished: {left}. After this, its water can’t be entered any more.', { dates: monthLabel(before), left: lost })}
         </p>
+      ) : (
+        left && <p>{t('You can still enter the water of {dates} after this: {left}.', { dates: monthLabel(last), left })}</p>
       )}
       <DateFields dates={nextDates(last)} />
     </DialogForm>

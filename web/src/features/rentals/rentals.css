@@ -225,11 +225,13 @@ button.item:hover strong, button.item:hover b { text-decoration: underline; text
 /* ---- Water ---- */
 .water-page { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); gap: 44px; align-items: start; }
 .meters section + section { margin-top: 24px; }
-.meter { display: grid; grid-template-columns: 78px 116px 1fr auto; align-items: center; gap: 14px; min-height: 60px; border-top: 1px solid var(--border); }
+.meter { display: grid; grid-template-columns: 78px 116px 1fr auto; align-items: center; gap: 2px 14px; min-height: 60px; padding: 6px 0; border-top: 1px solid var(--border); }
 .meter strong { font-size: 1.0625rem; font-weight: 600; }
 .meter b { font-weight: 600; }
 .meter > span { white-space: nowrap; }
-.meter.low input { border-color: var(--danger); }
+.meter .calc { order: 1; grid-column: 2 / -1; text-align: right; font-size: 0.875rem; }
+.meter .calc:empty { display: none; }
+.meter.low input, .desk input[aria-invalid] { border-color: var(--danger) !important; }
 .bills { position: sticky; top: 20px; order: 1; padding: 14px 18px 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
 .bills-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .bills-body { margin-top: 12px; }
@@ -452,7 +454,7 @@ form > .fields + .picks { margin-top: 20px; }
   html:has(.with-pane) { overflow: hidden; }
   .toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
   .with-pane .toast { bottom: 20px; }
-  .meter { grid-template-columns: 66px 84px 1fr auto; gap: 8px; }
+  .meter { grid-template-columns: 58px 76px 1fr auto; gap: 2px 8px; }
   .history th, .history td { font-size: 0.9375rem; }
   .notices .grow { flex: 1 0 100%; }
 }

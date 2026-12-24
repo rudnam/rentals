@@ -43,6 +43,7 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
   const [toast, setToast] = useState<Toast | null>(null);
   const [list, setList] = useState<UnitsList>({ filter: 'all', sort: 'overdue', up: false, property: 0, find: '' });
   const entering: Desk['entering'] = useRef(null);
+  const stepBack: Desk['stepBack'] = useRef(null);
   const [sidebar, setSidebar] = useSidebar();
   const route = useRoute();
   const main = useRef<HTMLElement>(null);
@@ -167,14 +168,15 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
     try {
       for (const c of changes) await enqueue(() => api.changeBook(c));
     } catch (err) {
-      setToast({ text: errorMessage(err), bad: true });
+      fail(err);
     }
   }
   const tap: Desk['tap'] = (...args) =>
     save(...args).catch((err) => {
-      setToast({ text: errorMessage(err), bad: true });
+      fail(err);
       return book;
     });
+  const fail = (err: unknown) => setToast({ text: errorMessage(err), bad: true });
 
   const at = month ? book.months.indexOf(month) : -1;
   function goMonth(id: number) {
@@ -191,9 +193,9 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
     if (at < book!.months.length - 1) hop(1);
     else if (next) startNext();
   }
-  /** Asks only when the dates are still ahead or something is missing. */
+  /** Asks only when the dates are still ahead, or the water of the month before would be left unfinished. */
   function startNext() {
-    if (!next || missing(month!)) return setDialog(<StartMonthDialog />);
+    if (!next || (at > 0 && missing(book!.months[at - 1]))) return setDialog(<StartMonthDialog />);
     setSlide('later');
     void tap(['POST', '/months', next], t('{dates} started', { dates: datesLabel(next) }), undoMonth);
   }
@@ -202,6 +204,7 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
     book,
     month: month!,
     current: at === book.months.length - 1,
+    waterOpen: at >= book.months.length - 2,
     rows,
     selected,
     list,
@@ -221,6 +224,8 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
     ask: setDialog,
     save,
     tap,
+    fail,
+    stepBack,
     replace,
   };
 

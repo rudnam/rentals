@@ -327,6 +327,12 @@ func editUnit(c *change, id int64, in UnitInput) error {
 			return err
 		}
 	}
+	// A month whose rent is paid keeps it, and the new one is for the next,
+	// unless what they paid covers it: then it's more likely a correction.
+	paid, rent := um.RentCharge, in.Rent+in.Extra
+	if covered := paid.Paid + paid.Credit; covered > 0 && paid.Left == 0 && (rent < paid.Due || remaining(rent, covered) > 0) {
+		in.Rent, in.Extra = um.Rent, um.Extra
+	}
 	return c.SetUnitMonthTerms(c.ctx, SetUnitMonthTermsParams{
 		ID: c.rowID(m, id), UserID: c.user, TenancyID: null(um.TenancyID), Water: in.Water, Rent: in.Rent, Extra: in.Extra,
 	})
@@ -452,6 +458,9 @@ func moveIn(c *change, id int64, in MoveInInput) error {
 	first := in.FirstRent
 	if first == nil {
 		first = new(float64)
+		if m.EndsOn != "" && in.Date > m.EndsOn { // their rent starts with the next month
+			in.FirstRent = first
+		}
 	}
 	if err := notNegative(in.Reading, in.Rent, in.Extra, *first); err != nil {
 		return err
@@ -571,13 +580,23 @@ type ReadingInput struct {
 	// Present is null when it hasn't been read.
 	Present       *float64 `json:"present"`
 	ReplacedUsage float64  `json:"replaced_usage"`
+	// MonthID is the latest month, when null, or the one before it.
+	MonthID *int64 `json:"month_id"`
 }
 
 func enterReading(c *change, id int64, in ReadingInput) error {
-	m, um, err := c.unit(id)
+	m, err := c.latest()
+	if err == nil && in.MonthID != nil {
+		m, err = c.checkWater(*in.MonthID)
+	}
 	if err != nil {
 		return err
 	}
+	i := slices.IndexFunc(m.Units, func(um UnitMonth) bool { return um.UnitID == id })
+	if i < 0 {
+		return missing("unit")
+	}
+	um := &m.Units[i]
 	if um.Water == waterOwn {
 		return bad("This unit has no in-house meter.")
 	}
@@ -589,9 +608,34 @@ func enterReading(c *change, id int64, in ReadingInput) error {
 			return err
 		}
 	}
-	return c.SetReading(c.ctx, SetReadingParams{
+	before := c.book.short()
+	if err := c.SetReading(c.ctx, SetReadingParams{
 		ID: c.rowID(m, id), UserID: c.user, PreviousReading: in.Previous, PresentReading: nullFloat(in.Present), ReplacedUsage: in.ReplacedUsage,
-	})
+	}); err != nil {
+		return err
+	}
+	last := c.book.latest()
+	if m == last {
+		return nil
+	}
+	// The next month started from this reading, unless that was corrected.
+	if next := c.book.unitMonth(id); next != nil && next.Previous == um.end() {
+		um.Previous, um.Present = in.Previous, in.Present
+		if err := c.SetReading(c.ctx, SetReadingParams{
+			ID: c.rowID(last, id), UserID: c.user, PreviousReading: um.end(), PresentReading: nullFloat(next.Present), ReplacedUsage: next.ReplacedUsage,
+		}); err != nil {
+			return err
+		}
+	}
+	return c.recarry(before)
+}
+
+// end is the reading the next month starts from.
+func (um *UnitMonth) end() float64 {
+	if um.Present != nil {
+		return *um.Present
+	}
+	return um.Previous
 }
 
 // ---------- months ----------
@@ -647,13 +691,9 @@ func startMonth(c *change, _ int64, in MonthInput) error {
 		if err := c.carryOver(last, &um); err != nil {
 			return err
 		}
-		previous := um.Previous
-		if um.Present != nil {
-			previous = *um.Present
-		}
 		u := c.book.unitRows[um.UnitID]
 		if err := c.CreateUnitMonth(c.ctx, CreateUnitMonthParams{
-			UserID: c.user, PeriodID: id, UnitID: um.UnitID, TenancyID: null(um.TenancyID), PreviousReading: previous,
+			UserID: c.user, PeriodID: id, UnitID: um.UnitID, TenancyID: null(um.TenancyID), PreviousReading: um.end(),
 			Water: u.Water, Rent: u.BaseRent, Extra: u.ParkingFee,
 		}); err != nil {
 			return err
@@ -705,6 +745,15 @@ func (c *change) checkLatest(id int64) (*Month, error) {
 		}
 	}
 	return nil, missing("month")
+}
+
+// checkWater is checkLatest for water, whose meters and bills can come in
+// after the next month has started.
+func (c *change) checkWater(id int64) (*Month, error) {
+	if n := len(c.book.Months); n > 1 && c.book.Months[n-2].ID == id {
+		return &c.book.Months[n-2], nil
+	}
+	return c.checkLatest(id)
 }
 
 func editMonth(c *change, id int64, in MonthInput) error {
@@ -759,7 +808,7 @@ func removeMonth(c *change, id int64, _ none) error {
 }
 
 func slipsPrinted(c *change, id int64, _ none) error {
-	if _, err := c.checkLatest(id); err != nil {
+	if _, err := c.checkWater(id); err != nil {
 		return err
 	}
 	return c.SetSlipsPrinted(c.ctx, SetSlipsPrintedParams{ID: id, UserID: c.user})
@@ -771,7 +820,7 @@ type BillsInput struct {
 }
 
 func setBills(c *change, id int64, in BillsInput) error {
-	if _, err := c.checkLatest(id); err != nil {
+	if _, err := c.checkWater(id); err != nil {
 		return err
 	}
 	if len(in.Bills) == 0 {
@@ -780,6 +829,7 @@ func setBills(c *change, id int64, in BillsInput) error {
 	if len(in.Bills) > 50 {
 		return bad("That's too many main meters.")
 	}
+	before := c.book.short()
 	if err := c.DeleteWaterBills(c.ctx, DeleteWaterBillsParams{PeriodID: id, UserID: c.user}); err != nil {
 		return err
 	}
@@ -801,7 +851,7 @@ func setBills(c *change, id int64, in BillsInput) error {
 			return err
 		}
 	}
-	return nil
+	return c.recarry(before)
 }
 
 // ---------- payments and overdue items ----------
@@ -1010,7 +1060,7 @@ func editPayment(c *change, id int64, in PaymentInput) error {
 	if err := c.UpdatePayment(c.ctx, UpdatePaymentParams{ID: id, UserID: c.user, Amount: in.Amount, PaidOn: in.PaidOn, Note: in.Note}); err != nil {
 		return err
 	}
-	return c.recarry(p)
+	return c.recarry(c.book.short())
 }
 
 func removePayment(c *change, id int64, _ none) error {
@@ -1026,52 +1076,60 @@ func removePayment(c *change, id int64, _ none) error {
 	if err := c.DeletePayment(c.ctx, DeletePaymentParams{ID: id, UserID: c.user}); err != nil {
 		return err
 	}
-	return c.recarry(p)
+	return c.recarry(c.book.short())
 }
 
-// recarry corrects what earlier months carried over, after a payment made in
-// one of them has changed.
-func (c *change) recarry(p Payment) error {
-	if p.OverdueID != nil || p.Kind == kindDeposit || p.MonthID == c.book.latest().ID {
-		return nil
-	}
-	short := func() map[int64]float64 { // by month
-		out := map[int64]float64{}
-		for _, m := range c.book.Months {
-			for _, um := range m.Units {
-				if um.UnitID == p.UnitID && um.TenancyID != nil && same(um.TenancyID, p.TenancyID) {
-					due := um.RentCharge
-					if p.Kind == kindWater {
-						due = um.WaterCharge
-					}
-					out[m.ID] = remaining(due.Due, due.Paid+due.Credit)
+// owedFor is one tenant's rent or water for a month.
+type owedFor struct {
+	month, unit, tenancy int64
+	kind                 string
+}
+
+// short is what each month's payments leave of its charges.
+func (b *book) short() map[owedFor]float64 {
+	out := map[owedFor]float64{}
+	for _, m := range b.Months {
+		for _, um := range m.Units {
+			if um.TenancyID != nil {
+				for kind, c := range map[string]Charge{kindRent: um.RentCharge, kindWater: um.WaterCharge} {
+					out[owedFor{m.ID, um.UnitID, *um.TenancyID, kind}] = remaining(c.Due, c.Paid+c.Credit)
 				}
 			}
 		}
-		return out
 	}
-	before := short()
+	return out
+}
+
+// recarry corrects what earlier months carried over, after a change to a
+// payment, reading or bill of one of them. before is short() before it.
+func (c *change) recarry(before map[owedFor]float64) error {
 	if err := c.reload(); err != nil {
 		return err
 	}
-	after := short()
+	after := c.book.short()
 	for i := range c.book.Months[:len(c.book.Months)-1] {
 		m := &c.book.Months[i]
-		more := round2(after[m.ID] - before[m.ID])
-		if more == 0 {
-			continue
-		}
-		if err := c.carryMore(m, p, more); err != nil {
-			return err
+		for _, um := range m.Units {
+			if um.TenancyID == nil {
+				continue
+			}
+			for _, kind := range []string{kindRent, kindWater} {
+				k := owedFor{m.ID, um.UnitID, *um.TenancyID, kind}
+				if more := round2(after[k] - before[k]); more != 0 {
+					if err := c.carryMore(m, &um, kind, more); err != nil {
+						return err
+					}
+				}
+			}
 		}
 	}
 	return nil
 }
 
 // carryMore adds to what the month carried over, or takes from it.
-func (c *change) carryMore(m *Month, p Payment, more float64) error {
+func (c *change) carryMore(m *Month, um *UnitMonth, kind string, more float64) error {
 	for _, o := range c.book.overdueRows {
-		if !carriedFrom(o, m, &UnitMonth{UnitID: p.UnitID, TenancyID: p.TenancyID}, p.Kind) {
+		if !carriedFrom(o, m, um, kind) {
 			continue
 		}
 		paid := c.book.paid[o.ID]
@@ -1090,7 +1148,7 @@ func (c *change) carryMore(m *Month, p Payment, more float64) error {
 		return nil
 	}
 	return c.CreateOverdueItem(c.ctx, CreateOverdueItemParams{
-		UserID: c.user, UnitID: p.UnitID, TenancyID: null(p.TenancyID), Kind: p.Kind, PeriodLabel: m.name(),
+		UserID: c.user, UnitID: um.UnitID, TenancyID: null(um.TenancyID), Kind: kind, PeriodLabel: m.name(),
 		Amount: more, ChargePeriodID: null(&m.ID), Origin: originMonth, CreatedAt: db.Now(),
 	})
 }

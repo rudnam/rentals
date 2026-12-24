@@ -12,6 +12,7 @@ test('a reading changes what everyone pays', async ({ page }) => {
   await openSample(page);
   await section(page, 'Water');
   await expect(page.locator('.totals')).toContainText('₱45.00');
+  await expect(page.locator('.meter', { hasText: 'BA-1A' })).toContainText('6 cu.m × ₱45.00');
   const reading = page.getByLabel('Present reading for BA-1A');
   const was = Number(await reading.inputValue());
   await reading.fill(String(was + 2));
@@ -135,6 +136,114 @@ test('the amount says what a payment is for', async ({ page }) => {
   await expect(details(page)).toContainText('Sep \'26');
 });
 
+test('the water of a month can be finished after the next one starts', async ({ page }) => {
+  await page.setViewportSize({ width: 344, height: 882 });
+  await page.clock.setFixedTime(new Date('2026-12-12T09:00:00'));
+  await openSample(page);
+  const shot = (label) => page.screenshot({ path: test.info().outputPath(`phone-pay-late-${label}.png`) });
+  await section(page, 'Water');
+  const reading = page.getByLabel('Present reading for BA-1A');
+  const was = await reading.inputValue();
+  await page.waitForTimeout(300);
+  await shot('0-water');
+  await reading.fill('');
+  await reading.blur();
+  await page.getByRole('button', { name: 'Start Dec 11 – Jan 10' }).click();
+  await section(page, 'Home');
+  await expect(page.locator('.next')).toContainText('Nov 11 – Dec 10, 1 of');
+  await page.waitForTimeout(300);
+  await shot('1-home');
+  await page.getByRole('button', { name: 'Read the meters' }).click();
+  await expect(page.getByText('Past month')).toBeVisible();
+  await expect(reading).toBeFocused();
+  await reading.fill(was);
+  await reading.blur();
+  await page.getByRole('button', { name: 'Next month' }).click();
+  await section(page, 'Home');
+  await expect(page.locator('.figure', { hasText: 'Water, December bill' })).toContainText('of ₱6,210');
+  await page.locator('.tile', { hasText: 'BA-1A' }).click();
+  await expect(details(page).getByLabel('Previous', { exact: true })).toHaveValue(was);
+  await expect(details(page).locator('.last-bill')).toContainText('₱270');
+  await page.waitForTimeout(400);
+  await shot('2-unit');
+});
+
+test('a reading with a digit too many is questioned', async ({ page }) => {
+  await page.setViewportSize({ width: 344, height: 882 });
+  await page.clock.setFixedTime(new Date('2027-01-11T09:00:00'));
+  await openSample(page);
+  await page.getByRole('button', { name: 'Start Dec 11 – Jan 10' }).click();
+  await section(page, 'Water');
+  const reading = page.getByLabel('Present reading for BA-1C');
+  await reading.fill('2030');
+  await page.getByRole('button', { name: 'Check this' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Is 2030 right?');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: test.info().outputPath('phone-pay-high.png') });
+  await page.getByRole('button', { name: 'It’s right' }).click();
+  await expect(page.getByRole('button', { name: 'Check this' })).toBeHidden();
+});
+
+test("the phone's Back closes what's open, a step at a time", async ({ page }) => {
+  await openSample(page);
+  const dialog = page.getByRole('dialog');
+  await section(page, 'Units');
+  await section(page, 'Home');
+  await page.getByRole('button', { name: 'Record a payment' }).click();
+  await dialog.getByRole('button', { name: /^BA-1B/ }).click();
+  await page.goBack();
+  await expect(dialog).toContainText('Who paid?');
+  await page.goBack();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Record a payment' })).toBeVisible();
+  // Closed by its own button, it leaves no step behind.
+  await page.getByRole('button', { name: 'Record a payment' }).click();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  await page.waitForTimeout(200);
+  await page.goBack();
+  await expect(page.getByLabel('Find a unit')).toBeVisible(); // Units
+});
+
+test('a reading typed without a signal is kept, and saved after', async ({ page }) => {
+  await page.setViewportSize({ width: 344, height: 882 });
+  await openSample(page);
+  await section(page, 'Water');
+  const reading = page.getByLabel('Present reading for BA-1A');
+  const was = Number(await reading.inputValue());
+  await page.evaluate(() => {
+    const real = window.fetch;
+    window.signal = false;
+    window.fetch = (...a) => (window.signal ? real(...a) : Promise.reject(new TypeError('Failed to fetch')));
+  });
+  await reading.fill(String(was + 1));
+  await reading.blur();
+  await expect(message(page)).toContainText('No signal. It will save once');
+  await expect(reading).toHaveValue(String(was + 1));
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: test.info().outputPath('phone-pay-offline.png') });
+  await section(page, 'Home'); // even from another screen
+  await section(page, 'Water');
+  await expect(reading).toHaveValue(String(was + 1));
+  await page.evaluate(() => (window.signal = true));
+  await expect(page.locator('.totals')).toContainText('139', { timeout: 10_000 });
+  await expect(reading).not.toHaveAttribute('aria-invalid');
+  await reading.fill('24o');
+  await reading.blur();
+  await expect(reading).toHaveValue('24o');
+  await expect(message(page)).toContainText('Numbers only');
+});
+
+test('a new rent waits for the next month when this one is paid', async ({ page }) => {
+  await openSample(page);
+  await page.locator('.tile', { hasText: 'BA-1A' }).click();
+  await details(page).getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Rent (₱)', { exact: true }).fill('9000');
+  await page.getByRole('button', { name: 'Save unit' }).click();
+  await expect(message(page)).toContainText('The new rent starts next month.');
+  await expect(page.locator('.tile', { hasText: 'BA-1A' })).toContainText('Paid');
+});
+
 test('a past payment can be corrected', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-24T09:00:00'));
   await openSample(page);
@@ -167,14 +276,14 @@ test('the arrow starts the next month once its first day has come', async ({ pag
   await page.getByRole('button', { name: 'Remove Dec 11 – Jan 10' }).click();
   await expect(dates(page, 'Nov 11 – Dec 10')).toBeVisible();
 
-  // With a reading missing, it asks first.
+  // A reading can still be missing: it's entered after.
   await section(page, 'Water');
   const reading = page.getByLabel('Present reading for BA-1A');
   await reading.fill('');
   await reading.blur();
   await expect(reading).toHaveValue('');
   await start.click();
-  await expect(page.getByRole('dialog')).toContainText('1 meter not read');
+  await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
 });
 
 test('water bills come first on a phone, and fold away once entered', async ({ page }) => {
@@ -237,6 +346,13 @@ test("last month's water is due until the new cut-off, then owed from before", a
   await expect(figure('Owed from before')).toContainText('13 units'); // one more: a rent not paid
   await page.screenshot({ path: test.info().outputPath('new-month.png'), fullPage: true });
 
+  // Last month's slips come first.
+  await page.evaluate(() => (window.print = () => {}));
+  await page.getByRole('button', { name: 'Print the slips' }).click();
+  await expect(page.getByText('Past month')).toBeVisible();
+  await page.getByRole('button', { name: 'Print all 24' }).click();
+  await page.getByRole('button', { name: 'Next month' }).click();
+  await section(page, 'Home');
   await page.getByRole('button', { name: /Collect water payments/ }).click();
   await expect(page.locator('.unit-list button')).toHaveCount(24);
   await unit(page, 'BA-1A');
@@ -273,7 +389,7 @@ test('a past month is only to look at, and starting one can be undone', async ({
   await expect(page.getByText('Past month')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Record a payment' })).toBeHidden();
   await section(page, 'Water');
-  await expect(page.getByLabel('Present reading for BA-1A')).toBeDisabled();
+  await expect(page.getByLabel('Present reading for BA-1A')).toBeEnabled(); // it can come in late
   await message(page).getByRole('button', { name: 'Undo' }).click();
   await expect(dates(page, 'Nov 11 – Dec 10')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Previous month' })).toBeDisabled();
@@ -436,6 +552,7 @@ test('how-to cards show the first time, and from the ? button', async ({ page })
     await cards.getByRole('button', { name: i < 3 ? 'Next' : 'Got it' }).click();
   }
   await expect(cards).toBeHidden();
+  await expect.poll(() => page.evaluate(() => history.state)).toBeNull(); // its step in the history has gone
   await page.reload();
   await expect(page.getByRole('heading', { name: '3 units still owe rent' })).toBeVisible();
   await expect(cards).toBeHidden();
