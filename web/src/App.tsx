@@ -69,6 +69,7 @@ export function App() {
       <RentalsPage
         key={owner?.id}
         account={{ email: me.email, onSignOut: signOut, access, setAccess, owner, onOpen: open }}
+        reminder={me.confirm_email && <ConfirmEmail email={me.email} />}
         notices={
           <>
             {owner && (
@@ -86,7 +87,6 @@ export function App() {
                 {notice.message}
               </p>
             )}
-            {me.confirm_email && <ConfirmEmail email={me.email} />}
           </>
         }
       />
@@ -144,7 +144,7 @@ function ConfirmEmail({ email }: { email: string }) {
       <span className="grow">
         {state === 'sent'
           ? tx('Sent. Check your inbox at {email}.', { email: <strong>{email}</strong> })
-          : tx('Confirm your email: open the link we sent to {email}.', { email: <strong>{email}</strong> })}
+          : t('Open your email to confirm your account.')}
         {state !== 'idle' && state !== 'sending' && state !== 'sent' && <span className="error block">{state}</span>}
       </span>
       {state !== 'sent' && (

@@ -51,13 +51,13 @@
 .desk .round:hover:enabled { background: var(--sunk); }
 .desk .round:disabled { opacity: 0.25; }
 .desk .text {
-  min-height: 40px; color: var(--muted); font-weight: 550;
+  min-height: 44px; color: var(--muted); font-weight: 550;
   text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px;
 }
 .desk .text.warn { color: var(--danger); }
 
 .choice { display: inline-flex; max-width: 100%; padding: 3px; border-radius: 9px; background: var(--sunk); }
-.choice button { min-height: 42px; padding: 0 15px; border-radius: 8px; color: var(--muted); font-weight: 550; white-space: nowrap; text-align: center; transition: background 0.2s, color 0.2s; }
+.choice button { min-height: 44px; padding: 0 15px; border-radius: 8px; color: var(--muted); font-weight: 550; white-space: nowrap; text-align: center; transition: background 0.2s, color 0.2s; }
 .choice button[aria-pressed='true'] { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px #0002; }
 
 /* ---- the sidebar ---- */
@@ -182,7 +182,7 @@ button.item:hover strong, button.item:hover b { text-decoration: underline; text
 /* ---- one unit ---- */
 .pane { overflow: hidden; background: var(--surface); box-shadow: inset 1px 0 var(--border); }
 .pane-body { width: var(--pane); height: 100%; padding: 18px 24px 30px; overflow: auto; }
-.pane header { display: flex; align-items: center; margin-bottom: 4px; }
+.pane header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; margin-bottom: 4px; background: var(--surface); box-shadow: 0 -20px var(--surface); }
 .pane h2 { margin-right: auto; font-size: 1.75rem; font-weight: 700; line-height: 44px; letter-spacing: -0.015em; }
 .facts { display: grid; justify-items: start; color: var(--muted); }
 .part { padding: 18px 0; border-top: 1px solid var(--border); }
@@ -199,12 +199,12 @@ button.item:hover strong, button.item:hover b { text-decoration: underline; text
 .paid .icon-check path { stroke-dasharray: 24; animation: tick 0.3s var(--ease); }
 @keyframes tick { from { stroke-dashoffset: 24; } }
 .overdue-item { display: flex; align-items: center; gap: 12px; min-height: 56px; transition: opacity 0.2s; }
-.overdue-item.done { opacity: 0.5; }
 .overdue-item .what { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 0 9px; min-height: 44px; }
 .overdue-item strong { font-weight: 550; }
 .overdue-item button.what strong { text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; }
 .overdue-item small { font-size: 0.875rem; color: var(--muted); }
 .overdue-item .btn { padding: 0 13px; }
+@media (hover: none) { .can-drop { display: none; } }
 .kind { min-width: 42px; font-size: 0.875rem; color: var(--danger); }
 .kind.water { color: var(--water); }
 .last-bill { margin-top: 12px; }
@@ -288,7 +288,7 @@ button.item:hover strong, button.item:hover b { text-decoration: underline; text
 .desk div.item { justify-content: space-between; }
 .email { min-width: 0; overflow-wrap: anywhere; }
 .email + .btn { flex: none; }
-.move-out { margin-top: 28px; }
+.move-out { margin: 10px 0 28px; }
 .already { display: block !important; margin: -8px auto 14px !important; }
 .not-ready { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; padding: 14px 16px; border-radius: 12px; background: var(--owes); color: var(--danger); }
 .desk.first-month { display: block; width: min(460px, 100% - 40px); min-height: 100dvh; height: auto; margin: 0 auto; padding: max(24px, 13vh) 0 32px; overflow: visible; background: none; }
@@ -433,6 +433,8 @@ form > .fields + .picks { margin-top: 20px; }
   .desk .round.phone-only { display: grid !important; }
   .choice button { flex: 1; padding: 0 4px; font-size: 0.9375rem; }
   .tools select, .find { flex: 1 1 40%; min-width: 0; max-width: none; }
+  .history { scroll-snap-type: x proximity; scroll-padding-left: 88px; }
+  .history th:not(:first-child) { scroll-snap-align: start; }
   .history table { width: 100%; }
   .history th, .history th:first-child { min-width: 88px; }
   .empty { padding-top: 9vh; }
@@ -472,6 +474,9 @@ form > .fields + .picks { margin-top: 20px; }
   .history th, .history th:first-child { min-width: 76px; }
   .meter > span { white-space: normal; text-align: right; }
   .pane-body :is(th, td) { font-size: 0.875rem; }
+  .history { scroll-padding-left: 76px; }
+  .overdue-item { gap: 8px; }
+  .overdue-item .btn { padding: 0 9px; font-size: 0.9375rem; }
   .overdue-item .kind { flex: 1 0 100%; }
   .owed b { font-size: 1rem; }
   .owed b::before { font-size: 0.875rem; }

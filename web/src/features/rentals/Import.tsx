@@ -48,7 +48,7 @@ export function ImportSheet() {
       >
         <Icon name="upload" />
         <strong>{busy ? t('Adding your records…') : t('Choose Excel file')}</strong>
-        <span className="muted">{busy || t('or drop it here')}</span>
+        <span className={busy ? 'muted' : 'muted can-drop'}>{busy || t('or drop it here')}</span>
         {busy && <i className="working" />}
       </button>
       <input

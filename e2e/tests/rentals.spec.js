@@ -53,12 +53,13 @@ test('payments and overdue months, with undo', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Latest payments' }).locator('..')).toContainText('BA-1A');
 
   await section(page, 'Units');
-  await page.getByRole('button', { name: 'Older debt', exact: true }).click();
+  await page.locator('.choice').getByRole('button', { name: 'Older debt' }).click();
   await page.locator('.unit-list button').first().click();
   const items = details(page).locator('.overdue-item');
   await expect(items.first()).toBeVisible(); // the details have opened
   const n = await items.count();
-  await details(page).getByRole('button', { name: /^Mark .* paid$/ }).first().click();
+  await details(page).getByRole('button', { name: /^Record payment of/ }).first().click();
+  await page.getByRole('button', { name: 'Save payment' }).click();
   await expect(items).toHaveCount(n - 1);
   await message(page).getByRole('button', { name: 'Undo' }).click();
   await expect(items).toHaveCount(n);
@@ -385,7 +386,7 @@ test("last month's water is due until the new cut-off, then owed from before", a
   const figure = (name) => page.locator('.figure', { hasText: name });
   await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
   await expect(figure('Water, December bill')).toContainText('₱0 of ₱6,210');
-  await expect(figure('Owed from before')).toContainText('13 units'); // one more: a rent not paid
+  await expect(figure('Older debt')).toContainText('13 units'); // one more: a rent not paid
   await page.screenshot({ path: test.info().outputPath('new-month.png'), fullPage: true });
 
   // Last month's slips come first, and the way back is Home.
@@ -399,7 +400,9 @@ test("last month's water is due until the new cut-off, then owed from before", a
   await unit(page, 'BA-1A');
   await expect(details(page)).toContainText('pay by Jan 19');
   await expect(details(page)).toContainText('Nothing');
-  await details(page).getByRole('button', { name: "Mark water for Dec '26 paid" }).click();
+  await details(page).getByRole('button', { name: "Record payment of water for Dec '26" }).click();
+  await expect(page.getByLabel('Amount (₱)')).toHaveValue('270');
+  await page.getByRole('button', { name: 'Save payment' }).click();
   await expect(details(page).locator('.last-bill')).toContainText('Paid ₱270 on Dec 22');
   await expect(page.locator('.unit-list button')).toHaveCount(23);
   await page.getByRole('button', { name: 'All', exact: true }).click();
@@ -465,6 +468,24 @@ test('slips print a page for each floor', async ({ page }) => {
     const sized = await page.pdf({ path: test.info().outputPath(`slips-${size}.pdf`), preferCSSPageSize: true });
     expect(sized.toString('latin1').match(/\/Type\s*\/Page\b/g), size).toHaveLength(pages);
   }
+  // A reading that looks mistyped is worth a look first.
+  const print = page.getByRole('button', { name: 'Print all 24' });
+  await expect(print).toHaveClass(/main/);
+  await section(page, 'Water');
+  const reading = page.getByLabel('Present reading for BA-1A');
+  const was = await reading.inputValue();
+  await reading.fill('1');
+  await reading.blur();
+  await section(page, 'Slips');
+  await expect(page.locator('main')).toContainText('Check BA-1A’s reading before printing.');
+  await expect(print).not.toHaveClass(/main/);
+  await page.getByRole('button', { name: 'Check the reading' }).click();
+  await expect(reading).toBeFocused();
+  await reading.fill(was);
+  await reading.blur();
+  await section(page, 'Slips');
+  await expect(print).toHaveClass(/main/);
+
   // Where nothing prints, as inside Messenger, it says so and they're still to print.
   await page.evaluate(() => (window.print = () => {}));
   await page.getByRole('button', { name: 'Print all 24' }).click();
@@ -482,6 +503,30 @@ test('slips print a page for each floor', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-20T09:00:00'));
   await page.reload();
   await expect(page.getByRole('button', { name: /Collect water payments/ })).toBeVisible();
+});
+
+test('a reading that looks mistyped comes before printing, also once the next month starts', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-08T09:00:00'));
+  await openSample(page);
+  await section(page, 'Water');
+  const reading = page.getByLabel('Present reading for BA-1A');
+  await reading.fill('1');
+  await reading.blur();
+  await page.clock.setFixedTime(new Date('2026-12-24T09:00:00'));
+  await page.reload();
+  await section(page, 'Home');
+  await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
+  await page.getByRole('button', { name: "Check BA-1A's reading" }).click();
+  await expect(page.getByText('Past month')).toBeVisible();
+  await expect(reading).toBeFocused();
+  // Back on Home it's this month, and last month's slips say the same.
+  await section(page, 'Home');
+  await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
+  await page.getByRole('button', { name: 'Previous month' }).click();
+  await section(page, 'Slips');
+  await page.getByRole('button', { name: 'Check the reading' }).click();
+  await expect(page.getByText('Past month')).toBeVisible();
+  await expect(reading).toBeFocused();
 });
 
 test('a new account is set up from nothing', async ({ page }) => {

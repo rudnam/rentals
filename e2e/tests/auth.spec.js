@@ -36,7 +36,7 @@ test('a new account is asked to confirm its email, and the emailed link does it'
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Create account' }).click();
-  const reminder = page.getByText('Confirm your email: open the link we sent to');
+  const reminder = page.getByText('Open your email to confirm your account.');
   await expect(reminder).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('confirm-email-reminder.png'), fullPage: true });
 
@@ -103,4 +103,16 @@ test('a failed Google sign-in says why on the sign-in page', async ({ page }) =>
   await page.goto('/api/auth/google/callback?error=access_denied');
   await expect(page.getByRole('alert')).toHaveText('Google sign-in was cancelled.');
   await expect(page).toHaveURL(/^[^?]*$/);
+});
+
+test('inside Messenger, Google sign-in points to Chrome', async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL, userAgent: 'Mozilla/5.0 (Linux; Android 14) Chrome/120 Mobile [FB_IAB/Orca-Android;FBAV/440.0]' });
+  const page = await context.newPage();
+  await page.goto('/app/');
+  await expect(page.getByText('in Chrome to use it')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Continue with Google' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Copy the link' }).click();
+  await expect(page.getByText(/^(Link copied|https?:.*)$/)).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('messenger-sign-in.png') });
+  await context.close();
 });

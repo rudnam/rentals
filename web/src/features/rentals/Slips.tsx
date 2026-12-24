@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { t } from '../../i18n';
-import { isBilled, isCurrent, missing, round2, sections, unfinished, type OverdueItem, type Row } from './book';
+import { isBilled, isCurrent, missing, odd, round2, sections, unfinished, type OverdueItem, type Row } from './book';
 import { useDesk } from './desk';
 import { CantPrintDialog, NoMeters, NoUnits } from './dialogs';
 import { Choice, Icon } from './ui';
@@ -39,11 +39,12 @@ function pages(floors: [string, Row[]][], size: Size): [string[], Row[]][] {
  * another.
  */
 export function Slips() {
-  const { month, rows, waterOpen, tap, ask, enter } = useDesk();
+  const { book, month, rows, waterOpen, tap, ask, enter } = useDesk();
   const [size, setSize] = useState(savedSize);
   const floors = sections(rows.filter(isBilled));
   const slips = floors.reduce((n, [, l]) => n + l.length, 0);
   const left = missing(month);
+  const strange = left || !waterOpen ? undefined : rows.find((r) => isBilled(r) && odd(book, month, r.um));
 
   function resize(to: Size) {
     setSize(to);
@@ -66,7 +67,7 @@ export function Slips() {
       <div className="head">
         <h1>{t('Slips')}</h1>
         {slips > 0 && (
-          <button type="button" className={left ? 'btn' : 'btn main'} onClick={print}>
+          <button type="button" className={left || strange ? 'btn' : 'btn main'} onClick={print}>
             <Icon name="slips" />
             {t('Print all {n}', { n: slips })}
           </button>
@@ -97,6 +98,14 @@ export function Slips() {
               {t('Enter what’s missing')}
             </button>
           )}
+        </div>
+      )}
+      {strange && (
+        <div className="not-ready no-print">
+          <p>{t('Check {unit}’s reading before printing.', { unit: strange.unit.code })}</p>
+          <button type="button" className="btn main" onClick={() => enter({ at: 'meters', unit: strange.unit.id }, month.id)}>
+            {t('Check the reading')}
+          </button>
         </div>
       )}
       {pages(floors, size).map(([names, list]) => (

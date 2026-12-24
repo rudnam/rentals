@@ -34,14 +34,14 @@ interface Toast {
 }
 
 /** The whole app once signed in: a landlord's book, month by month. */
-export function RentalsPage({ account, notices }: { account: Account; notices: ReactNode }) {
+export function RentalsPage({ account, notices, reminder }: { account: Account; notices: ReactNode; reminder: ReactNode }) {
   const [book, setBook] = useState<Book | null>(null);
   const [failed, setFailed] = useState('');
   const [monthId, setMonthId] = useState<number | null>(null); // null: the latest
   const [slide, setSlide] = useState('');
   const [dialog, setDialog] = useState<ReactNode>(null);
   const [toast, setToast] = useState<Toast | null>(null);
-  const [list, setList] = useState<UnitsList>({ filter: 'all', sort: 'overdue', up: false, property: 0, find: '' });
+  const [list, setList] = useState<UnitsList>({ filter: 'all', sort: 'unit', up: false, property: 0, find: '' });
   const entering: Desk['entering'] = useRef(null);
   const stepBack: Desk['stepBack'] = useRef(null);
   const [sidebar, setSidebar] = useSidebar();
@@ -108,10 +108,12 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
   const view = views.find(([v]) => v === route.page)?.[0] ?? 'home';
   // Unless a month was chosen, each screen shows the one it's about.
   const chosen = useRef(false);
+  const given = useRef(false); // the screen was opened at a month of its own
   const showFor = (v: View, b: Book, id = monthFor(b, v).id) => setMonthId(id === b.months.at(-1)!.id ? null : id);
   const months = book?.months.length;
   useLayoutEffect(() => {
-    if (book && months && !chosen.current) showFor(view, book);
+    if (book && months && !chosen.current && !given.current) showFor(view, book);
+    given.current = false;
   }, [view, months]);
   // Settings are always the latest month's.
   const month = (view !== 'settings' && book?.months.find((m) => m.id === monthId)) || book?.months.at(-1);
@@ -239,6 +241,7 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
     },
     go: (v, id) => {
       setSlide('');
+      given.current = !!id && v !== view;
       if (id || !chosen.current) showFor(v, book, id);
       navigate(v);
     },
@@ -255,7 +258,7 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
   if (!month) {
     return (
       <DeskContext value={desk}>
-        <FirstMonth account={account} notices={notices} />
+        <FirstMonth account={account} notices={<>{notices}{reminder}</>} />
       </DeskContext>
     );
   }
@@ -299,7 +302,10 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
               </button>
             </div>
           )}
-          <div className="notices no-print">{notices}</div>
+          <div className="notices no-print">
+            {notices}
+            {['home', 'settings'].includes(view) && reminder}
+          </div>
           <div key={`${view} ${month.id}`} className={`arrive ${slide}`}>
             {view === 'home' && <Home />}
             {view === 'units' && <Units />}

@@ -78,6 +78,8 @@ export const datesLabel = (d: MonthDates) => `${shortDate(d.starts_on)} – ${sh
 const full = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const monthFull = (m: Month) => full[months.indexOf(monthShort(m))] ?? m.name;
 export const monthShort = (m: Month) => m.name.slice(0, 3);
+/** "Jan '27" where the year starts, and otherwise "Feb". */
+export const monthInYear = (m: Month, first: boolean) => (first || m.name.startsWith('Jan') ? m.name : monthShort(m));
 /** The months an older debt can be for: the five years before this one. */
 export function monthChoices(m: Month, also?: string) {
   const end = isISO(m.ends_on) ? parse(m.ends_on) : new Date();
@@ -327,7 +329,8 @@ export function nextTask(book: Book, month: Month, rows: Row[]): Task {
   if (month.id !== latest.id) return { to: 'latest', title: t('Go to the current month'), note: monthLabel(latest) };
   // Last month's readings and bills can still be coming in.
   const before = book.months.at(-2);
-  if (before && missing(before)) {
+  const unsure = before && !before.slips_printed && rowsOf(book, before).some((r) => isBilled(r) && odd(book, before, r.um));
+  if (before && (missing(before) || unsure)) {
     const task = waterTask(book, before, rowsOf(book, before));
     if (task) return { ...task, note: `${monthLabel(before)}, ${task.note}`, month: before };
   } else if (before && !before.slips_printed) {
