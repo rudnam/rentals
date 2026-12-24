@@ -35,6 +35,8 @@ export interface Desk {
    * refused. With done, says so and offers undo when given.
    */
   save: (change: Change, done?: string, undo?: (before: Book, after: Book) => BookChange[]) => Promise<Book>;
+  /** Saves something that isn't one change, such as an import, and says so. */
+  replace: (request: () => Promise<Book>, done: (b: Book) => string) => Promise<Book>;
   /** save for buttons outside a form: a refusal is shown at the bottom. */
   tap: Desk['save'];
 }

@@ -4,10 +4,10 @@ import { language } from './language';
 
 // The JSON types come from the Go server (each feature's api.go), generated
 // by scripts/gen.sh into gen/, so they can't drift from it.
-import type { AuthOptions, Me } from './gen/account';
+import type { Access, AuthOptions, Me, Owner } from './gen/account';
 import type { Book } from './gen/rentals';
 
-export type { AuthOptions, Me };
+export type { Access, AuthOptions, Me, Owner };
 
 /** An error response from the API; message is safe to show the user. */
 export class ApiError extends Error {
@@ -19,14 +19,22 @@ export class ApiError extends Error {
   }
 }
 
+// Whose records are open: someone else's, once they've let this account in.
+let owner: number | null = null;
+export function openAccount(id: number | null) {
+  owner = id;
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const file = body instanceof Blob;
   const res = await fetch(path, {
     method,
     headers: {
       'Accept-Language': language(),
-      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(body === undefined ? {} : { 'Content-Type': file ? 'application/octet-stream' : 'application/json' }),
+      ...(owner !== null && path.startsWith('/api/rentals') ? { 'X-Account': String(owner) } : {}),
     },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: file ? body : body === undefined ? undefined : JSON.stringify(body),
   });
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => null);
@@ -48,9 +56,14 @@ export const api = {
   forgotPassword: (email: string) => request<void>('POST', '/api/password/forgot', { email }),
   resetPassword: (token: string, password: string) => request<Me>('POST', '/api/password/reset', { token, password }),
 
+  access: () => request<Access>('GET', '/api/access'),
+  addHelper: (email: string) => request<Access>('POST', '/api/access', { email }),
+  removeHelper: (email: string) => request<Access>('DELETE', '/api/access', { email }),
+
   book: () => request<Book>('GET', '/api/rentals/book'),
   /** Every change to the book answers with the whole book after it. */
   changeBook: ([method, path, input]: BookChange) => request<Book>(method, `/api/rentals${path}`, input),
+  importSheet: (file: File) => request<Book>('POST', '/api/rentals/import', file),
 };
 
 export function errorMessage(err: unknown): string {

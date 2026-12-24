@@ -14,6 +14,7 @@ const icons = {
   units: 'M5 20V4h14v16zM9 8h2M13 8h2M9 12h2M13 12h2M10 20v-4h4v4',
   history: 'M5 6.5h14v13H5zM5 10.5h14M9 4v4M15 4v4',
   settings: 'M4.5 7.5h9M17.5 7.500h2M4.5 16.500h2M10.5 16.500h9M13.5 7.500a2 2 0 1 0 4 0a2 2 0 1 0-4 0M6.5 16.500a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+  upload: 'M12 16V4.5M7 9.500l5-5 5 5M4.500 15.500v4h15v-4',
   search: 'M5.5 11a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0M15.2 15.2l4.3 4.3',
 };
 export type IconName = keyof typeof icons;

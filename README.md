@@ -125,13 +125,14 @@ The code is split by **feature**: each one owns its SQL, HTTP handlers and page.
 | `internal/config/` | Reads and validates every setting from the environment. |
 | `internal/db/` | Opens the SQLite database, migrations (`migrations/*.sql`, embedded), shared errors, and `db.Now()` (timestamps are stored as UTC). |
 | `internal/httpx/` | HTTP plumbing every feature shares: handlers that return errors, JSON in and out, middleware (security headers, CSRF origin check, logging, panic recovery), rate limiting. |
-| `internal/account/` | Feature: sign-up, sign-in, sessions and the `RequireUser` middleware; also Sign in with Google (`google.go`), confirming emails (`verify.go`), password reset (`reset.go`), demo accounts (`demo.go`) and an Android app's bearer-token sign-in (`app.go`). |
+| `internal/account/` | Feature: sign-up, sign-in, sessions and the `RequireUser` middleware; also Sign in with Google (`google.go`), confirming emails (`verify.go`), password reset (`reset.go`), letting someone else open your records (`helpers.go`), demo accounts (`demo.go`) and an Android app's bearer-token sign-in (`app.go`). |
 | `internal/mailer/` | Sends the app's emails over SMTP (`SMTP_*`). |
 | `internal/demo/` | Fills a demo account with sample properties, units and one month of readings, bills and payments. |
-| `internal/rentals/` | Feature: the landlord's book. `book.go` reads it all and works out rates and what is owed, `rentals.go` has each change, `http.go` the routes. |
+| `internal/rentals/` | Feature: the landlord's book. `book.go` reads it all and works out rates and what is owed, `rentals.go` has each change, `http.go` the routes. `sheet.go` reads the spreadsheet the app replaces, and `import.go` saves what it says. |
+| `internal/xlsx/` | Reads the cells of an Excel workbook. |
 | `internal/server/` | Wires the features into one handler; serves the web app and the Android app's APK (`download.go`, which reads the APK's version in `apkversion.go`). Its tests run the whole API against a real database (a fresh SQLite file per test). |
 | `internal/testdb/` | Gives each test an empty, migrated database file of its own, so plain `go test ./...` runs every test. |
-| `web/src/` | The React app: `api.ts` (typed API client), `App.tsx` (sign-in gate), `components/`, and `features/<name>/` pages. `i18n.tsx`, `language.ts` and `locales/ja.ts` translate it (below). |
+| `web/src/` | The React app: `api.ts` (typed API client), `App.tsx` (sign-in gate), `components/`, and `features/<name>/` pages. `i18n.tsx`, `language.ts` and `locales/ja.ts` translate it (below). `theme.ts` and `public/theme.js` keep the choice of light or dark. |
 | `web/landing.html`, `web/src/landing.*` | The introduction page at `/`. Its Japanese is in each element's `data-ja`. |
 | `web/privacy.html` | The privacy policy at `/privacy`, which the Google sign-in screen links to. Keep it true when the app stores something new. |
 | `e2e/` | Playwright browser tests, the throwaway stack that `verify.sh` and `preview.sh` use, and `seed/`, the preview's sample data. |
@@ -183,6 +184,7 @@ Delete `internal/notes/`, the `notes` table in `internal/db/migrations/001_init.
 | POST | `/api/logout` | – | `204` |
 | GET | `/api/me` | user | `{email, has_password, confirm_email, demo}` |
 | DELETE | `/api/me` | user | `204`. Deletes the account and all its data. Body `{password}`, or `{email}` for accounts without a password. |
+| GET, POST, DELETE | `/api/access` | user | `{helpers: [email], owners: [{id, email}]}`: who may open this account's records, and whose records it may open. POST and DELETE take `{email}` and add or remove a helper. Owners are listed once this account's own email is confirmed. |
 | GET | `/api/auth/options` | – | `{google, demo, reset}`: which ways to sign in exist, whether visitors can try a demo, and whether a forgotten password can be reset by email |
 | POST | `/api/demo` | – | Body `{tz}` (the visitor's time zone). Signs in to a new demo account filled with sample data, in the `Accept-Language` language; `201` with `/api/me`'s answer. Only when `DEMO` is on; rate-limited like sign-up. |
 | GET | `/api/auth/google`, `/api/auth/google/callback` | – | Sign in with Google (redirects). The Android app adds `app_challenge` (and `app_variant=preview` from the preview build) and is sent back to `<package>://auth` (`internal/account/app.go`). |
@@ -192,7 +194,8 @@ Delete `internal/notes/`, the `notes` table in `internal/db/migrations/001_init.
 | POST | `/api/password/reset` | – | Body `{token, password}`, the token from that link (single use, an hour). Sets the password, confirms the email, ends every other session and signs in: returns `/api/me`'s answer. `400` if the link expired or was used. |
 | POST | `/api/auth/app-token` | – | For the Android app: trades the one-time code from Google sign-in in the phone's browser for a session token (`internal/account/app.go`). |
 | GET | `/api/rentals/book` | user | The whole book: `{water_provider, properties, units, tenancies, months, overdue, payments}` (`internal/rentals/api.go`). Months are oldest first, with each unit's reading, usage and what it owes worked out. |
-| … | `/api/rentals/…` | user | Every change below answers `200` with the whole book after it, `404` for anything not the user's, and `400` with the reason when refused. Only the latest month can change. |
+| … | `/api/rentals/…` | user | With the header `X-Account: <owner id>`, a helper's request is about that owner's records (`403` if they weren't let in). Every change below answers `200` with the whole book after it, `404` for anything not the user's, and `400` with the reason when refused. Only the latest month can change. |
+| POST | `…/import` | user | Body: the monthly water computation spreadsheet (`.xlsx`, at most 10 MB; `internal/rentals/sheet.go` says how it must be laid out). Fills an account that has no units yet, all or nothing. With `?check=1` it saves nothing and answers with an `ImportCheck`: what it would save, and notes on what to check. |
 | PUT | `…/settings` | user | Body `{water_provider}` |
 | POST, PUT, DELETE | `…/properties`, `…/properties/{id}` | user | Body `{name}`. Deleting needs it to have no units. |
 | POST, PUT, DELETE | `…/units`, `…/units/{id}` | user | Body `{code, property_id, section, water, rent, extra, extra_label, notes, moved_in, deposit}`, and `{vacant, reading}` when adding. Earlier months keep a deleted unit; `POST …/units/{id}/restore` undoes it within the month. |

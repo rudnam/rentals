@@ -315,3 +315,15 @@ INSERT INTO overdue_items (user_id, unit_id, kind, period_label, amount, paid_at
 	eq(t, "overdue", len(b.Overdue), 1)
 	eq(t, "its tenant", *b.Overdue[0].TenancyID, *l.unit(l.month(), 1).TenancyID)
 }
+
+func TestImportRefusesOtherFiles(t *testing.T) {
+	c := newClient(t, newTestServer(t))
+	if code := c.do("POST", "/api/rentals/import?check=1", "not a spreadsheet", nil); code != 401 {
+		t.Errorf("signed out: %d", code)
+	}
+	c.signup("a@example.com")
+	var e struct{ Error string }
+	if code := c.do("POST", "/api/rentals/import?check=1", "not a spreadsheet", &e); code != 400 || e.Error == "" {
+		t.Errorf("not a spreadsheet: %d %q", code, e.Error)
+	}
+}

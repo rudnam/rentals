@@ -4,6 +4,7 @@ import type { BookChange } from '../../api';
 import {
   count,
   datesLabel,
+  depositText,
   finalWater,
   hasMeter,
   inputDate,
@@ -25,6 +26,7 @@ import {
   type Unit,
 } from './book';
 import { useDesk } from './desk';
+import { ImportSheet } from './Import';
 import { Empty, DialogForm, Field, Icon, MoneyField, toNumber, type Values } from './ui';
 
 const num = (s: string | undefined) => toNumber(s ?? '') ?? 0;
@@ -135,12 +137,12 @@ export function OverdueDialog({ row, item }: { row: Row; item?: OverdueItem }) {
   const input = (v: Values) => ({ unit_id: row.unit.id, kind, month: v.month, amount: num(v.amount), note: v.note });
   return (
     <DialogForm
-      title={item ? `Edit ${item.kind} for ${item.month}` : `Add overdue to ${row.unit.code}`}
-      save={item ? 'Save' : 'Add overdue'}
+      title={item ? `Edit ${item.kind} for ${item.month}` : `Add an older debt to ${row.unit.code}`}
+      save={item ? 'Save' : 'Add debt'}
       onSave={(v) =>
         item
           ? save(['PUT', `/overdue/${item.id}`, input(v)], 'Changes saved', () => [['PUT', `/overdue/${item.id}`, old]])
-          : save(['POST', '/overdue', input(v)], 'Overdue added', removeLast('/overdue', (b) => b.overdue))
+          : save(['POST', '/overdue', input(v)], 'Debt added', removeLast('/overdue', (b) => b.overdue))
       }
       remove="Remove item"
       onRemove={
@@ -217,7 +219,7 @@ export function MoveOutDialog({ row, tenancy }: { row: Row; tenancy?: Tenancy })
         {um.water === 'billed' && <MoneyField label="Water still owed (₱)" name="water" value={owed} onChange={(e) => setWater(e.target.value)} />}
       </div>
       <p className="hint">
-        {tenancy?.deposit && `Deposit: ${tenancy.deposit}. `}Anything unpaid stays listed under the previous tenant.
+        {tenancy?.deposit && `${depositText(tenancy.deposit)}. `}Anything unpaid stays listed under the previous tenant.
       </p>
     </DialogForm>
   );
@@ -270,7 +272,7 @@ export function MoveInDialog({ row }: { row: Row }) {
         {meter && <MoneyField label="Starting reading" name="reading" defaultValue={start} required />}
         <RentFields unit={unit} />
         <MoneyField label="First rent, if partial (₱)" name="first" />
-        <Field label="Deposit" name="deposit" maxLength={60} />
+        <Field label="Security deposit" name="deposit" maxLength={60} />
       </div>
     </DialogForm>
   );
@@ -336,7 +338,7 @@ const unitInput = (u: Unit, t?: Tenancy) => ({
 });
 
 /** The way into a book with no units yet, on every screen that needs them. */
-export function NoUnits() {
+export function NoUnits({ importable }: { importable?: boolean }) {
   const { book, current, ask, goMonth } = useDesk();
   if (!current) {
     return (
@@ -351,9 +353,17 @@ export function NoUnits() {
       With each one’s rent, and how its water is billed.
     </Empty>
   ) : (
-    <Empty icon="units" title="Add your first property" action="Add property" onAction={() => ask(<PropertyDialog />)}>
-      A building, or any group of units you look after. You’ll add its units next.
-    </Empty>
+    <>
+      <Empty icon="units" title="Add your first property" action="Add property" onAction={() => ask(<PropertyDialog />)}>
+        A building, or any group of units you look after. You’ll add its units next.
+      </Empty>
+      {importable && book.months.length === 1 && (
+        <section className="import-later">
+          <h2>Or bring in your spreadsheet</h2>
+          <ImportSheet />
+        </section>
+      )}
+    </>
   );
 }
 
@@ -439,7 +449,7 @@ export function UnitDialog({ row, propertyId }: { row?: Row; propertyId?: number
       </div>
       <details className="more" open={!unit}>
         <summary>
-          Water, deposit and note
+          Water, security deposit and note
           <Icon name="next" />
         </summary>
         <div className="fields">
@@ -462,7 +472,7 @@ export function UnitDialog({ row, propertyId }: { row?: Row; propertyId?: number
               {!unit && <MoneyField label="Starting reading" name="reading" />}
             </>
           )}
-          {!vacant && <Field label="Deposit" name="deposit" defaultValue={tenancy?.deposit} maxLength={60} />}
+          {!vacant && <Field label="Security deposit" name="deposit" defaultValue={tenancy?.deposit} maxLength={60} />}
           <Field label="Note" name="notes" defaultValue={unit?.notes} maxLength={200} wide={vacant} />
         </div>
       </details>
@@ -508,28 +518,28 @@ export function ProviderDialog() {
 }
 
 export function MainMeterDialog({ name }: { name?: string }) {
-  const { month, save } = useDesk();
+  const { book, month, save } = useDesk();
   const { bills } = month;
   const path = `/months/${month.id}/bills`;
   const undo = (): BookChange[] => [['PUT', path, { bills }]];
   return (
     <DialogForm
-      title={name ? 'Edit main meter' : 'Add main meter'}
-      save={name ? 'Save meter' : 'Add meter'}
+      title={name ? `Edit bill ${name}` : `Add a ${book.water_provider} bill`}
+      save={name ? 'Save bill' : 'Add bill'}
       onSave={(v) => {
         const next = name
           ? bills.map((b) => (b.name === name ? { ...b, name: v.name } : b))
           : [...bills, { name: v.name, usage: 0, amount: 0 }];
-        return save(['PUT', path, { bills: next }], name ? 'Meter saved' : 'Meter added', undo);
+        return save(['PUT', path, { bills: next }], name ? 'Bill saved' : 'Bill added', undo);
       }}
-      remove="Remove meter"
+      remove="Remove bill"
       onRemove={
         name
           ? async () => {
               if (bills.find((b) => b.name === name)?.amount) {
-                throw new Error('It has a bill this month. Clear the bill first, or remove the meter next month.');
+                throw new Error('It has an amount this month. Clear that first, or remove it next month.');
               }
-              await save(['PUT', path, { bills: bills.filter((b) => b.name !== name) }], 'Meter removed', undo);
+              await save(['PUT', path, { bills: bills.filter((b) => b.name !== name) }], 'Bill removed', undo);
             }
           : undefined
       }
@@ -548,7 +558,7 @@ export function DateFields({ dates }: { dates: MonthDates }) {
     <div className="fields">
       <Field label="From" name="starts_on" type="date" defaultValue={dates.starts_on} required />
       <Field label="To" name="ends_on" type="date" defaultValue={dates.ends_on} required />
-      <Field wide label="Cut-off, when payments are due" name="cut_off_on" type="date" defaultValue={dates.cut_off_on} required />
+      <Field wide label="Pay water by" name="cut_off_on" type="date" defaultValue={dates.cut_off_on} required />
     </div>
   );
 }
@@ -568,7 +578,7 @@ export function StartMonthDialog() {
         goMonth(after.months.at(-1)!.id);
       }}
     >
-      <p>Present readings become the previous readings, and unpaid rent moves to Overdue. Unpaid water stays due until the new month’s cut-off.</p>
+      <p>Present readings become the previous readings, and unpaid rent moves to each unit’s “Owed from before”. Unpaid water can still be paid until the new month’s date.</p>
       {missing.length > 0 && (
         <p className="error">
           {monthLabel(last)} isn’t finished: {missing.join(', ')}. Its water bills would be wrong.

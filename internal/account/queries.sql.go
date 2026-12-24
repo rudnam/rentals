@@ -11,6 +11,23 @@ import (
 	"time"
 )
 
+const addHelper = `-- name: AddHelper :exec
+INSERT INTO helpers (owner_id, email, created_at)
+VALUES (?1, ?2, ?3)
+ON CONFLICT (owner_id, email) DO NOTHING
+`
+
+type AddHelperParams struct {
+	OwnerID int64
+	Email   string
+	Now     time.Time
+}
+
+func (q *Queries) AddHelper(ctx context.Context, arg AddHelperParams) error {
+	_, err := q.db.ExecContext(ctx, addHelper, arg.OwnerID, arg.Email, arg.Now)
+	return err
+}
+
 const confirmEmail = `-- name: ConfirmEmail :exec
 UPDATE users SET email_verified_at = coalesce(email_verified_at, ?1) WHERE id = ?2
 `
@@ -23,6 +40,17 @@ type ConfirmEmailParams struct {
 func (q *Queries) ConfirmEmail(ctx context.Context, arg ConfirmEmailParams) error {
 	_, err := q.db.ExecContext(ctx, confirmEmail, arg.Now, arg.ID)
 	return err
+}
+
+const countHelpers = `-- name: CountHelpers :one
+SELECT count(*) FROM helpers WHERE owner_id = ?1
+`
+
+func (q *Queries) CountHelpers(ctx context.Context, ownerID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countHelpers, ownerID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const createAppCode = `-- name: CreateAppCode :exec
@@ -254,6 +282,28 @@ func (q *Queries) DeleteUserSessions(ctx context.Context, userID int64) error {
 	return err
 }
 
+const helpedOwner = `-- name: HelpedOwner :one
+SELECT u.id, u.email FROM helpers h JOIN users u ON u.id = h.owner_id
+WHERE h.email = ?1 AND u.id = ?2
+`
+
+type HelpedOwnerParams struct {
+	Email   string
+	OwnerID int64
+}
+
+type HelpedOwnerRow struct {
+	ID    int64
+	Email string
+}
+
+func (q *Queries) HelpedOwner(ctx context.Context, arg HelpedOwnerParams) (HelpedOwnerRow, error) {
+	row := q.db.QueryRowContext(ctx, helpedOwner, arg.Email, arg.OwnerID)
+	var i HelpedOwnerRow
+	err := row.Scan(&i.ID, &i.Email)
+	return i, err
+}
+
 const linkGoogle = `-- name: LinkGoogle :execrows
 UPDATE users SET google_sub = ?1,
     email_verified_at = coalesce(email_verified_at, ?2),
@@ -283,6 +333,68 @@ func (q *Queries) LinkGoogle(ctx context.Context, arg LinkGoogleParams) (int64, 
 	return result.RowsAffected()
 }
 
+const listHelpers = `-- name: ListHelpers :many
+
+SELECT email FROM helpers WHERE owner_id = ?1 ORDER BY created_at, email
+`
+
+// Helpers: people an owner lets open their records
+func (q *Queries) ListHelpers(ctx context.Context, ownerID int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listHelpers, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var email string
+		if err := rows.Scan(&email); err != nil {
+			return nil, err
+		}
+		items = append(items, email)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOwners = `-- name: ListOwners :many
+SELECT u.id, u.email FROM helpers h JOIN users u ON u.id = h.owner_id
+WHERE h.email = ?1 ORDER BY u.email
+`
+
+type ListOwnersRow struct {
+	ID    int64
+	Email string
+}
+
+func (q *Queries) ListOwners(ctx context.Context, email string) ([]ListOwnersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOwners, email)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOwnersRow{}
+	for rows.Next() {
+		var i ListOwnersRow
+		if err := rows.Scan(&i.ID, &i.Email); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const passwordHash = `-- name: PasswordHash :one
 SELECT password_hash FROM users WHERE id = ?1
 `
@@ -310,6 +422,20 @@ func (q *Queries) PasswordTokenSince(ctx context.Context, arg PasswordTokenSince
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const removeHelper = `-- name: RemoveHelper :exec
+DELETE FROM helpers WHERE owner_id = ?1 AND email = ?2
+`
+
+type RemoveHelperParams struct {
+	OwnerID int64
+	Email   string
+}
+
+func (q *Queries) RemoveHelper(ctx context.Context, arg RemoveHelperParams) error {
+	_, err := q.db.ExecContext(ctx, removeHelper, arg.OwnerID, arg.Email)
+	return err
 }
 
 const setPassword = `-- name: SetPassword :exec

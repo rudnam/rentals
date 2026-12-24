@@ -24,7 +24,7 @@ for (const [name, viewport] of [
     await page.getByRole('button', { name: 'Try the demo' }).click();
     const heading = (text) => page.getByRole('heading', { name: text, level: 1 });
     const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    await expect(heading('Home')).toBeVisible();
+    await expect(page.getByRole('heading', { name: /December rent$/, level: 1 })).toBeVisible();
     await page.waitForTimeout(300);
     await shot('2-home');
     for (const [i, name] of ['Units', 'Water', 'History', 'Slips'].entries()) {
@@ -39,6 +39,12 @@ for (const [name, viewport] of [
     await page.locator('summary').first().click();
     await page.waitForTimeout(300);
     await shot('7-settings');
+    await page.getByRole('button', { name: 'Dark', exact: true }).click();
+    await page.goto('/app/#/home');
+    await page.waitForTimeout(300);
+    await shot('2-home-dark');
+    await page.goto('/app/#/settings');
+    await page.getByRole('button', { name: 'Light', exact: true }).click();
     await page.goto('/app/#/units');
     await page.locator('.unit-list button').first().click();
     await page.waitForTimeout(500);

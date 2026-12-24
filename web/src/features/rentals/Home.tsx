@@ -1,7 +1,10 @@
+import type { CSSProperties } from 'react';
 import {
   collectingLast,
   count,
+  floors,
   isBilled,
+  monthFull,
   monthLabel,
   monthShort,
   nextTask,
@@ -11,174 +14,214 @@ import {
   shortDate,
   sum,
   type Payment,
+  type Row,
+  type Task,
 } from './book';
-import { useDesk, type Filter } from './desk';
+import { useDesk, type UnitsList } from './desk';
 import { NoUnits, PaymentDialog, StartMonthDialog } from './dialogs';
 import { Icon } from './ui';
 
 export function Home() {
-  const desk = useDesk();
-  const { book, month, rows, current, ask, go, goMonth, open, setList, setWaterTab } = desk;
+  const { book, month, rows, current, ask, go, goMonth, open, setList, setWaterTab } = useDesk();
   const task = nextTask(book, month, rows);
   const paid = book.payments.filter((p) => p.month_id === month.id);
   const rentGot = sum(paid.filter((p) => p.kind === 'rent' && p.overdue_id === null), (p) => p.amount);
   const renters = rows.filter(paysRent);
-  const billed = rows.filter(isBilled);
+  const unpaid = renters.filter((r) => r.um.rent_charge.left);
   // Until this month's water is billed, last month's is what's coming in.
   const last = collectingLast(book, month);
   const waterMonth = last ?? month;
-  const waterRows = last ? rowsOf(book, last).filter(isBilled) : billed;
+  const waterRows = (last ? rowsOf(book, last) : rows).filter(isBilled);
   const waterGot = sum(
     book.payments.filter((p) => p.kind === 'water' && (p.overdue_id === null ? p.month_id === waterMonth.id : p.overdue_month === waterMonth.name)),
     (p) => p.amount,
   );
-  const rentIn = renters.filter((r) => !r.um.rent_charge.left).length;
-  const waterIn = waterRows.filter((r) => !r.um.water_charge.left && r.um.water_charge.due > 0).length;
-  const vacant = rows.filter((r) => r.vacant).length;
-  const owing = rows.filter((r) => r.owed).sort((a, b) => b.owed - a.owed);
+  const waterDue = sum(waterRows, (r) => r.um.water_charge.due);
+  const owing = rows.filter((r) => r.owed);
   const latest = [...paid].sort(newestFirst).slice(0, 5);
   const months = book.months.slice(-6);
   const most = Math.max(1, ...months.map((m) => m.total_bill));
   const code = (id: number) => book.units.find((u) => u.id === id)?.code;
+  const name = monthFull(month);
 
-  function start() {
-    switch (task.to) {
+  function see(l: Partial<UnitsList>) {
+    setList({ filter: 'all', sort: 'unit', up: false, property: 0, find: '', ...l });
+    go('units');
+  }
+  function start(to: Task['to']) {
+    switch (to) {
       case 'latest':
         return goMonth(book.months.at(-1)!.id);
       case 'start':
         return ask(<StartMonthDialog />);
       case 'rent':
-        return see('rent');
+        return see({ filter: 'rent' });
       case 'collect':
-        return see('water');
+        return see({ filter: 'water' });
       case 'slips':
         return go('slips');
       default:
-        setWaterTab(task.to);
+        setWaterTab(to);
         go('water');
     }
   }
-  function see(filter: Filter, sort: 'rent' | 'water' | 'overdue' = filter === 'all' ? 'rent' : filter) {
-    setList({ filter, sort, up: false, property: 0, find: '' });
-    go('units');
-  }
 
-  if (!rows.length) {
-    return (
-      <>
-        <Head />
-        <NoUnits />
-      </>
-    );
-  }
+  if (!rows.length) return <NoUnits importable />;
   return (
     <>
-      <Head />
-      <button type="button" className={current ? 'task' : 'task past'} onClick={start}>
-        <span>
-          <strong>{task.title}</strong>
-          {task.note}
-        </span>
-        <Icon name="next" />
-      </button>
-      {current && (
-        <button type="button" className="btn record" onClick={() => ask(<PaymentDialog />)}>
-          <Icon name="plus" />
-          Record a payment
-        </button>
-      )}
-      <div className="figures">
-        <Figure
-          name="Rent received"
-          value={rentGot}
-          note={`${rentIn} of ${count(renters.length, 'unit')}${vacant ? `, ${vacant} vacant` : ''}`}
-          part={[rentIn, renters.length]}
-          className="rent"
-          onClick={() => see('all')}
-        />
-        {billed.length > 0 && (
-          <Figure
-            name={last ? `Water received, ${last.name} bill` : 'Water received'}
-            value={waterGot}
-            note={`${waterIn} of ${count(waterRows.length, 'unit')}`}
-            part={[waterIn, waterRows.length]}
-            className="water"
-            onClick={() => see('all', 'water')}
-          />
-        )}
-        <Figure
-          name="Overdue, all months"
-          value={sum(owing, (r) => r.owed)}
-          note={owing.length ? count(owing.length, 'unit') : 'None'}
-          className={owing.length ? 'overdue' : ''}
-          onClick={() => see('overdue')}
-        />
-      </div>
-      <div className="two">
-        <section>
-          <h2>Largest overdue balances</h2>
-          {owing.slice(0, 8).map((r) => (
-            <button key={r.unit.id} type="button" className="item" data-unit={r.unit.id} onClick={() => open(r.unit.id)}>
-              <strong>{r.unit.code}</strong>
-              <span className="muted">{count(r.overdue.length, 'item')}</span>
-              <b>{peso(r.owed)}</b>
-            </button>
-          ))}
-          {!owing.length && <p className="muted">Nothing overdue.</p>}
+      <div className="home">
+        <section className="standing">
+          <h1>
+            {!renters.length
+              ? 'No rent to collect yet'
+              : unpaid.length
+                ? `${count(unpaid.length, 'unit')} still ${unpaid.length === 1 ? 'owes' : 'owe'} ${name} rent`
+                : `All ${name} rent is in`}
+          </h1>
+          <p className="muted lead">
+            {unpaid.length ? `${peso(sum(unpaid, (r) => r.um.rent_charge.left))} left to collect` : renters.length ? `${peso(rentGot)} received` : 'Set each unit’s rent in Settings.'}
+          </p>
+          <div className="buildings">
+            <Buildings onProperty={(property) => see({ property })} />
+          </div>
         </section>
         <div className="column">
+          <section className="next">
+            <button type="button" className="btn main full" onClick={() => start(task.to)}>
+              {task.title}
+            </button>
+            <p className="muted task-note">{task.note}</p>
+            {current && (
+              <button type="button" className="btn full" onClick={() => ask(<PaymentDialog />)}>
+                <Icon name="plus" />
+                Record a payment
+              </button>
+            )}
+          </section>
           <section>
-            <h2>Latest payments</h2>
-            <ul>
-              {latest.map((p) => (
-                <li key={p.id} className="item">
+            <h2>Received</h2>
+            <div className="figures">
+              <Figure name="Rent" value={rentGot} of={sum(renters, (r) => r.um.rent_charge.due)} onClick={() => see({ sort: 'rent' })} />
+              {waterRows.length > 0 && (
+                <Figure name={last ? `Water, ${monthFull(last)} bill` : 'Water'} value={waterGot} of={waterDue} onClick={() => see({ sort: 'water' })} />
+              )}
+              <button type="button" className="figure" onClick={() => see({ filter: 'overdue', sort: 'overdue' })}>
+                <span>Owed from before</span>
+                <span>
+                  <b className={owing.length ? 'due' : ''}>{peso(sum(owing, (r) => r.owed))}</b>
+                  {owing.length > 0 && ` from ${count(owing.length, 'unit')}`}
+                </span>
+              </button>
+            </div>
+          </section>
+        </div>
+      </div>
+      <div className="two below">
+        <section>
+          <h2>Latest payments</h2>
+          <ul>
+            {latest.map((p) => (
+              <li key={p.id}>
+                <button type="button" className="item" onClick={() => open(p.unit_id)}>
                   <span className="date">{shortDate(p.paid_on)}</span>
                   <span>
                     {code(p.unit_id)} {p.kind}
                     {p.overdue_month && `, ${p.overdue_month}`}
                   </span>
                   <b>{peso(p.amount)}</b>
-                </li>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {!latest.length && <p className="muted">No payments recorded yet.</p>}
+        </section>
+        {months.length > 1 && (
+          <section>
+            <h2>{book.water_provider} bills</h2>
+            <div className="bars">
+              {months.map((m) => (
+                <button key={m.id} type="button" aria-current={m.id === month.id} aria-label={`${monthLabel(m)}, ${peso(m.total_bill)}`} onClick={() => goMonth(m.id)}>
+                  <span>{m.total_bill ? peso(Math.round(m.total_bill)) : 'None'}</span>
+                  <i style={{ height: (m.total_bill / most) * 96 }} />
+                  {monthShort(m)}
+                </button>
               ))}
-            </ul>
-            {!latest.length && <p className="muted">No payments recorded yet.</p>}
+            </div>
           </section>
-          {months.length > 1 && (
-            <section>
-              <h2>{book.water_provider} bill</h2>
-              <div className="bars">
-                {months.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    aria-current={m.id === month.id}
-                    aria-label={`${monthLabel(m)}, ${peso(m.total_bill)}`}
-                    onClick={() => goMonth(m.id)}
-                  >
-                    <span>{m.total_bill ? peso(Math.round(m.total_bill)) : 'None'}</span>
-                    <i style={{ height: (m.total_bill / most) * 108 }} />
-                    {monthShort(m)}
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
-        </div>
+        )}
       </div>
     </>
   );
 }
 
-function Head() {
-  const { go } = useDesk();
+/** Each building as it stands, top floor first; places without floors are one tile each. */
+function Buildings({ onProperty }: { onProperty: (id: number) => void }) {
+  const { book, rows } = useDesk();
+  const places = book.properties
+    .map((p) => ({ ...p, rows: rows.filter((r) => r.unit.property_id === p.id && (r.um.water !== 'common' || paysRent(r))) }))
+    .filter((p) => p.rows.length);
+  const tall = places.filter((p) => floors(p.rows).length > 1);
+  // With no floors anywhere, the largest place shows its units.
+  const drawn = tall.length ? tall : [...places].sort((a, b) => b.rows.length - a.rows.length).slice(0, 1);
+  const others = places.filter((p) => !drawn.includes(p));
   return (
-    <div className="head">
-      <h1>Home</h1>
-      <button type="button" className="btn phone-only" onClick={() => go('settings')}>
-        <Icon name="settings" />
-        Settings
-      </button>
-    </div>
+    <>
+      {drawn.map((p) => {
+        const levels = tall.length ? floors(p.rows) : [['', p.rows] as [string, Row[]]];
+        const across = Math.min(6, Math.max(4, ...levels.map(([, l]) => l.length)));
+        const named = levels.some(([floor]) => floor && !parseInt(floor));
+        return (
+          <div key={p.id} className="building" style={{ '--across': across, '--label': named ? '72px' : '28px' } as CSSProperties}>
+            {places.length > 1 && <h2>{p.name}</h2>}
+            {levels.map(([floor, list]) => (
+              <div key={floor} className="floor">
+                {floor && <span className="muted">{floor.replace(/ floor$/i, '')}</span>}
+                <div>
+                  {list.map((r) => (
+                    <UnitTile key={r.unit.id} row={r} />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      })}
+      {others.length > 0 && (
+        <>
+          <h2>Other properties</h2>
+          <div className="places">
+            {others.map((p) => {
+              const left = sum(p.rows, (r) => r.um.rent_charge.left);
+              const pay = p.rows.filter(paysRent).length;
+              return (
+                <button key={p.id} type="button" className={`tile ${left ? 'owes' : pay ? '' : 'plain'}`} onClick={() => onProperty(p.id)}>
+                  <strong>{p.name}</strong>
+                  <span>{left ? `${peso(left)} due` : `${count(p.rows.length, 'unit')}${pay ? ', all paid' : ''}`}</span>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+function UnitTile({ row: r }: { row: Row }) {
+  const { open, selected } = useDesk();
+  const c = r.um.rent_charge;
+  const [kind, text] = r.vacant
+    ? ['vacant', 'Vacant']
+    : c.left
+      ? ['owes', `${peso(c.left)} ${c.paid ? 'left' : 'due'}`]
+      : c.due
+        ? ['', `Paid ${shortDate(c.paid_on)}`]
+        : ['plain', 'No rent set'];
+  return (
+    <button type="button" className={`tile ${kind}`} data-unit={r.unit.id} aria-pressed={r.unit.id === selected} onClick={() => open(r.unit.id)}>
+      <strong>{r.unit.code}</strong>
+      <span>{text}</span>
+    </button>
   );
 }
 
@@ -188,17 +231,16 @@ function newestFirst(a: Payment, b: Payment) {
   return (dates && b.paid_on.localeCompare(a.paid_on)) || b.id - a.id;
 }
 
-function Figure(props: { name: string; value: number; note: string; part?: [number, number]; className: string; onClick: () => void }) {
+function Figure(props: { name: string; value: number; of: number; onClick: () => void }) {
   return (
-    <button type="button" className={`figure ${props.className}`} onClick={props.onClick}>
+    <button type="button" className="figure" onClick={props.onClick}>
       <span>{props.name}</span>
-      <b>{peso(props.value, true)}</b>
-      {props.part && (
-        <i>
-          <u style={{ transform: `scaleX(${props.part[0] / (props.part[1] || 1)})` }} />
-        </i>
-      )}
-      <small>{props.note}</small>
+      <span>
+        <b>{peso(props.value)}</b> of {peso(props.of)}
+      </span>
+      <i>
+        <u style={{ transform: `scaleX(${Math.min(1, props.value / (props.of || 1))})` }} />
+      </i>
     </button>
   );
 }

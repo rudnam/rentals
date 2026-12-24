@@ -63,7 +63,7 @@ export function Units() {
               ['all', 'All'],
               ['rent', 'Rent due'],
               ['water', 'Water due'],
-              ['overdue', 'Overdue'],
+              ['overdue', 'Owed from before'],
             ]}
             value={list.filter}
             onChange={(filter) => setList({ filter })}
@@ -99,7 +99,7 @@ export function Units() {
             className={k === list.sort && list.up ? 'up' : ''}
             onClick={() => setList({ sort: k, up: k === list.sort && !list.up })}
           >
-            {k[0].toUpperCase() + k.slice(1)}
+            {k === 'overdue' ? 'Owed from before' : k[0].toUpperCase() + k.slice(1)}
           </button>
         ))}
       </div>

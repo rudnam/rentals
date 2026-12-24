@@ -126,3 +126,18 @@ type Payment struct {
 	Amount       float64 `json:"amount"`
 	PaidOn       string  `json:"paid_on"`
 }
+
+// ImportCheck is what importing a spreadsheet would save.
+type ImportCheck struct {
+	From     string `json:"from"`
+	To       string `json:"to"`
+	Months   int    `json:"months"`
+	Units    int    `json:"units"`
+	Vacant   int    `json:"vacant"`
+	Payments int    `json:"payments"`
+	// Unpaid includes the last month's rent, and water billed before it.
+	RentUnpaid  float64 `json:"rent_unpaid"`
+	WaterUnpaid float64 `json:"water_unpaid"`
+	// Notes are what the owner should check.
+	Notes []string `json:"notes"`
+}

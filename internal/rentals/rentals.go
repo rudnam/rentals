@@ -911,7 +911,7 @@ func (in *OverdueInput) check() error {
 }
 
 func addOverdue(c *change, _ int64, in OverdueInput) error {
-	_, um, err := c.unit(in.UnitID)
+	m, um, err := c.unit(in.UnitID)
 	if err != nil {
 		return err
 	}
@@ -920,6 +920,9 @@ func addOverdue(c *change, _ int64, in OverdueInput) error {
 	}
 	if err := in.check(); err != nil {
 		return err
+	}
+	if in.Month == m.name() {
+		return bad("%s isn't over yet. What's unpaid moves here by itself when you start the next month.", in.Month)
 	}
 	return c.CreateOverdueItem(c.ctx, CreateOverdueItemParams{
 		UserID: c.user, UnitID: in.UnitID, TenancyID: null(um.TenancyID), Kind: in.Kind, PeriodLabel: in.Month,

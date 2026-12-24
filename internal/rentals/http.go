@@ -1,6 +1,8 @@
 package rentals
 
 import (
+	"errors"
+	"io"
 	"net/http"
 	"strconv"
 
@@ -16,6 +18,7 @@ func NewHandler(st *Store) *Handler { return &Handler{store: st} }
 func (h *Handler) Register(mux *http.ServeMux, requireUser func(http.Handler) http.Handler) {
 	handle := func(pattern string, fn httpx.HandlerFunc) { mux.Handle(pattern, requireUser(fn)) }
 	handle("GET /api/rentals/book", h.book)
+	handle("POST /api/rentals/import", h.importSheet)
 	handle("PUT /api/rentals/settings", write(h, editSettings))
 	handle("POST /api/rentals/properties", write(h, addProperty))
 	handle("PUT /api/rentals/properties/{id}", write(h, editProperty))
@@ -48,6 +51,60 @@ func (h *Handler) book(w http.ResponseWriter, r *http.Request) error {
 	}
 	httpx.WriteJSON(w, http.StatusOK, b)
 	return nil
+}
+
+// maxSheet is the size limit for an imported spreadsheet.
+const maxSheet = 10 << 20
+
+// importSheet fills an empty account from a spreadsheet, the request's body.
+// With ?check=1 it saves nothing and says what it would.
+func (h *Handler) importSheet(w http.ResponseWriter, r *http.Request) error {
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSheet))
+	if err != nil {
+		var big *http.MaxBytesError
+		if errors.As(err, &big) {
+			return httpx.Errorf(http.StatusRequestEntityTooLarge, "This file is too big. The limit is 10 MB.")
+		}
+		return httpx.Errorf(http.StatusBadRequest, "The file didn't arrive whole. Try again.")
+	}
+	in, err := ReadSpreadsheet(data)
+	if err != nil {
+		return err
+	}
+	check := r.URL.Query().Get("check") == "1"
+	b, err := h.store.Import(r.Context(), account.UserFrom(r).ID, in, check)
+	if err != nil {
+		return err
+	}
+	if !check {
+		httpx.WriteJSON(w, http.StatusOK, b)
+		return nil
+	}
+	httpx.WriteJSON(w, http.StatusOK, checked(b, in.Notes))
+	return nil
+}
+
+func checked(b Book, notes []string) ImportCheck {
+	last := b.Months[len(b.Months)-1]
+	out := ImportCheck{From: b.Months[0].Name, To: last.Name, Months: len(b.Months), Units: len(b.Units), Payments: len(b.Payments), Notes: notes}
+	if notes == nil {
+		out.Notes = []string{}
+	}
+	for _, um := range last.Units {
+		if um.TenancyID == nil {
+			out.Vacant++
+		}
+		out.RentUnpaid += um.RentCharge.Left
+	}
+	for _, o := range b.Overdue {
+		if o.Kind == kindRent {
+			out.RentUnpaid += o.Left
+		} else {
+			out.WaterUnpaid += o.Left
+		}
+	}
+	out.RentUnpaid, out.WaterUnpaid = round2(out.RentUnpaid), round2(out.WaterUnpaid)
+	return out
 }
 
 // none is the input of a change that needs no body.
