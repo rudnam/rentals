@@ -5,9 +5,27 @@ import { useDesk } from './desk';
 import { HighReadingDialog, MeterDialog, NoMeters, NoUnits } from './dialogs';
 import { NumberInput } from './ui';
 
+const key = 'rentals.worked';
+function savedWorked() {
+  try {
+    return localStorage.getItem(key) === 'on';
+  } catch {
+    return false;
+  }
+}
+
 export function Water() {
   const { rows, entering } = useDesk();
   const page = useRef<HTMLDivElement>(null);
+  const [showWorked, setShowWorked] = useState(savedWorked);
+  function toggle() {
+    setShowWorked(!showWorked);
+    try {
+      localStorage.setItem(key, showWorked ? 'off' : 'on');
+    } catch {
+      // Storage blocked: it lasts until the screen is left.
+    }
+  }
   const meters = rows.filter(hasMeter);
   // From Home's "Read the meters" or "Enter the bills", straight to the first empty one.
   useEffect(() => {
@@ -33,6 +51,9 @@ export function Water() {
     <>
       <div className="head">
         <h1>{t('Water')}</h1>
+        <button type="button" className="text" onClick={toggle}>
+          {showWorked ? t('Hide calculation') : t('Show calculation')}
+        </button>
       </div>
       <div ref={page} className="water-page">
         <Bills />
@@ -41,7 +62,7 @@ export function Water() {
             <section key={name}>
               <h2>{name}</h2>
               {list.map((r) => (
-                <Meter key={r.unit.id} row={r} />
+                <Meter key={r.unit.id} row={r} showWorked={showWorked} />
               ))}
             </section>
           ))}
@@ -145,7 +166,7 @@ function worked(um: UnitMonth, rate: number) {
   return `${plain ? `${um.present} − ${um.previous} = ` : ''}${used}${rate ? ` × ${peso(rate, true)}` : ''}`;
 }
 
-function Meter({ row: r }: { row: Row }) {
+function Meter({ row: r, showWorked }: { row: Row; showWorked: boolean }) {
   const { book, month, waterOpen, save, ask } = useDesk();
   const { unit, um } = r;
   const strange = waterOpen ? odd(book, month, um) : undefined;
@@ -170,7 +191,7 @@ function Meter({ row: r }: { row: Row }) {
         }
       />
       <span className="muted">{t('was {n}', { n: um.previous })}</span>
-      <span className="muted calc">{!strange && isBilled(r) && worked(um, month.rate)}</span>
+      {showWorked && !strange && isBilled(r) && <span className="muted calc">{worked(um, month.rate)}</span>}
       {strange ? (
         <button type="button" className="text warn" onClick={() => ask(strange === 'low' ? <MeterDialog row={r} /> : <HighReadingDialog row={r} />)}>
           {t('Check this')}

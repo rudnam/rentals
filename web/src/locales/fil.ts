@@ -204,6 +204,8 @@ export const fil = {
   'You can still enter the water of {dates} after this: {left}.': 'Mailalagay mo pa rin ang tubig ng {dates} pagkatapos nito: {left}.',
   'It is much higher than last month': 'Mas mataas ito nang malaki kaysa noong nakaraang buwan',
   'Much higher than last month': 'Mas mataas nang malaki kaysa noong nakaraang buwan',
+  'Show calculation': 'Ipakita ang kuwenta',
+  'Hide calculation': 'Itago ang kuwenta',
   'Is {n} right?': 'Tama ba ang {n}?',
   '{unit} would have used {used} cu.m. Last month it used {before}. A mistake here changes everyone’s bill.': '{used} cu.m ang lalabas na konsumo ng {unit}. Noong nakaraang buwan, {before}. Kapag mali ito, magbabago ang singil ng lahat.',
   'It’s right': 'Tama ito',

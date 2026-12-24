@@ -12,6 +12,7 @@ test('a reading changes what everyone pays', async ({ page }) => {
   await openSample(page);
   await section(page, 'Water');
   await expect(page.locator('.totals')).toContainText('₱45.00');
+  await page.getByRole('button', { name: 'Show calculation' }).click();
   await expect(page.locator('.meter', { hasText: 'BA-1A' })).toContainText('6 cu.m × ₱45.00');
   const reading = page.getByLabel('Present reading for BA-1A');
   const was = Number(await reading.inputValue());
@@ -33,6 +34,8 @@ test('a reading changes what everyone pays', async ({ page }) => {
   await expect(page.locator('.totals')).toContainText('₱45.00');
   await page.reload();
   await expect(reading).toHaveValue(String(was));
+  await page.getByRole('button', { name: 'Hide calculation' }).click(); // it was kept
+  await expect(page.locator('.calc')).toHaveCount(0);
 });
 
 test('payments and overdue months, with undo', async ({ page }) => {
@@ -146,6 +149,8 @@ test('the water of a month can be finished after the next one starts', async ({ 
   const was = await reading.inputValue();
   await page.waitForTimeout(300);
   await shot('0-water');
+  await page.getByRole('button', { name: 'Show calculation' }).click();
+  await shot('0-worked');
   await reading.fill('');
   await reading.blur();
   await page.getByRole('button', { name: 'Start Dec 11 – Jan 10' }).click();
