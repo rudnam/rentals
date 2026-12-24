@@ -50,7 +50,6 @@
 .desk .round { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 50%; }
 .desk .round:hover:enabled { background: var(--sunk); }
 .desk .round:disabled { opacity: 0.25; }
-.desk .round[data-start='true'] { background: var(--paid); color: var(--accent); }
 .desk .text {
   min-height: 40px; color: var(--muted); font-weight: 550;
   text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px;

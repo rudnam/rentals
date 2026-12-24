@@ -612,7 +612,7 @@ export function DateFields({ dates }: { dates: MonthDates }) {
     <div className="fields">
       <Field label="From" name="starts_on" type="date" defaultValue={dates.starts_on} required />
       <Field label="To" name="ends_on" type="date" defaultValue={dates.ends_on} required />
-      <Field wide label="Pay water by" name="cut_off_on" type="date" defaultValue={dates.cut_off_on} required />
+      <Field wide label="Last day to pay water" name="cut_off_on" type="date" defaultValue={dates.cut_off_on} required />
     </div>
   );
 }

@@ -4,6 +4,8 @@ const { test, expect, signUp, openSample } = require('./fixtures');
 const section = (page, name) => page.getByRole('navigation').getByRole('button', { name }).click();
 const unit = (page, code) => page.locator('main').getByRole('button', { name: new RegExp(`^${code} `) }).click();
 const details = (page) => page.getByRole('region', { name: 'Unit details' });
+/** The dates at the top, which open the list of months. */
+const dates = (page, text) => page.locator('.month').getByRole('button', { name: text, exact: true });
 const message = (page) => page.getByRole('status').last();
 
 test('a reading changes what everyone pays', async ({ page }) => {
@@ -82,16 +84,16 @@ test("next month's rent is recorded on a phone, and starts that month", async ({
   await dialog.getByRole('listitem').filter({ hasText: code }).getByRole('button').click();
   await dialog.getByRole('radio', { name: /^Rent, Dec 11 – Jan 10/ }).check();
   await dialog.getByRole('button', { name: 'Save payment' }).click();
-  await expect(page.getByText('Pay water by Jan 19')).toBeVisible();
+  await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
   await expect(page.locator('.tile', { hasText: code })).toContainText('Paid Dec 24');
   await expect(message(page)).toContainText('Dec 11 – Jan 10 started');
   await shot('pay-3-saved');
 
   // One Undo takes back both.
   await message(page).getByRole('button', { name: 'Undo' }).click();
-  await expect(page.getByText('Pay water by Dec 19')).toBeVisible();
+  await expect(dates(page, 'Nov 11 – Dec 10')).toBeVisible();
   await page.reload();
-  await expect(page.getByText('Pay water by Dec 19')).toBeVisible();
+  await expect(dates(page, 'Nov 11 – Dec 10')).toBeVisible();
 });
 
 test('the arrow starts the next month once its first day has come', async ({ page }) => {
@@ -102,15 +104,15 @@ test('the arrow starts the next month once its first day has come', async ({ pag
   await page.reload();
   const start = page.getByRole('button', { name: 'Start Dec 11 – Jan 10' });
   await start.click();
-  await expect(page.getByText('Pay water by Jan 19')).toBeVisible();
+  await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Next month' })).toBeDisabled();
   await message(page).getByRole('button', { name: 'Undo' }).click();
   await start.click();
 
   // Without Undo, a month with nothing in it can still be removed.
-  await page.getByRole('button', { name: 'Dec 11 – Jan 10 Pay water by Jan 19' }).click();
+  await dates(page, 'Dec 11 – Jan 10').click();
   await page.getByRole('button', { name: 'Remove Dec 11 – Jan 10' }).click();
-  await expect(page.getByText('Pay water by Dec 19')).toBeVisible();
+  await expect(dates(page, 'Nov 11 – Dec 10')).toBeVisible();
 
   // With a reading missing, it asks first.
   await section(page, 'Water');
@@ -174,10 +176,10 @@ test("last month's water is due until the new cut-off, then owed from before", a
   await page.clock.setFixedTime(new Date('2026-12-22T09:00:00'));
   await openSample(page);
   const figure = (name) => page.locator('.figure', { hasText: name });
-  await page.getByRole('button', { name: 'Nov 11 – Dec 10 Pay water by Dec 19' }).click();
+  await dates(page, 'Nov 11 – Dec 10').click();
   await page.getByRole('dialog').getByRole('button', { name: /^Start Dec 11/ }).click();
   await page.getByRole('button', { name: 'Start month' }).click();
-  await expect(page.getByRole('button', { name: 'Dec 11 – Jan 10 Pay water by Jan 19' })).toBeVisible();
+  await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
   await expect(figure('Water, December bill')).toContainText('₱0 of ₱6,210');
   await expect(figure('Owed from before')).toContainText('13 units'); // one more: a rent not paid
   await page.screenshot({ path: test.info().outputPath('new-month.png'), fullPage: true });
@@ -211,7 +213,7 @@ test("last month's water is due until the new cut-off, then owed from before", a
 
 test('a past month is only to look at, and starting one can be undone', async ({ page }) => {
   await openSample(page);
-  await page.getByRole('button', { name: 'Nov 11 – Dec 10 Pay water by Dec 19' }).click();
+  await dates(page, 'Nov 11 – Dec 10').click();
   await page.getByRole('dialog').getByRole('button', { name: /^Start Dec 11/ }).click();
   await page.getByRole('button', { name: 'Start month' }).click();
   await page.getByRole('button', { name: 'Previous month' }).click();
@@ -220,7 +222,7 @@ test('a past month is only to look at, and starting one can be undone', async ({
   await section(page, 'Water');
   await expect(page.getByLabel('Present reading for BA-1A')).toBeDisabled();
   await message(page).getByRole('button', { name: 'Undo' }).click();
-  await expect(page.getByText('Pay water by Dec 19')).toBeVisible();
+  await expect(dates(page, 'Nov 11 – Dec 10')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Previous month' })).toBeDisabled();
 });
 

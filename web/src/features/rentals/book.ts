@@ -241,7 +241,7 @@ export function nextTask(book: Book, month: Month, rows: Row[]): Task {
     if (unread) return { to: 'meters', title: 'Read the meters', note: `${unread} of ${meters} left` };
     if (bills) return { to: 'bills', title: `Enter the ${book.water_provider} bills`, note: `${bills} of ${month.bills.length} left` };
     if (!month.slips_printed) {
-      return { to: 'slips', title: 'Print the slips', note: `All ${billed.length} are ready, pay by ${shortDate(month.cut_off_on)}` };
+      return { to: 'slips', title: 'Print the slips', note: `All ${billed.length} are ready` };
     }
     const unpaid = billed.filter((r) => r.um.water_charge.left > 0).length;
     if (unpaid && isISO(month.cut_off_on) && today() > month.cut_off_on) {

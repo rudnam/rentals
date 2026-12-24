@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type TouchEvent } from 'react';
 import { api, errorMessage, type BookChange } from '../../api';
 import { navigate, useRoute } from '../../router';
-import { datesLabel, missing, monthLabel, nextDates, nextMonth, rowsOf, shortDate, type Book } from './book';
+import { datesLabel, missing, monthLabel, nextDates, nextMonth, rowsOf, type Book } from './book';
 import { DeskContext, useDesk, type Desk, type UnitsList, type View } from './desk';
 import { ImportSheet } from './Import';
 import { DateFields, MonthsDialog, StartMonthDialog, undoMonth } from './dialogs';
@@ -243,9 +243,9 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
               </button>
               <button type="button" className="label" aria-haspopup="dialog" onClick={() => setDialog(<MonthsDialog />)}>
                 {monthLabel(month)}
-                <small>{desk.current ? `Pay water by ${shortDate(month.cut_off_on)}` : 'Past month'}</small>
+                {!desk.current && <small>Past month</small>}
               </button>
-              <button type="button" className="round" aria-label={desk.current && next ? `Start ${datesLabel(next)}` : 'Next month'} data-start={desk.current && !!next} disabled={desk.current && !next} onClick={later}>
+              <button type="button" className="round" aria-label={desk.current && next ? `Start ${datesLabel(next)}` : 'Next month'} disabled={desk.current && !next} onClick={later}>
                 <Icon name="next" />
               </button>
               <button type="button" className="round phone-only" aria-label="Settings" onClick={() => desk.go('settings')}>
