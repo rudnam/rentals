@@ -1,5 +1,6 @@
 import { useRef, useState, type DragEvent } from 'react';
 import { api, errorMessage } from '../../api';
+import { t } from '../../i18n';
 import { count } from './book';
 import { useDesk } from './desk';
 import { Icon } from './ui';
@@ -19,7 +20,7 @@ export function ImportSheet() {
     try {
       await replace(
         () => api.importSheet(file),
-        (b) => `${count(b.units.length, 'unit')} and ${count(b.months.length, 'month')} added`,
+        (b) => t('{units} and {months} added', { units: count(b.units.length, 'unit'), months: count(b.months.length, 'month') }),
       );
     } catch (err) {
       setError(errorMessage(err));
@@ -46,14 +47,14 @@ export function ImportSheet() {
         onDrop={drop}
       >
         <Icon name="upload" />
-        <strong>{busy ? 'Adding your records…' : 'Choose Excel file'}</strong>
-        <span className="muted">{busy || 'or drop it here'}</span>
+        <strong>{busy ? t('Adding your records…') : t('Choose Excel file')}</strong>
+        <span className="muted">{busy || t('or drop it here')}</span>
         {busy && <i className="working" />}
       </button>
       <input
         ref={input}
         type="file"
-        aria-label="Excel file"
+        aria-label={t('Excel file')}
         accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         hidden
         onChange={(e) => {

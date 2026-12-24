@@ -32,7 +32,9 @@ const PASSWORD = 'a long password';
  * Creates a fresh account through the API (the browser context gets its
  * session cookie) and opens the app signed in.
  */
-async function signUp(page) {
+async function signUp(page, { howTo = false } = {}) {
+  // The how-to cards open the first time; most tests start after that.
+  if (!howTo) await page.addInitScript(() => localStorage.setItem('rentals.how-to', 'seen'));
   const email = uniqueEmail();
   const res = await page.request.post('/api/signup', { data: { email, password: PASSWORD } });
   base.expect(res.status(), await res.text()).toBe(201);
@@ -76,8 +78,8 @@ function resetLink(request, to) {
  * Signs up and brings in files/building.xlsx, a made-up month (Nov 11 - Dec 10,
  * 2026) of 24 units with a water meter, BA-1A to BA-4F, and 6 rent-only ones.
  */
-async function openSample(page) {
-  await signUp(page);
+async function openSample(page, options) {
+  await signUp(page, options);
   await page.locator('input[type=file]').setInputFiles(`${__dirname}/files/building.xlsx`);
   await base.expect(page.getByRole('heading', { name: '3 units still owe rent', level: 1 })).toBeVisible();
 }

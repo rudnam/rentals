@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { count, isBilled, isCurrent, sections, unfinished, type OverdueItem, type Row } from './book';
+import { t } from '../../i18n';
+import { isBilled, isCurrent, missing, sections, type OverdueItem, type Row } from './book';
 import { useDesk } from './desk';
 import { NoMeters, NoUnits } from './dialogs';
 import { Choice, Icon } from './ui';
@@ -21,8 +22,7 @@ export function Slips() {
   const [size, setSize] = useState(savedSize);
   const floors = sections(rows.filter(isBilled));
   const slips = floors.reduce((n, [, l]) => n + l.length, 0);
-  const { unread, bills } = unfinished(month);
-  const missing = [unread && `${count(unread, 'meter')} not read`, bills && `${count(bills, 'water bill')} not entered`].filter(Boolean);
+  const left = missing(month);
 
   function resize(to: Size) {
     setSize(to);
@@ -35,32 +35,32 @@ export function Slips() {
   return (
     <>
       <div className="head">
-        <h1>Slips</h1>
+        <h1>{t('Slips')}</h1>
         {slips > 0 && (
           <button type="button" className="btn main" onClick={print}>
             <Icon name="slips" />
-            Print all {slips}
+            {t('Print all {n}', { n: slips })}
           </button>
         )}
       </div>
       {slips > 0 && (
         <div className="slip-size no-print">
-          <span className="muted">Slip size</span>
+          <span className="muted">{t('Slip size')}</span>
           <Choice
-            label="Slip size"
+            label={t('Slip size')}
             options={[
-              ['small', 'Small'],
-              ['medium', 'Medium'],
-              ['large', 'Large'],
+              ['small', t('Small')],
+              ['medium', t('Medium')],
+              ['large', t('Large')],
             ]}
             value={size}
             onChange={resize}
           />
-          <span className="muted">{{ small: 'Up to 12 on a page', medium: 'Up to 6 on a page', large: 'Up to 3 on a page' }[size]}</span>
+          <span className="muted">{t('Up to {n} on a page', { n: { small: 12, medium: 6, large: 3 }[size] })}</span>
         </div>
       )}
-      {!slips && (rows.length ? <NoMeters title="No slips to print" /> : <NoUnits />)}
-      {slips > 0 && missing.length > 0 && <p className="error no-print">Not ready to print: {missing.join(', ')}.</p>}
+      {!slips && (rows.length ? <NoMeters title={t('No slips to print')} /> : <NoUnits />)}
+      {slips > 0 && left && <p className="error no-print">{t('Not ready to print: {left}.', { left })}</p>}
       {floors.map(([name, list]) => (
         <section key={name} className={`sheet ${size}`}>
           <h2 className="no-print">{name}</h2>

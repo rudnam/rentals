@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { t } from '../../i18n';
 import { hasMeter, isLow, monthLabel, peso, sections, type Row } from './book';
 import { useDesk } from './desk';
 import { MeterDialog, NoMeters, NoUnits } from './dialogs';
@@ -22,16 +23,16 @@ export function Water() {
     return (
       <>
         <div className="head">
-          <h1>Water</h1>
+          <h1>{t('Water')}</h1>
         </div>
-        {rows.length ? <NoMeters title="No in-house meters" /> : <NoUnits />}
+        {rows.length ? <NoMeters title={t('No in-house meters')} /> : <NoUnits />}
       </>
     );
   }
   return (
     <>
       <div className="head">
-        <h1>Water</h1>
+        <h1>{t('Water')}</h1>
       </div>
       <div ref={page} className="water-page">
         <Bills />
@@ -64,7 +65,7 @@ function Bills() {
     <section className={open ? 'bills' : 'bills folded'}>
       <div className="bills-head">
         <div>
-          <h2>{book.water_provider} bills</h2>
+          <h2>{t('{company} bills', { company: book.water_provider })}</h2>
           <p className="muted">
             {monthLabel(month)}
             {month.total_bill > 0 && <span className="phone-only">, {peso(month.total_bill)}</span>}
@@ -72,22 +73,22 @@ function Bills() {
         </div>
         {(!open || bills.every((b) => b.amount)) && (
           <button type="button" className="btn phone-only" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open ? 'Done' : current ? 'Edit' : 'Show'}
+            {open ? t('Done') : current ? t('Edit') : t('Show')}
           </button>
         )}
       </div>
       <div className="bills-body">
         <div className="bill titles" aria-hidden="true">
           <span />
-          <span>Amount (₱)</span>
-          <span>cu.m</span>
+          <span>{t('Amount (₱)')}</span>
+          <span>{t('cu.m')}</span>
         </div>
         {bills.map((b) => (
           <div key={b.name} className="bill">
             <strong>{b.name}</strong>
             <NumberInput
-              aria-label={`${b.name} amount`}
-              placeholder={current ? 'Enter' : 'None'}
+              aria-label={t('{name} amount', { name: b.name })}
+              placeholder={current ? t('Enter') : t('None')}
               value={b.amount || null}
               clearable
               disabled={!current}
@@ -95,7 +96,7 @@ function Bills() {
             />
             <NumberInput
               aria-label={`${b.name} cu.m`}
-              placeholder={current ? 'Enter' : 'None'}
+              placeholder={current ? t('Enter') : t('None')}
               value={b.usage || null}
               clearable
               disabled={!current}
@@ -106,15 +107,15 @@ function Bills() {
         {month.total_bill > 0 && (
           <dl className="totals">
             <div>
-              <dt>Total bill</dt>
+              <dt>{t('Total bill')}</dt>
               <dd>{peso(month.total_bill, true)}</dd>
             </div>
             <div>
-              <dt>In-house cu.m</dt>
+              <dt>{t('In-house cu.m')}</dt>
               <dd>{month.usage}</dd>
             </div>
             <div>
-              <dt>Rate per cu.m</dt>
+              <dt>{t('Rate per cu.m')}</dt>
               <dd>{peso(month.rate, true)}</dd>
             </div>
           </dl>
@@ -141,8 +142,8 @@ function Meter({ row: r }: { row: Row }) {
     <div className={low ? 'meter low' : 'meter'}>
       <strong>{unit.code}</strong>
       <NumberInput
-        aria-label={`Present reading for ${unit.code}`}
-        placeholder="Present"
+        aria-label={t('Present reading for {unit}', { unit: unit.code })}
+        placeholder={t('Present')}
         enterKeyHint="next"
         value={um.present}
         clearable
@@ -155,15 +156,15 @@ function Meter({ row: r }: { row: Row }) {
           })
         }
       />
-      <span className="muted">was {um.previous}</span>
+      <span className="muted">{t('was {n}', { n: um.previous })}</span>
       {low ? (
         <button type="button" className="text warn" onClick={() => ask(<MeterDialog row={r} />)}>
-          Check this
+          {t('Check this')}
         </button>
       ) : um.water === 'common' ? (
-        <span className="muted">Not billed</span>
+        <span className="muted">{t('Not billed')}</span>
       ) : r.vacant ? (
-        <span className="muted">Vacant</span>
+        <span className="muted">{t('Vacant')}</span>
       ) : (
         <b>{um.present === null ? '' : peso(um.water_charge.due, true)}</b>
       )}

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { t } from '../../i18n';
 import { hasMeter, monthShort, rowsOf } from './book';
 import { useDesk } from './desk';
 import { NoUnits } from './dialogs';
@@ -15,14 +16,14 @@ export function History() {
   return (
     <>
       <div className="head sticky">
-        <h1>History</h1>
+        <h1>{t('History')}</h1>
         {rows.length > 0 && (
           <Choice
-            label="Show"
+            label={t('Show')}
             options={[
-              ['rent', 'Rent paid'],
-              ['water', 'Water paid'],
-              ['use', 'Water use'],
+              ['rent', t('Rent paid')],
+              ['water', t('Water paid')],
+              ['use', t('Water use')],
             ]}
             value={what}
             onChange={setWhat}
@@ -30,13 +31,13 @@ export function History() {
         )}
       </div>
       {!rows.length && <NoUnits />}
-      {rows.length > 0 && !units.length && <p className="muted">No unit has an in-house meter.</p>}
+      {rows.length > 0 && !units.length && <p className="muted">{t('No unit has an in-house meter.')}</p>}
       {units.length > 0 && (
         <div className="history">
           <table>
             <thead>
               <tr>
-                <th>Unit</th>
+                <th>{t('Unit')}</th>
                 {months.map(({ m }) => (
                   <th key={m.id} data-now={m.id === month.id || undefined}>
                     {monthShort(m)}
@@ -57,7 +58,7 @@ export function History() {
                     const r = rows.get(unit.id);
                     return (
                       <td key={m.id} data-now={m.id === month.id || undefined}>
-                        {r && (what === 'use' ? r.um.present === null ? <span className="muted">Not read</span> : r.um.usage : <When row={r} kind={what} />)}
+                        {r && (what === 'use' ? r.um.present === null ? <span className="muted">{t('Not read')}</span> : r.um.usage : <When row={r} kind={what} />)}
                       </td>
                     );
                   })}

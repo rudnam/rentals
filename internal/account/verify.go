@@ -20,7 +20,7 @@ import (
 
 const confirmationTTL = 48 * time.Hour
 
-// sendConfirmation emails the link, in lang ("en" or "ja": the language the
+// sendConfirmation emails the link, in lang ("en", "fil" or "ja": the language the
 // app was in when the person signed up or asked again).
 func (h *Handler) sendConfirmation(ctx context.Context, userID int64, email, lang string) error {
 	token, hash, err := newSessionToken() // same shape: random token, stored hashed
@@ -38,6 +38,15 @@ func (h *Handler) sendConfirmation(ctx context.Context, userID int64, email, lan
 			Subject: h.cfg.AppName + "のメールアドレスの確認",
 			Body: fmt.Sprintf("こんにちは。\n\n次のリンクを開いて、このメールアドレスがあなたのものであることを確認してください。\n\n%s\n\n"+
 				"リンクの有効期限は%d時間です。%sのアカウントを作成した覚えがない場合は、このメールは無視してください。\n",
+				link, hours, h.cfg.AppName),
+		})
+	}
+	if lang == "fil" {
+		return h.cfg.Mail.Send(ctx, mailer.Message{
+			To:      email,
+			Subject: "Kumpirmahin ang email mo para sa " + h.cfg.AppName,
+			Body: fmt.Sprintf("Hello,\n\nBuksan ang link na ito para kumpirmahing sa iyo ang email na ito:\n\n%s\n\n"+
+				"Gagana ang link nang %d oras. Kung hindi ka gumawa ng account sa %s, balewalain lang ang email na ito.\n",
 				link, hours, h.cfg.AppName),
 		})
 	}

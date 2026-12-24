@@ -363,6 +363,68 @@ test('light or dark is kept, and otherwise follows the device', async ({ page })
   await expect.poll(background).toBe(dark);
 });
 
+test('how-to cards show the first time, and from the ? button', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  await openSample(page, { howTo: true });
+  const cards = page.getByRole('dialog');
+  const shot = (label) => page.screenshot({ path: test.info().outputPath(`phone-how-${label}.png`) });
+  const titles = ['When someone pays', 'When a new month begins', 'When the water bills come', 'Give everyone their slip'];
+  for (const [i, title] of titles.entries()) {
+    await expect(cards.getByRole('heading', { name: title })).toBeInViewport({ ratio: 1 });
+    await page.waitForTimeout(i ? 2600 : 5000); // some way into what it plays
+    await shot(i + 1);
+    await cards.getByRole('button', { name: i < 3 ? 'Next' : 'Got it' }).click();
+  }
+  await expect(cards).toBeHidden();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '3 units still owe rent' })).toBeVisible();
+  await expect(cards).toBeHidden();
+  await shot('5-home');
+  await page.getByRole('button', { name: 'How to use' }).click();
+  await expect(cards.getByRole('heading', { name: titles[0] })).toBeVisible();
+  await cards.getByRole('button', { name: 'Skip' }).click();
+  await expect(cards).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole('navigation').getByRole('button', { name: 'How to use' }).click();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: test.info().outputPath('desktop-how.png') });
+});
+
+test('the language is picked in Settings, and kept', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.clock.setFixedTime(new Date('2026-12-24T09:00:00'));
+  await openSample(page);
+  const shot = (label) => page.screenshot({ path: test.info().outputPath(`phone-fil-${label}.png`), fullPage: true });
+  const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Filipino' }).click();
+  await expect(page.getByRole('heading', { name: 'Wika' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'fil');
+  await page.waitForTimeout(300);
+  await shot('settings');
+  for (const [name, label] of [['Home', 'home'], ['Mga unit', 'units'], ['Tubig', 'water'], ['History', 'history'], ['Mga slip', 'slips']]) {
+    await section(page, name);
+    await page.waitForTimeout(300);
+    await shot(label);
+    expect(await overflow(), name).toBeLessThanOrEqual(0);
+  }
+  await section(page, 'Home');
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '3 unit ang hindi pa bayad sa rent' })).toBeVisible();
+  await page.getByRole('button', { name: 'Magtala ng bayad' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^BA-1B/ }).click();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: test.info().outputPath('phone-fil-pay.png') });
+  // The server's own messages are translated too.
+  await page.getByLabel('Halaga (₱)').fill('0');
+  await page.getByRole('button', { name: 'I-save ang bayad' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Ilagay ang halaga.');
+  await page.getByRole('button', { name: 'Kanselahin' }).click();
+  await page.locator('.tile', { hasText: 'BA-1B' }).click();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: test.info().outputPath('phone-fil-unit.png') });
+});
+
 test('an admin opens the records from their own account', async ({ page, browser }) => {
   const other = await browser.newContext({ baseURL: test.info().project.use.baseURL });
   const helper = await other.newPage();

@@ -1,17 +1,17 @@
 // Translating the app. Text is written in English, and the English is the
-// key: t('Save') is "Save" in English and 保存 in Japanese. Every key must
-// have an entry in locales/ja.ts, or the type check fails, so nothing is
+// key: t('Save') is "Save" in English and "I-save" in Filipino. Every key must
+// have an entry in locales/fil.ts, or the type check fails, so nothing is
 // left untranslated by accident.
 import { Fragment, useSyncExternalStore, type ReactNode } from 'react';
 import { language, onLanguageChange, type Language } from './language';
-import { ja, jaServer } from './locales/ja';
+import { fil, filServer } from './locales/fil';
 
-export type Key = keyof typeof ja;
+export type Key = keyof typeof fil;
 type Vars = Record<string, string | number>;
 
 /** The text in the language in use, with {name} filled in from vars. */
 export function t(text: Key, vars?: Vars): string {
-  const s: string = language() === 'ja' ? ja[text] : text;
+  const s: string = language() === 'fil' ? fil[text] : text;
   return vars ? s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m)) : s;
 }
 
@@ -22,7 +22,7 @@ export function tn(n: number, one: Key, other: Key, vars?: Vars): string {
 
 /** t with elements in it: tx('Sent to {email}.', { email: <strong>…</strong> }). */
 export function tx(text: Key, vars: Record<string, ReactNode>): ReactNode {
-  const s: string = language() === 'ja' ? ja[text] : text;
+  const s: string = language() === 'fil' ? fil[text] : text;
   return s.split(/(\{\w+\})/).map((part, i) => {
     const k = part.slice(1, -1);
     return <Fragment key={i}>{part.startsWith('{') && k in vars ? vars[k] : part}</Fragment>;
@@ -35,9 +35,9 @@ export function useLanguage(): Language {
 }
 
 // The server's messages are written in English (old app builds show them as
-// they are). In Japanese, known ones are translated here; a pattern's {msg}
+// they are). In Filipino, known ones are translated here; a pattern's {msg}
 // is itself translated, e.g. the reason after "line 4: ".
-const serverPatterns = Object.entries(jaServer)
+const serverPatterns = Object.entries(filServer)
   .filter(([en]) => en.includes('{'))
   .map(([en, translated]) => {
     const names: string[] = [];
@@ -54,8 +54,8 @@ const serverPatterns = Object.entries(jaServer)
 
 /** A message from the server, in the language in use when it is a known one. */
 export function serverText(message: string): string {
-  if (language() !== 'ja') return message;
-  const exact = (jaServer as Record<string, string>)[message];
+  if (language() !== 'fil') return message;
+  const exact = (filServer as Record<string, string>)[message];
   if (exact) return exact;
   for (const p of serverPatterns) {
     const m = message.match(p.re);

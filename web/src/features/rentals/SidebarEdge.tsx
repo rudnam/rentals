@@ -36,7 +36,7 @@ export function SidebarEdge({ width, onResize }: { width: number | null; onResiz
       className={dragging ? 'edge dragging no-print' : 'edge no-print'}
       role="separator"
       aria-orientation="vertical"
-      aria-label="Sidebar width"
+      aria-label={t('Sidebar width')}
       aria-valuemin={min}
       aria-valuemax={max}
       aria-valuenow={width ?? 244}
@@ -51,4 +51,5 @@ export function SidebarEdge({ width, onResize }: { width: number | null; onResiz
       onKeyDown={press}
     />
   );
-}
+}import { t } from '../../i18n';
+

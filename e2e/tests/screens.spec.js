@@ -56,3 +56,52 @@ for (const [name, viewport] of [
     expect(await overflow()).toBeLessThanOrEqual(0);
   });
 }
+
+// The owner's phone folds: a narrow screen closed, a nearly square one open.
+for (const [name, viewport] of [
+  ['fold-closed', { width: 344, height: 882 }],
+  ['fold-open', { width: 690, height: 829 }],
+]) {
+  for (const language of ['en', 'fil']) {
+    test(`nothing is cut off, ${name}, ${language}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.clock.setFixedTime(new Date('2026-12-24T09:00:00'));
+      await openSample(page);
+      await page.evaluate((l) => localStorage.setItem('rentals:language', l), language);
+      await page.reload();
+      const check = async (label) => {
+        await page.waitForTimeout(350); // let it settle
+        await page.screenshot({ path: test.info().outputPath(`${name}-${language}-${label}.png`) });
+        const cut = await page.evaluate(() => {
+          const wide = [...document.querySelectorAll('dialog, .pane-body, button, h1, h2, h3, label, .choice, .tile span, .bit')].filter(
+            (e) => e.offsetParent && !e.closest('[inert], .track, .history') && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline',
+          );
+          return [document.documentElement.scrollWidth > innerWidth && 'the page', ...wide.map((e) => `${e.tagName}.${e.className} ${e.textContent}`)].filter(Boolean);
+        });
+        expect.soft(cut, label).toEqual([]);
+      };
+      const nav = page.locator('nav button');
+      for (const [i, view] of ['home', 'units', 'water', 'history', 'slips'].entries()) {
+        await nav.nth(i).click();
+        await check(view);
+      }
+      await page.locator('nav button').first().click();
+      await page.locator('.next .btn').last().click();
+      await check('who-paid');
+      await page.getByRole('dialog').getByRole('button', { name: /^BA-1B/ }).click();
+      await check('payment');
+      await page.locator('.dialog-buttons .btn').last().click();
+      await page.locator('.tile', { hasText: 'BA-1B' }).click();
+      await check('unit');
+      await page.locator('.pane header .round').last().click();
+      await page.locator('.month .label').click();
+      await check('months');
+      await page.locator('.dialog-buttons .btn').last().click();
+      await page.locator('.month .round').nth(2).click();
+      await check('how-to');
+      await page.locator('.how-to .skip').click();
+      await page.locator('.month .round').last().click();
+      await check('settings');
+    });
+  }
+}
