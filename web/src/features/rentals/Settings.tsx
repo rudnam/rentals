@@ -52,7 +52,7 @@ export function Settings({ account }: { account: Account }) {
                 {units.map((r) => (
                   <button key={r.unit.id} type="button" className="item" onClick={() => ask(<UnitDialog row={r} />)}>
                     <strong>{r.unit.code}</strong>
-                    <b>{r.vacant ? t('Vacant') : r.unit.rent ? peso(r.unit.rent + r.unit.extra) : t('No rent set')}</b>
+                    <b>{r.vacant ? t('Vacant') : r.short ? t('Short stays') : r.unit.rent ? peso(r.unit.rent + r.unit.extra) : t('No rent set')}</b>
                   </button>
                 ))}
                 <div className="item">

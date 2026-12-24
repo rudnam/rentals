@@ -92,7 +92,7 @@ func checked(b Book, notes []string) ImportCheck {
 		out.Notes = []string{}
 	}
 	for _, um := range last.Units {
-		if um.TenancyID == nil {
+		if um.TenancyID == nil && !um.ShortStays {
 			out.Vacant++
 		}
 		out.RentUnpaid += um.RentCharge.Left

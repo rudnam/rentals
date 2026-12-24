@@ -64,6 +64,7 @@ func TestReadSpreadsheet(t *testing.T) {
 		"A3=1A (N5+P.5)", "B3=112", "C3=106", "F3=P100 Dec'25 bal", "G3=Mar'24, Apr'24 2k rent", "H3=46385", "I3=5500", "J3=500", "K3=46020", "U3=200", "V3=45000",
 		"A4=1B", "B4=58", "C4=54", "G4=New", "H4=46027", "I4=9000", "V4=46026",
 		"A10=Dma-A", "G10=Jan'26 rent", "H10=45992", "I10=8000", // an old date: not paid again
+		"A11=Suite", "I11=6000", "K11=1500.5", "U11=2500", "K12=1999.5", // short stays, which go on below
 	}, bills...)
 	in, err := rentals.ReadSpreadsheet(workbook(t, dec, jan, []string{"Detail", "B1=SR-1A"}))
 	if err != nil {
@@ -82,10 +83,13 @@ func TestReadSpreadsheet(t *testing.T) {
 	if len(b.Months) != 2 || b.Months[1].StartsOn != "2025-12-11" || b.Months[1].EndsOn != "2026-01-10" || b.Months[1].CutOffOn != "2026-01-20" || b.Months[0].CutOffOn != "2025-12-19" {
 		t.Fatalf("months: %+v", b.Months)
 	}
-	if len(b.Units) != 3 || b.Units[0].Code != "SR-1A" || b.Units[0].Section != "1st floor" || b.Units[0].Rent != 5000 || b.Units[0].Extra != 500 || b.Units[2].Water != "own" {
+	if s := b.Months[1].Units[3]; !s.ShortStays || s.RentCharge.Paid != 6000 || len(b.Months[0].Units) != 3 {
+		t.Errorf("short stays: %+v", s)
+	}
+	if len(b.Units) != 4 || b.Units[0].Code != "SR-1A" || b.Units[0].Section != "1st floor" || b.Units[0].Rent != 5000 || b.Units[0].Extra != 500 || b.Units[2].Water != "own" {
 		t.Fatalf("units: %+v", b.Units)
 	}
-	if len(b.Properties) != 2 || b.Properties[0].Name != "Sunrise" || b.Properties[1].Name != "Dma" {
+	if len(b.Properties) != 3 || b.Properties[0].Name != "Sunrise" || b.Properties[1].Name != "Dma" {
 		t.Errorf("properties: %+v", b.Properties)
 	}
 	jan26 := b.Months[1].Units
@@ -139,6 +143,7 @@ func TestWriteSpreadsheet(t *testing.T) {
 			{Code: "SR-1A", Property: "Sunrise", Section: "1st floor", Water: "billed", ExtraLabel: "Parking", MovedIn: "2024-05-01", Deposit: "₱5,000"},
 			{Code: "SR-1B", Property: "Sunrise", Section: "1st floor", Water: "billed", Vacant: true},
 			{Code: "Dma-A", Property: "Dma", Water: "own"},
+			{Code: "Suite", Property: "Suite", Water: "own", ShortStays: true},
 		},
 		Months: []rentals.ImportMonth{
 			{
@@ -159,6 +164,7 @@ func TestWriteSpreadsheet(t *testing.T) {
 					}},
 					{Code: "SR-1B", Previous: 54, Present: present(54)},
 					{Code: "Dma-A", Rent: 8000},
+					{Code: "Suite", Payments: []rentals.ImportPayment{{Kind: "rent", Amount: 1703.42, PaidOn: "2026-12-10"}, {Kind: "rent", Amount: 31000, PaidOn: "2026-12-10"}}},
 				},
 			},
 		},
@@ -201,6 +207,9 @@ func TestWriteSpreadsheet(t *testing.T) {
 		dec["I3"].Number != 5500 || dec["U3"].Number != 200 || dec["G3"].Text != "P2000 Mar'25" || dec["G4"].Text != "Moved out" || dec["F1"].Number != 75 {
 		t.Errorf("December: %+v", dec)
 	}
+	if dec["A12"].Text != "Suite" || dec["I12"].Number != 32703.42 || dec["K12"].Number != 1703.42 || dec["U12"].Number != 31000 {
+		t.Errorf("short stays: %+v", dec)
+	}
 	if detail := sheets[2].Cells; detail["B1"].Text != "SR-1A" || detail["B7"].Number != 450 || detail["B9"].Text != "P2000 Mar'25" {
 		t.Errorf("slips: %+v", detail)
 	}
@@ -220,7 +229,7 @@ func TestWriteSpreadsheet(t *testing.T) {
 		for _, m := range b.Months {
 			fmt.Fprintln(&out, m.StartsOn, m.EndsOn, m.CutOffOn, m.Bills)
 			for _, um := range m.Units {
-				fmt.Fprintln(&out, codes[um.UnitID], um.TenancyID != nil, um.Usage, um.WaterCharge, um.RentCharge)
+				fmt.Fprintln(&out, codes[um.UnitID], um.TenancyID != nil, um.ShortStays, um.Usage, um.WaterCharge, um.RentCharge)
 			}
 		}
 		for _, o := range b.Overdue {

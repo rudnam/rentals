@@ -455,6 +455,57 @@ test("last month's rent can be paid until the 20th before it is older debt", asy
   await expect(figure('Older debt')).toContainText('13 units');
 });
 
+test('a unit for short stays only keeps what comes in', async ({ page }) => {
+  await page.setViewportSize({ width: 344, height: 882 });
+  await page.clock.setFixedTime(new Date('2026-12-08T09:00:00'));
+  await openSample(page);
+  const owe = await page.getByRole('heading', { level: 1 }).textContent();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Add unit', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Unit name').fill('Suite');
+  await dialog.getByLabel('Property').selectOption({ label: 'Shop' });
+  await page.screenshot({ path: test.info().outputPath('phone-add-monthly.png') });
+  await dialog.getByRole('button', { name: 'Short stays' }).click();
+  await expect(dialog.getByLabel('Rent (₱)')).toBeHidden();
+  await expect(dialog.getByLabel('Moved in')).toBeHidden();
+  await page.screenshot({ path: test.info().outputPath('phone-add-short.png') });
+  await dialog.getByRole('button', { name: 'Add unit' }).click();
+
+  // From Home there's only the amount and the date to enter.
+  await section(page, 'Home');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(owe);
+  for (const [amount, note] of [['2400', ''], ['4150.50', 'Dec 5 to 7']]) {
+    await page.getByRole('button', { name: 'Record a payment' }).click();
+    await dialog.getByRole('button', { name: /Suite/ }).click();
+    await expect(dialog.getByText('Pays for')).toBeHidden();
+    await dialog.getByLabel('Amount (₱)').fill(amount);
+    if (note) {
+      await dialog.getByRole('button', { name: 'Add a note' }).click();
+      await dialog.getByLabel('Note').fill(note);
+      await page.screenshot({ path: test.info().outputPath('phone-stay-payment.png') });
+    }
+    await dialog.getByRole('button', { name: 'Save payment' }).click();
+    await expect(dialog).toBeHidden();
+  }
+  await section(page, 'Units');
+  await expect(page.locator('.unit-row', { hasText: 'Suite' })).toContainText('₱6,550.50 received');
+  await unit(page, 'Suite');
+  await expect(details(page)).toContainText('2 payments');
+  await expect(details(page)).toContainText('Dec 5 to 7');
+  await expect(details(page).getByRole('button', { name: 'Move tenant out' })).toBeHidden();
+  await page.screenshot({ path: test.info().outputPath('phone-stays.png') });
+
+  await page.getByRole('button', { name: 'Close details' }).click();
+
+  // Once the month is over it starts again from nothing, with no debt.
+  await page.clock.setFixedTime(new Date('2026-12-22T09:00:00'));
+  await page.reload();
+  await section(page, 'Units');
+  await expect(page.locator('.unit-row', { hasText: 'Suite' })).toContainText('₱0 received');
+  await expect(page.locator('.unit-row', { hasText: 'Suite' })).toContainText('None');
+});
+
 test('a past month is only to look at, and starting one can be undone', async ({ page }) => {
   await openSample(page);
   await dates(page, 'Nov 11 – Dec 10').click();

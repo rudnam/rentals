@@ -141,7 +141,7 @@ func (p *Page) xml(styles *[]Style, active bool) string {
 			if f, ok := value.(Formula); ok {
 				formula, value = "<f>"+escape(f.Text)+"</f>", f.Value
 			}
-			at := fmt.Sprintf(`<c r="%s%d" s="%d"`, column(c), r, style)
+			at := fmt.Sprintf(`<c r="%s%d" s="%d"`, Column(c), r, style)
 			switch v := value.(type) {
 			case string:
 				if formula != "" {
@@ -224,8 +224,8 @@ func sortedKeys[V any](m map[int]V) []int {
 	return out
 }
 
-// column is a column's letters: 1 is A, 27 is AA.
-func column(n int) string {
+// Column is a column's letters: 1 is A, 27 is AA.
+func Column(n int) string {
 	s := ""
 	for ; n > 0; n = (n - 1) / 26 {
 		s = string(rune('A'+(n-1)%26)) + s

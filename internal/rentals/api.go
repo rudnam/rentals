@@ -35,6 +35,8 @@ type Unit struct {
 	Extra      float64 `json:"extra"`
 	ExtraLabel string  `json:"extra_label"`
 	Notes      string  `json:"notes"`
+	// ShortStays units have no tenant and no set rent, so they never owe any.
+	ShortStays bool `json:"short_stays"`
 }
 
 type Tenancy struct {
@@ -74,12 +76,14 @@ type WaterBill struct {
 // UnitMonth is a unit in one month.
 type UnitMonth struct {
 	UnitID int64 `json:"unit_id"`
-	// TenancyID is null while the unit is vacant.
-	TenancyID *int64  `json:"tenancy_id" tstype:"number | null,required"`
-	Water     string  `json:"water" tstype:"'own' | 'billed' | 'common'"`
-	Rent      float64 `json:"rent"`
-	Extra     float64 `json:"extra"`
-	Previous  float64 `json:"previous"`
+	// TenancyID is null while the unit is vacant, and for short stays.
+	TenancyID *int64 `json:"tenancy_id" tstype:"number | null,required"`
+	// ShortStays months have only what was received, in RentCharge.Paid.
+	ShortStays bool    `json:"short_stays"`
+	Water      string  `json:"water" tstype:"'own' | 'billed' | 'common'"`
+	Rent       float64 `json:"rent"`
+	Extra      float64 `json:"extra"`
+	Previous   float64 `json:"previous"`
 	// Present is null until the meter is read.
 	Present *float64 `json:"present" tstype:"number | null,required"`
 	// ReplacedUsage was counted by a meter replaced this month.

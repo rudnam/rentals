@@ -7,7 +7,7 @@ SELECT water_provider FROM rental_settings WHERE user_id = sqlc.arg(user_id);
 SELECT id, name FROM properties WHERE user_id = sqlc.arg(user_id) ORDER BY id;
 
 -- name: ListUnits :many
-SELECT id, code, property_id, section, water, base_rent, parking_fee, extra_label, notes, removed_period_id
+SELECT id, code, property_id, section, water, base_rent, parking_fee, extra_label, notes, removed_period_id, short_stays
 FROM units
 WHERE user_id = sqlc.arg(user_id)
 ORDER BY sort_order, id;
@@ -31,7 +31,7 @@ WHERE user_id = sqlc.arg(user_id)
 ORDER BY id;
 
 -- name: ListUnitMonths :many
-SELECT id, period_id, unit_id, tenancy_id, previous_reading, present_reading, replaced_usage, water, rent, extra
+SELECT id, period_id, unit_id, tenancy_id, previous_reading, present_reading, replaced_usage, water, rent, extra, short_stays
 FROM unit_months
 WHERE user_id = sqlc.arg(user_id)
 ORDER BY id;
@@ -69,11 +69,11 @@ DELETE FROM properties WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
 -- Units and tenants. property_group is only for the previous release.
 
 -- name: CreateUnit :one
-INSERT INTO units (user_id, code, property_group, property_id, section, water, base_rent, parking_fee, extra_label, notes, sort_order, created_at)
+INSERT INTO units (user_id, code, property_group, property_id, section, water, base_rent, parking_fee, extra_label, notes, short_stays, sort_order, created_at)
 VALUES (
     sqlc.arg(user_id), sqlc.arg(code), '', sqlc.arg(property_id), sqlc.arg(section), sqlc.arg(water),
     sqlc.arg(base_rent), sqlc.arg(parking_fee), sqlc.arg(extra_label), sqlc.arg(notes),
-    sqlc.arg(sort_order), sqlc.arg(created_at)
+    sqlc.arg(short_stays), sqlc.arg(sort_order), sqlc.arg(created_at)
 )
 RETURNING id;
 
@@ -86,7 +86,8 @@ SET code = sqlc.arg(code),
     base_rent = sqlc.arg(base_rent),
     parking_fee = sqlc.arg(parking_fee),
     extra_label = sqlc.arg(extra_label),
-    notes = sqlc.arg(notes)
+    notes = sqlc.arg(notes),
+    short_stays = sqlc.arg(short_stays)
 WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
 
 -- name: SetUnitRent :exec
@@ -140,10 +141,10 @@ VALUES (sqlc.arg(user_id), sqlc.arg(period_id), sqlc.arg(name), sqlc.arg(usage),
 DELETE FROM water_bills WHERE period_id = sqlc.arg(period_id) AND user_id = sqlc.arg(user_id);
 
 -- name: CreateUnitMonth :exec
-INSERT INTO unit_months (user_id, period_id, unit_id, tenancy_id, previous_reading, present_reading, water, rent, extra)
+INSERT INTO unit_months (user_id, period_id, unit_id, tenancy_id, previous_reading, present_reading, water, rent, extra, short_stays)
 VALUES (
     sqlc.arg(user_id), sqlc.arg(period_id), sqlc.arg(unit_id), sqlc.arg(tenancy_id), sqlc.arg(previous_reading),
-    sqlc.arg(present_reading), sqlc.arg(water), sqlc.arg(rent), sqlc.arg(extra)
+    sqlc.arg(present_reading), sqlc.arg(water), sqlc.arg(rent), sqlc.arg(extra), sqlc.arg(short_stays)
 );
 
 -- name: SetReading :exec
@@ -153,7 +154,7 @@ WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
 
 -- name: SetUnitMonthTerms :exec
 UPDATE unit_months
-SET tenancy_id = sqlc.arg(tenancy_id), water = sqlc.arg(water), rent = sqlc.arg(rent), extra = sqlc.arg(extra)
+SET tenancy_id = sqlc.arg(tenancy_id), water = sqlc.arg(water), rent = sqlc.arg(rent), extra = sqlc.arg(extra), short_stays = sqlc.arg(short_stays)
 WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
 
 -- Overdue items and payments.
@@ -184,7 +185,7 @@ VALUES (
 );
 
 -- name: UpdatePayment :exec
-UPDATE payments SET amount = sqlc.arg(amount), paid_on = sqlc.arg(paid_on), note = sqlc.arg(note) WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
+UPDATE payments SET period_id = sqlc.arg(period_id), amount = sqlc.arg(amount), paid_on = sqlc.arg(paid_on), note = sqlc.arg(note) WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
 
 -- name: DeletePayment :exec
 DELETE FROM payments WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);

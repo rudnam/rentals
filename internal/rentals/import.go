@@ -30,6 +30,7 @@ type ImportUnit struct {
 	Section    string
 	Water      string
 	ExtraLabel string
+	ShortStays bool
 	// The tenant in the unit's first month.
 	Vacant  bool
 	MovedIn string
@@ -234,7 +235,7 @@ func (im *importer) addUnits(m ImportMonth, last bool) error {
 			}
 			return addUnit(c, 0, UnitInput{
 				Code: u.Code, PropertyID: property, Section: u.Section, Water: u.Water,
-				ExtraLabel: u.ExtraLabel, Vacant: u.Vacant, MovedIn: u.MovedIn, Deposit: u.Deposit,
+				ExtraLabel: u.ExtraLabel, ShortStays: &u.ShortStays, Vacant: u.Vacant, MovedIn: u.MovedIn, Deposit: u.Deposit,
 			})
 		}); err != nil {
 			return fmt.Errorf("%s: %w", u.Code, err)
@@ -285,6 +286,12 @@ func (im *importer) payments(c *change, id int64, u ImportUnitMonth) error {
 		return err
 	}
 	for _, p := range u.Payments {
+		if um.ShortStays {
+			if err := recordPayment(c, 0, PaymentInput{UnitID: id, Kind: p.Kind, Amount: p.Amount, PaidOn: p.PaidOn}); err != nil {
+				return err
+			}
+			continue
+		}
 		rest := p.Amount
 		// pay puts as much as it can towards one month.
 		pay := func(month string, left float64, overdue *int64) error {
