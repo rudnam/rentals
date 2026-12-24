@@ -1,7 +1,7 @@
 import { t } from '../../i18n';
 import { collectingLast, isBilled, kindName, lastWater, paysRent, peso, shortDate, type Row } from './book';
 import { useDesk, type Filter, type Sort } from './desk';
-import { NoUnits, UnitDialog } from './dialogs';
+import { NoUnits } from './dialogs';
 import { Choice, Icon } from './ui';
 
 const filters: Record<Filter, (r: Row) => boolean> = {
@@ -34,7 +34,7 @@ export function useListed(): Row[] {
 }
 
 export function Units() {
-  const { book, rows, current, list, setList, selected, open, ask } = useDesk();
+  const { book, rows, list, setList, selected, open } = useDesk();
   const shown = useListed();
   const most = Math.max(1, ...shown.map((r) => r.owed));
   if (!rows.length) {
@@ -51,12 +51,6 @@ export function Units() {
     <>
       <div className="head sticky">
         <h1>{t('Units')}</h1>
-        {current && (
-          <button type="button" className="btn" onClick={() => ask(<UnitDialog propertyId={list.property || undefined} />)}>
-            <Icon name="plus" />
-            {t('Add unit')}
-          </button>
-        )}
         <div className="tools">
           <Choice
             label={t('Show')}
@@ -64,7 +58,7 @@ export function Units() {
               ['all', t('All')],
               ['rent', t('Rent due')],
               ['water', t('Water due')],
-              ['overdue', t('Owed from before')],
+              ['overdue', t('Older debt')],
             ]}
             value={list.filter}
             onChange={(filter) => setList({ filter })}
@@ -119,7 +113,7 @@ export function Units() {
             <Status row={r} kind="water" />
             <span className={r.owed ? 'owed' : 'owed none'}>
               <i style={{ transform: `scaleX(${r.owed / most})` }} />
-              <b>{r.owed ? peso(r.owed) : t('None')}</b>
+              <b data-label={t('Owed from before')}>{r.owed ? peso(r.owed) : t('None')}</b>
             </span>
           </button>
         ))}

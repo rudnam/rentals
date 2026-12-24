@@ -63,17 +63,17 @@ export function UnitPane({ row: r }: { row: Row }) {
       </header>
       <div className="facts">
         {facts.map((f) => f && <span key={f}>{f}</span>)}
-        {current && !r.vacant && (
-          <button type="button" className="text" onClick={() => ask(<MoveOutDialog row={r} tenancy={tenancy} />)}>
-            {t('Move tenant out')}
-          </button>
-        )}
       </div>
       <div key={unit.id} className="arrive">
         {r.vacant ? <VacantPart row={r} /> : <RentPart row={r} />}
         {hasMeter(r) && <WaterPart row={r} />}
         <OverduePart row={r} />
         <MonthByMonth row={r} />
+        {current && !r.vacant && (
+          <button type="button" className="btn full move-out" onClick={() => ask(<MoveOutDialog row={r} tenancy={tenancy} />)}>
+            {t('Move tenant out')}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -108,9 +108,9 @@ function WaterPart({ row: r }: { row: Row }) {
       )}
       <div className="line">
         <span>
-          {um.before > 0 && !r.vacant ? `${um.billed_usage} ${t('cu.m since move-in')}` : `${um.usage} ${t('cu.m')}`}
+          {um.present === null ? t('Not read yet') : um.before > 0 && !r.vacant ? `${um.billed_usage} ${t('cu.m since move-in')}` : `${um.usage} ${t('cu.m')}`}
         </span>
-        {isBilled(r) ? <b>{peso(um.water_charge.due, true)}</b> : <b className="muted">{t('Not billed')}</b>}
+        {!isBilled(r) ? <b className="muted">{t('Not billed')}</b> : um.present === null || !month.rate ? <span className="muted">{t('No bill yet')}</span> : <b>{peso(um.water_charge.due, true)}</b>}
         <RecordButton row={r} kind="water" />
       </div>
       <Paid row={r} kind="water" />
@@ -277,7 +277,7 @@ function OverduePart({ row: r }: { row: Row }) {
           <h3>
             {t('Owed from before')} {now.length > 0 && <b className="due">{peso(sum(now, (o) => o.left))}</b>}
           </h3>
-          {now.length ? list(now) : <p className="muted">{t('Nothing. Unpaid months move here by themselves.')}</p>}
+          {now.length ? list(now) : <p className="muted">{t('Nothing')}</p>}
           {current && (
             <button type="button" className="btn quiet add" onClick={() => ask(<OverdueDialog row={r} />)}>
               <Icon name="plus" />
@@ -380,7 +380,7 @@ function MonthByMonth({ row: r }: { row: Row }) {
 export function When({ row: r, kind }: { row: Row; kind: Kind }) {
   const c = kind === 'rent' ? r.um.rent_charge : r.um.water_charge;
   if (r.vacant) return c.paid_on ? <>{shortDate(c.paid_on)}</> : <span className="muted">{t('Vacant')}</span>;
-  if (!c.due && !c.paid && !c.credit) return <span className="muted">{t('None')}</span>;
+  if (!c.due && !c.paid && !c.credit) return kind === 'water' && r.um.present === null ? null : <span className="muted">{t('None')}</span>;
   if (c.left) return <span className="due">{c.paid + c.credit ? t('Part paid') : t('Unpaid')}</span>;
   return <>{shortDate(c.paid_on) || t('Paid')}</>;
 }

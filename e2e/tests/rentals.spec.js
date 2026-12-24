@@ -53,7 +53,7 @@ test('payments and overdue months, with undo', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Latest payments' }).locator('..')).toContainText('BA-1A');
 
   await section(page, 'Units');
-  await page.getByRole('button', { name: 'Owed from before', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Older debt', exact: true }).click();
   await page.locator('.unit-list button').first().click();
   const items = details(page).locator('.overdue-item');
   await expect(items.first()).toBeVisible(); // the details have opened
@@ -96,6 +96,24 @@ test("a new month's rent is recorded on a phone", async ({ page }) => {
   await shot('pay-3-saved');
   await message(page).getByRole('button', { name: 'Undo' }).click();
   await expect(page.locator('.tile', { hasText: code })).toContainText('₱5,000 due');
+});
+
+test('rounded water is water, and extra goes to old rent first', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-24T09:00:00'));
+  await openSample(page);
+  const dialog = page.getByRole('dialog');
+  const ticked = dialog.locator('label:has(:checked)');
+  await page.getByRole('button', { name: 'Record a payment' }).click();
+  // BA-1D owes 90 of water, and this month's rent.
+  await dialog.getByRole('button', { name: /^BA-1D/ }).click();
+  await dialog.getByLabel('Amount (₱)').fill('100');
+  await expect(ticked).toHaveCount(1);
+  await expect(ticked).toContainText('Water');
+  await dialog.getByRole('button', { name: 'Back' }).click();
+  // BA-1C still owes August's rent.
+  await dialog.getByRole('button', { name: /^BA-1C/ }).click();
+  await dialog.getByLabel('Amount (₱)').fill('9000');
+  await expect(ticked.filter({ hasText: 'Rent, August 2026' })).toHaveCount(1);
 });
 
 test('the amount says what a payment is for', async ({ page }) => {
@@ -371,7 +389,7 @@ test("last month's water is due until the new cut-off, then owed from before", a
   await page.screenshot({ path: test.info().outputPath('new-month.png'), fullPage: true });
 
   // Last month's slips come first, and the way back is Home.
-  await page.evaluate(() => (window.print = () => {}));
+  await page.evaluate(() => (window.print = () => dispatchEvent(new Event('beforeprint'))));
   await page.getByRole('button', { name: 'Print the slips' }).click();
   await expect(page.getByText('Past month')).toBeVisible();
   await page.getByRole('button', { name: 'Print all 24' }).click();
@@ -380,7 +398,7 @@ test("last month's water is due until the new cut-off, then owed from before", a
   await expect(page.locator('.unit-list button')).toHaveCount(24);
   await unit(page, 'BA-1A');
   await expect(details(page)).toContainText('pay by Jan 19');
-  await expect(details(page)).toContainText('Nothing. Unpaid months move here by themselves.');
+  await expect(details(page)).toContainText('Nothing');
   await details(page).getByRole('button', { name: "Mark water for Dec '26 paid" }).click();
   await expect(details(page).locator('.last-bill')).toContainText('Paid ₱270 on Dec 22');
   await expect(page.locator('.unit-list button')).toHaveCount(23);
@@ -447,7 +465,15 @@ test('slips print a page for each floor', async ({ page }) => {
     const sized = await page.pdf({ path: test.info().outputPath(`slips-${size}.pdf`), preferCSSPageSize: true });
     expect(sized.toString('latin1').match(/\/Type\s*\/Page\b/g), size).toHaveLength(pages);
   }
+  // Where nothing prints, as inside Messenger, it says so and they're still to print.
   await page.evaluate(() => (window.print = () => {}));
+  await page.getByRole('button', { name: 'Print all 24' }).click();
+  await expect(page.getByRole('dialog')).toContainText('in Chrome instead');
+  await page.getByRole('button', { name: 'Got it' }).click();
+  await section(page, 'Home');
+  await expect(page.getByRole('button', { name: /Print the slips/ })).toBeVisible();
+  await section(page, 'Slips');
+  await page.evaluate(() => (window.print = () => dispatchEvent(new Event('beforeprint'))));
   await page.getByRole('button', { name: 'Print all 24' }).click();
   await section(page, 'Home');
   await expect(page.getByRole('button', { name: /Collect water payments/ })).toBeVisible();
@@ -482,6 +508,7 @@ test('a new account is set up from nothing', async ({ page }) => {
   await expect(page.locator('main')).toContainText('₱5,500 due');
 
   // The same name again is refused, in the form.
+  await section(page, 'Settings');
   await page.getByRole('button', { name: 'Add unit' }).click();
   await page.getByLabel('Unit name').fill('101');
   await page.getByRole('dialog').getByRole('button', { name: 'Add unit' }).click();
@@ -612,10 +639,13 @@ test('the language is picked in Settings, and kept', async ({ page }) => {
     await shot(label);
     expect(await overflow(), name).toBeLessThanOrEqual(0);
   }
+  // The newest month is the one in sight.
+  await section(page, 'History');
+  await expect(page.locator('.history th').last()).toBeInViewport();
   await section(page, 'Home');
   await page.reload();
   await expect(page.getByRole('heading', { name: '3 unit ang hindi pa bayad sa rent' })).toBeVisible();
-  await page.getByRole('button', { name: 'Magtala ng bayad' }).click();
+  await page.getByRole('button', { name: 'Ilista ang bayad' }).click();
   await page.getByRole('dialog').getByRole('button', { name: /^BA-1B/ }).click();
   await page.waitForTimeout(300);
   await page.screenshot({ path: test.info().outputPath('phone-fil-pay.png') });

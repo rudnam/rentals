@@ -425,6 +425,22 @@ function RentFields({ unit }: { unit?: Unit }) {
   );
 }
 
+/** Where printing does nothing, as inside Messenger. */
+export function CantPrintDialog() {
+  const { ask } = useDesk();
+  return (
+    <>
+      <h2 id="dialog-title">{t('Printing didn’t open')}</h2>
+      <p>{t('If you’re inside Messenger, open {address} in Chrome instead, and print from there.', { address: location.host })}</p>
+      <div className="dialog-buttons">
+        <button type="button" className="btn main" onClick={() => ask(null)}>
+          {t('Got it')}
+        </button>
+      </div>
+    </>
+  );
+}
+
 /** One digit too many, or a leak: only the owner can tell. */
 export function HighReadingDialog({ row: { unit, um } }: { row: Row }) {
   const { book, month, ask } = useDesk();

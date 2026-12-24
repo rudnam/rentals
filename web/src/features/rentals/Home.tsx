@@ -7,8 +7,6 @@ import {
   isBilled,
   kindName,
   monthFull,
-  monthLabel,
-  monthShort,
   nextTask,
   paysRent,
   peso,
@@ -24,7 +22,7 @@ import { NoUnits, PaymentDialog } from './dialogs';
 import { Icon } from './ui';
 
 export function Home() {
-  const { book, month, rows, current, ask, go, goMonth, open, setList, enter, startNext } = useDesk();
+  const { book, month, rows, current, ask, go, goMonth, open, setList, enter, startNext, tap } = useDesk();
   const task = nextTask(book, month, rows);
   const paid = book.payments.filter((p) => p.month_id === month.id);
   // Money ahead isn't part of it: it would hide what others still owe.
@@ -40,9 +38,7 @@ export function Home() {
   const waterGot = got(waterRows, 'water_charge');
   const waterDue = sum(waterRows, (r) => r.um.water_charge.due);
   const owing = rows.filter((r) => r.owed);
-  const latest = [...paid].sort(newestFirst).slice(0, 5);
-  const months = book.months.slice(-6);
-  const most = Math.max(1, ...months.map((m) => m.total_bill));
+  const latest = [...paid].sort(newestFirst).slice(0, 3);
   const code = (id: number) => book.units.find((u) => u.id === id)?.code;
 
   function see(l: Partial<UnitsList>) {
@@ -100,6 +96,11 @@ export function Home() {
               </p>
             )}
             <p className="muted task-note">{task.note}</p>
+            {task.to === 'slips' && (
+              <button type="button" className="text already" onClick={() => tap(['POST', `/months/${(task.month ?? month).id}/slips-printed`])}>
+                {t('Already printed')}
+              </button>
+            )}
             {current && (
               <button type="button" className="btn full" onClick={() => ask(<PaymentDialog />)}>
                 <Icon name="plus" />
@@ -125,7 +126,7 @@ export function Home() {
           </section>
         </div>
       </div>
-      <div className="two below">
+      <div className="below">
         <section>
           <h2>{t('Latest payments')}</h2>
           <ul>
@@ -144,20 +145,6 @@ export function Home() {
           </ul>
           {!latest.length && <p className="muted">{t('No payments recorded yet.')}</p>}
         </section>
-        {months.length > 1 && (
-          <section>
-            <h2>{t('{company} bills', { company: book.water_provider })}</h2>
-            <div className="bars">
-              {months.map((m) => (
-                <button key={m.id} type="button" aria-current={m.id === month.id} aria-label={`${monthLabel(m)}, ${peso(m.total_bill)}`} onClick={() => goMonth(m.id)}>
-                  <span>{m.total_bill ? peso(Math.round(m.total_bill)) : t('None')}</span>
-                  <i style={{ height: (m.total_bill / most) * 96 }} />
-                  {monthShort(m)}
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
       </div>
     </>
   );
@@ -245,7 +232,7 @@ function Figure(props: { name: string; value: number; of: number; onClick: () =>
     <button type="button" className="figure" onClick={props.onClick}>
       <span>{props.name}</span>
       <span>
-        {tx('{amount} of {total}', { amount: <b>{peso(props.value)}</b>, total: peso(props.of) })}
+        {!props.of ? t('No bill yet') : tx('{amount} of {total}', { amount: <b>{peso(props.value)}</b>, total: peso(props.of) })}
       </span>
       <i>
         <u style={{ transform: `scaleX(${Math.min(1, props.value / (props.of || 1))})` }} />
