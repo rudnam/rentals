@@ -68,7 +68,7 @@ const scenes: Scene[] = [
   },
   {
     title: () => t('When a new month begins'),
-    text: () => t('It starts by itself. Present readings become “was”, and what’s unpaid moves to “Owed from before”. The arrows show other months.'),
+    text: () => t('It starts by itself. Present readings become “Previous”, and what’s unpaid moves to “Older debt”. The arrows show other months.'),
     steps: [1500, 900, 900, 2600],
     draw: (s) => (
       <>

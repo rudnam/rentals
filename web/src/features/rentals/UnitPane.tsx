@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { t } from '../../i18n';
 import {
   datesLabel,
@@ -8,20 +7,19 @@ import {
   isCurrent,
   odd,
   kindName,
-  monthShort,
+  monthInYear,
   nextMonth,
   peso,
   rowsOf,
   shortDate,
   sum,
-  today,
   type Kind,
   type OverdueItem,
   type Payment,
   type Row,
 } from './book';
 import { useDesk } from './desk';
-import { EditPaymentDialog, HighReadingDialog, MeterDialog, MoveInDialog, MoveOutDialog, OverdueDialog, PaymentDialog, undoPayment, UnitDialog } from './dialogs';
+import { EditPaymentDialog, HighReadingDialog, MeterDialog, MoveInDialog, MoveOutDialog, OverdueDialog, PaymentDialog, UnitDialog } from './dialogs';
 import { Icon, NumberInput } from './ui';
 import { useListed } from './Units';
 
@@ -68,12 +66,12 @@ export function UnitPane({ row: r }: { row: Row }) {
         {r.vacant ? <VacantPart row={r} /> : <RentPart row={r} />}
         {hasMeter(r) && <WaterPart row={r} />}
         <OverduePart row={r} />
-        <MonthByMonth row={r} />
         {current && !r.vacant && (
           <button type="button" className="btn full move-out" onClick={() => ask(<MoveOutDialog row={r} tenancy={tenancy} />)}>
             {t('Move tenant out')}
           </button>
         )}
+        <MonthByMonth row={r} />
       </div>
     </div>
   );
@@ -275,7 +273,7 @@ function OverduePart({ row: r }: { row: Row }) {
       {!r.vacant && (
         <>
           <h3>
-            {t('Owed from before')} {now.length > 0 && <b className="due">{peso(sum(now, (o) => o.left))}</b>}
+            {t('Older debt')} {now.length > 0 && <b className="due">{peso(sum(now, (o) => o.left))}</b>}
           </h3>
           {now.length ? list(now) : <p className="muted">{t('Nothing')}</p>}
           {current && (
@@ -300,8 +298,7 @@ function OverduePart({ row: r }: { row: Row }) {
 }
 
 function OverdueLine({ row, item: o }: { row: Row; item: OverdueItem }) {
-  const { current, ask, tap } = useDesk();
-  const [busy, setBusy] = useState(false);
+  const { current, ask } = useDesk();
   const what = t('{kind} for {month}', { kind: kindName(o.kind).toLowerCase(), month: o.month });
   const text = (
     <>
@@ -310,14 +307,8 @@ function OverdueLine({ row, item: o }: { row: Row; item: OverdueItem }) {
       {o.note && <small>{o.note}</small>}
     </>
   );
-  async function pay() {
-    setBusy(true);
-    const payment = { unit_id: o.unit_id, overdue_id: o.id, amount: o.left, paid_on: today() };
-    await tap(['POST', '/payments', payment], t('{unit} {what} marked paid', { unit: row.unit.code, what }), undoPayment);
-    setBusy(false);
-  }
   return (
-    <li className={busy ? 'overdue-item done' : 'overdue-item'}>
+    <li className="overdue-item">
       {current ? (
         <button type="button" className="what" aria-label={t('Edit {name}', { name: what })} onClick={() => ask(<OverdueDialog row={row} item={o} />)}>
           {text}
@@ -327,8 +318,8 @@ function OverdueLine({ row, item: o }: { row: Row; item: OverdueItem }) {
       )}
       <span>{peso(o.left)}</span>
       {current && (
-        <button type="button" className="btn" aria-label={t('Mark {what} paid', { what })} disabled={busy} onClick={pay}>
-          {busy ? t('Paid') : t('Mark paid')}
+        <button type="button" className="btn" aria-label={t('Record payment of {what}', { what })} onClick={() => ask(<PaymentDialog unitId={o.unit_id} owingKey={String(o.id)} />)}>
+          {t('Record payment')}
         </button>
       )}
     </li>
@@ -351,14 +342,14 @@ function MonthByMonth({ row: r }: { row: Row }) {
           <tr>
             <th>{t('Bill')}</th>
             {hasMeter(r) && <th>{t('cu.m')}</th>}
-            {water && <th>{t('Water paid')}</th>}
-            <th>{t('Rent paid')}</th>
+            {water && <th>{t('Water')}</th>}
+            <th>{t('Rent')}</th>
           </tr>
         </thead>
         <tbody>
-          {months.map(({ m, um, row }) => (
+          {months.map(({ m, um, row }, i) => (
             <tr key={m.id}>
-              <td>{monthShort(m)}</td>
+              <td>{monthInYear(m, !i)}</td>
               {hasMeter(r) && <td>{um.present === null ? '' : um.usage}</td>}
               {water && (
                 <td>

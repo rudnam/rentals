@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, errorMessage, type Me } from '../api';
 import { t } from '../i18n';
+import { CopyLink, insideApp } from './CopyLink';
 import type { Notice } from '../notice';
 
 type Mode = 'sign-in' | 'sign-up' | 'forgot';
@@ -97,10 +98,18 @@ export function AuthForm({
       {google && (
         <>
           {/* A plain link: the server redirects to Google and back. */}
-          <a className="button secondary google" href="/api/auth/google">
-            <GoogleMark />
-            {t('Continue with Google')}
-          </a>
+          {insideApp ? (
+            // Google refuses to sign anyone in there.
+            <div className="stack">
+              <p className="muted">{t('Google sign-in doesn’t work inside Messenger. Open {address} in Chrome to use it.', { address: location.host })}</p>
+              <CopyLink className="secondary" />
+            </div>
+          ) : (
+            <a className="button secondary google" href="/api/auth/google">
+              <GoogleMark />
+              {t('Continue with Google')}
+            </a>
+          )}
           <div className="or" aria-hidden="true">
             {t('or')}
           </div>

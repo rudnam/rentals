@@ -61,7 +61,7 @@ export function Units() {
               ['overdue', t('Older debt')],
             ]}
             value={list.filter}
-            onChange={(filter) => setList({ filter })}
+            onChange={(filter) => setList({ filter, ...(filter === 'overdue' ? { sort: 'overdue', up: false } : list.sort === 'overdue' && { sort: 'unit', up: false }) })}
           />
           {book.properties.length > 1 && (
             <select aria-label={t('Property')} value={list.property} onChange={(e) => setList({ property: Number(e.target.value) })}>
@@ -94,7 +94,7 @@ export function Units() {
             className={k === list.sort && list.up ? 'up' : ''}
             onClick={() => setList({ sort: k, up: k === list.sort && !list.up })}
           >
-            {{ unit: t('Unit'), rent: t('Rent'), water: t('Water'), overdue: t('Owed from before') }[k]}
+            {{ unit: t('Unit'), rent: t('Rent'), water: t('Water'), overdue: t('Older debt') }[k]}
           </button>
         ))}
       </div>
@@ -113,7 +113,7 @@ export function Units() {
             <Status row={r} kind="water" />
             <span className={r.owed ? 'owed' : 'owed none'}>
               <i style={{ transform: `scaleX(${r.owed / most})` }} />
-              <b data-label={t('Owed from before')}>{r.owed ? peso(r.owed) : t('None')}</b>
+              <b data-label={t('Older debt')}>{r.owed ? peso(r.owed) : t('None')}</b>
             </span>
           </button>
         ))}

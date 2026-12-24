@@ -36,6 +36,7 @@ import {
   type Tenancy,
   type Unit,
 } from './book';
+import { CopyLink } from '../../components/CopyLink';
 import { useDesk } from './desk';
 import { ImportSheet } from './Import';
 import { Empty, DialogForm, Field, Icon, MoneyField, toNumber, type Values } from './ui';
@@ -344,7 +345,7 @@ export function MoveOutDialog({ row, tenancy }: { row: Row; tenancy?: Tenancy })
       }
     >
       <div className="fields">
-        <Field label={t('Move-out date')} name="date" type="date" defaultValue={today()} required wide={!meter} />
+        <Field label={t('Move-out date')} name="date" type="date" defaultValue={today()} required wide />
         {meter && <MoneyField label={t('Last meter reading')} value={reading} onChange={(e) => setReading(e.target.value)} required />}
         <MoneyField label={t('Rent still owed (₱)')} name="rent" defaultValue={um.rent_charge.left} />
         {um.water === 'billed' && <MoneyField label={t('Water still owed (₱)')} name="water" value={owed} onChange={(e) => setWater(e.target.value)} />}
@@ -401,7 +402,7 @@ export function MoveInDialog({ row }: { row: Row }) {
       }
     >
       <div className="fields">
-        <Field label={t('Move-in date')} name="date" type="date" defaultValue={today()} required wide={!meter} />
+        <Field label={t('Move-in date')} name="date" type="date" defaultValue={today()} required wide />
         {meter && <MoneyField label={t('Starting reading')} name="reading" defaultValue={start} required />}
         <RentFields unit={unit} />
         <MoneyField label={t('First rent, if partial (₱)')} name="first" />
@@ -433,9 +434,10 @@ export function CantPrintDialog() {
       <h2 id="dialog-title">{t('Printing didn’t open')}</h2>
       <p>{t('If you’re inside Messenger, open {address} in Chrome instead, and print from there.', { address: location.host })}</p>
       <div className="dialog-buttons">
-        <button type="button" className="btn main" onClick={() => ask(null)}>
+        <button type="button" className="text" onClick={() => ask(null)}>
           {t('Got it')}
         </button>
+        <CopyLink className="btn main" />
       </div>
     </>
   );
@@ -763,7 +765,7 @@ export function StartMonthDialog() {
         goMonth(after.months.at(-1)!.id);
       }}
     >
-      <p>{t('Present readings become the previous readings, and unpaid rent moves to each unit’s “Owed from before”. Unpaid water can still be paid until the new month’s date.')}</p>
+      <p>{t('Present readings become the previous readings, and unpaid rent moves to each unit’s “Older debt”. Unpaid water can still be paid until the new month’s date.')}</p>
       {before ? (
         <p className="error">
           {t('{dates} isn’t finished: {left}. After this, its water can’t be entered any more.', { dates: monthLabel(before), left: missing(before) })}

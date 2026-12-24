@@ -116,7 +116,7 @@ export function Home() {
                 <Figure name={last ? t('Water, {month} bill', { month: monthFull(last) }) : t('Water')} value={waterGot} of={waterDue} onClick={() => see({ sort: 'water' })} />
               )}
               <button type="button" className="figure" onClick={() => see({ filter: 'overdue', sort: 'overdue' })}>
-                <span>{t('Owed from before')}</span>
+                <span>{t('Older debt')}</span>
                 <span>
                   <b className={owing.length ? 'due' : ''}>{peso(sum(owing, (r) => r.owed))}</b>
                   {owing.length > 0 && ` ${t('from {what}', { what: count(owing.length, 'unit') })}`}
