@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { t } from '../../i18n';
 import { isBilled, isCurrent, missing, odd, round2, sections, unfinished, type OverdueItem, type Row } from './book';
 import { useDesk } from './desk';
 import { CantPrintDialog, NoMeters, NoUnits } from './dialogs';
+import { SlipZoom } from './SlipZoom';
 import { Choice, Icon } from './ui';
 
 type Size = 'small' | 'medium' | 'large';
@@ -109,16 +110,35 @@ export function Slips() {
         </div>
       )}
       {pages(floors, size).map(([names, list]) => (
-        <section key={list[0].unit.id} className={`sheet ${size}`}>
-          <h2 className="no-print">{names.join(', ')}</h2>
-          <div className="paper">
-            {list.map((r) => (
-              <Slip key={r.unit.id} row={r} first={list.find((x) => x.unit.section === r.unit.section) === r} />
-            ))}
-          </div>
-        </section>
+        <Page key={list[0].unit.id} title={names.join(', ')} list={list} size={size} />
       ))}
     </>
+  );
+}
+
+/** One A4 page. On a phone it opens to zoom in, as it's too small to read. */
+function Page({ title, list, size }: { title: string; list: Row[]; size: Size }) {
+  const { ask } = useDesk();
+  const paper = useRef<HTMLDivElement>(null);
+  const slips = list.map((r) => <Slip key={r.unit.id} row={r} first={list.find((x) => x.unit.section === r.unit.section) === r} />);
+  const open = () =>
+    ask(
+      <SlipZoom title={title} size={size} from={paper.current!}>
+        <div className="paper">{slips}</div>
+      </SlipZoom>,
+    );
+  return (
+    <section className={`sheet ${size}`}>
+      <div className="sheet-head no-print">
+        <h2>{title}</h2>
+        <button type="button" className="btn quiet phone-only" aria-haspopup="dialog" aria-label={t('Zoom {page}', { page: title })} onClick={open}>
+          {t('Zoom')}
+        </button>
+      </div>
+      <div className="paper" ref={paper} onClick={() => matchMedia('(max-width: 860px)').matches && open()}>
+        {slips}
+      </div>
+    </section>
   );
 }
 
