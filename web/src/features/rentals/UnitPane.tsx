@@ -34,7 +34,7 @@ export function UnitPane({ row: r }: { row: Row }) {
   const property = book.properties.find((p) => p.id === unit.property_id)?.name;
   const facts = [
     tenancy?.moved_in && t('Tenant since {date}', { date: shortDate(tenancy.moved_in, true) }),
-    tenancy?.deposit && depositText(tenancy.deposit),
+    tenancy?.deposit && depositText(tenancy),
     unit.notes,
     [property, unit.section].filter(Boolean).join(', '),
   ];
@@ -146,7 +146,7 @@ function LastBill({ row: r }: { row: Row }) {
 }
 
 function RentPart({ row: r }: { row: Row }) {
-  const { book, current, ask } = useDesk();
+  const { book, month, current, ask } = useDesk();
   const next = current ? nextMonth(book) : undefined;
   const { um, unit } = r;
   const { due } = um.rent_charge;
@@ -162,6 +162,14 @@ function RentPart({ row: r }: { row: Row }) {
         <RecordButton row={r} kind="rent" />
       </div>
       <Paid row={r} kind="rent" />
+      {book.payments
+        .filter((p) => p.kind === 'deposit' && p.tenancy_id === um.tenancy_id && p.month_id === month.id)
+        .map((p) => (
+          <div key={p.id}>
+            <h4>{kindName(p.kind)}</h4>
+            <PaidLine payment={p} onChange={() => ask(<EditPaymentDialog payment={p} code={unit.code} />)} />
+          </div>
+        ))}
       {next && !um.rent_charge.left && full > 0 && (
         <button type="button" className="btn full" onClick={() => ask(<PaymentDialog unitId={unit.id} owingKey="next" />)}>
           {t('Record rent for {dates}', { dates: datesLabel(next) })}
@@ -186,9 +194,12 @@ function PaidLine({ payment: p, onChange }: { payment: Payment; onChange?: () =>
   return (
     <p className="paid">
       <Icon name="check" />
-      {t('Paid {amount} on {date}', { amount: peso(p.amount), date: shortDate(p.paid_on) })}
+      <span>
+        {t('Paid {amount} on {date}', { amount: peso(p.amount), date: shortDate(p.paid_on) })}
+        {p.note && <small>{p.note}</small>}
+      </span>
       {onChange && (
-        <button type="button" className="text" aria-label={p.kind === 'rent' ? t('Change this rent payment') : t('Change this water payment')} onClick={onChange}>
+        <button type="button" className="text" aria-label={p.kind === 'water' ? t('Change this water payment') : t('Change this rent payment')} onClick={onChange}>
           {t('Change')}
         </button>
       )}
@@ -203,15 +214,21 @@ function Paid({ row: r, kind }: { row: Row; kind: Kind }) {
   const list = book.payments.filter(
     (p) => p.unit_id === r.unit.id && p.month_id === month.id && p.kind === kind && p.overdue_id === null && p.tenancy_id === r.um.tenancy_id,
   );
-  const over = c.paid - c.due;
+  const over = c.paid + c.credit - c.due;
   return (
     <>
+      {c.credit > 0 && (
+        <p className="paid">
+          <Icon name="check" />
+          {t('{amount} was already paid ahead', { amount: peso(c.credit) })}
+        </p>
+      )}
       {list.map((p) => (
-        <PaidLine key={p.id} payment={p} onChange={current ? () => ask(<EditPaymentDialog payment={p} code={r.unit.code} />) : undefined} />
+        <PaidLine key={p.id} payment={p} onChange={() => ask(<EditPaymentDialog payment={p} code={r.unit.code} />)} />
       ))}
-      {list.length > 0 && c.left > 0 && <p className="muted">{t('{amount} left', { amount: peso(c.left) })}</p>}
-      {list.length > 0 && over >= 1 && <p className="muted">{t('{amount} over', { amount: peso(over) })}</p>}
-      {!current && c.due > 0 && c.left === 0 && c.paid < c.due - 1 && (
+      {(list.length > 0 || c.credit > 0) && c.left > 0 && <p className="muted">{t('{amount} left', { amount: peso(c.left) })}</p>}
+      {over >= 1 && c.due > 0 && <p className="muted">{t('{amount} extra, for the next month', { amount: peso(over) })}</p>}
+      {!current && c.due > 0 && c.left === 0 && c.paid + c.credit < c.due - 1 && (
         <p className="paid">
           <Icon name="check" />
           {t('Settled later')}{c.paid_on && `, ${shortDate(c.paid_on)}`}
@@ -360,7 +377,7 @@ function MonthByMonth({ row: r }: { row: Row }) {
 export function When({ row: r, kind }: { row: Row; kind: Kind }) {
   const c = kind === 'rent' ? r.um.rent_charge : r.um.water_charge;
   if (r.vacant) return c.paid_on ? <>{shortDate(c.paid_on)}</> : <span className="muted">{t('Vacant')}</span>;
-  if (!c.due && !c.paid) return <span className="muted">{t('None')}</span>;
-  if (c.left) return <span className="due">{c.paid ? t('Part paid') : t('Unpaid')}</span>;
+  if (!c.due && !c.paid && !c.credit) return <span className="muted">{t('None')}</span>;
+  if (c.left) return <span className="due">{c.paid + c.credit ? t('Part paid') : t('Unpaid')}</span>;
   return <>{shortDate(c.paid_on) || t('Paid')}</>;
 }

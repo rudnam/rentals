@@ -182,7 +182,7 @@ func (im *importer) month(i int, m ImportMonth) error {
 				return nil
 			}
 			label := c.book.unitRows[id].ExtraLabel
-			return moveIn(c, id, MoveInInput{Date: u.MovedIn, Reading: u.Previous, Rent: u.Rent, Extra: u.Extra, ExtraLabel: label, Deposit: u.Deposit})
+			return moveIn(c, id, MoveInInput{Date: u.MovedIn, Reading: u.Previous, Rent: u.Rent, Extra: u.Extra, ExtraLabel: label, Deposit: u.Deposit, DepositPaid: true})
 		},
 		im.payments,
 	}

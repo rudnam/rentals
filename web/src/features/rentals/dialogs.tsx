@@ -7,7 +7,9 @@ import {
   depositText,
   finalWater,
   hasMeter,
+  guess,
   inputDate,
+  isCurrent,
   kindName,
   missing,
   monthChoices,
@@ -17,6 +19,7 @@ import {
   owing,
   paysRent,
   peso,
+  round2,
   shortDate,
   sum,
   today,
@@ -39,7 +42,15 @@ const num = (s: string | undefined) => toNumber(s ?? '') ?? 0;
 const removeLast =
   (path: string, list: (b: Book) => { id: number }[]) =>
   (_: Book, after: Book): BookChange[] => [['DELETE', `${path}/${Math.max(...list(after).map((x) => x.id))}`]];
-export const undoPayment = removeLast('/payments', (b) => b.payments);
+/** One payment can be several here, and may have started a month. */
+export function undoPayment(before: Book, after: Book): BookChange[] {
+  const added = after.payments.filter((p) => !before.payments.some((x) => x.id === p.id)).reverse();
+  const month = after.months.at(-1)!.id;
+  const started = before.months.at(-1)!.id !== month;
+  const remove = (list: Payment[]) => list.map((p): BookChange => ['DELETE', `/payments/${p.id}`]);
+  if (!started) return remove(added);
+  return [...remove(added.filter((p) => p.month_id === month)), ...undoMonth(before, after), ...remove(added.filter((p) => p.month_id !== month))];
+}
 export const undoMonth = removeLast('/months', (b) => b.months);
 
 // ---------- money ----------
@@ -89,15 +100,31 @@ function WhoPaid({ onPick }: { onPick: (unitId: number) => void }) {
   );
 }
 
+/** Who, how much, save: what it pays is worked out from the amount, and can be changed. */
 function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; onBack?: () => void }) {
   const { book, month, save, ask } = useDesk();
   const list = owing(book, row, month);
-  const [key, setKey] = useState(owingKey ?? list[0]?.key ?? '');
-  const item = list.find((o) => o.key === key);
-  const [amount, setAmount] = useState(item ? String(item.left) : '');
+  const given = list.find((o) => o.key === owingKey);
+  const [amount, setAmount] = useState(given ? String(given.left) : '');
+  const [typed, setTyped] = useState(false);
+  const [picked, setPicked] = useState<string[] | null>(given ? [given.key] : null); // once chosen by hand
   const [warned, setWarned] = useState(false);
   const { code } = row.unit;
-  const next = item?.key === 'next' ? nextMonth(book) : undefined;
+  const total = num(amount);
+  const keys = picked ?? guess(list, total);
+  // The next month's rent gets what the others leave.
+  const items = list.filter((o) => keys.includes(o.key));
+  const paying = [...items.filter((o) => o.overdue), ...items.filter((o) => !o.overdue && o.key !== 'next')];
+  const next = keys.includes('next') ? nextMonth(book) : undefined;
+  const gets = new Map<string, number>();
+  let over = total;
+  for (const o of [...paying, ...items.filter((o) => o.key === 'next')]) {
+    const got = round2(Math.min(over, o.left));
+    gets.set(o.key, got);
+    over = round2(over - got);
+  }
+  // What's over is for whoever lives there now.
+  const ahead = items.filter((o) => o.kind !== 'deposit' && (!o.overdue || isCurrent(row, o.overdue)));
   const unfinishedMonth = missing(month);
 
   if (!list.length) {
@@ -117,70 +144,109 @@ function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; o
     );
   }
 
+  function pick(key: string) {
+    const now = keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key];
+    setPicked(now);
+    if (!typed) setAmount(now.length ? String(sum(list.filter((o) => now.includes(o.key)), (o) => o.left)) : '');
+  }
   async function record(v: Values) {
-    const input = { unit_id: row.unit.id, overdue_id: item?.overdue?.id ?? null, kind: item?.kind ?? '', amount: num(v.amount), paid_on: v.paid_on };
-    const done = t('{unit} {amount} recorded', { unit: code, amount: peso(input.amount) });
-    if (!next) return save(['POST', '/payments', input], done, undoPayment);
-    if (unfinishedMonth && !warned) {
+    if (!total) throw new Error(t('Enter the amount.'));
+    if (!items.length) throw new Error(t('Choose what this pays.'));
+    if (next && unfinishedMonth && !warned) {
       setWarned(true);
       throw new Error(t('{dates} isn’t finished: {left}. Its water bills would be wrong.', { dates: monthLabel(month), left: unfinishedMonth }));
     }
-    await save(['POST', '/months', next]);
-    setKey('rent'); // what it is from here on, if the payment is refused
-    return save(['POST', '/payments', input], `${done}, ${t('{dates} started', { dates: datesLabel(next) })}`, (b, after) => [...undoPayment(b, after), ...undoMonth(b, after)]);
+    const input = {
+      unit_id: row.unit.id,
+      items: paying.map((o) => ({ overdue_id: o.overdue?.id ?? null, kind: o.kind })),
+      next,
+      amount: total,
+      paid_on: v.paid_on,
+      note: v.note ?? '',
+    };
+    const done = t('{unit} {amount} recorded', { unit: code, amount: peso(total) });
+    return save(['POST', '/payments', input], next ? `${done}, ${t('{dates} started', { dates: datesLabel(next) })}` : done, undoPayment);
   }
   return (
     <DialogForm title={t('{unit} payment', { unit: code })} save={next && warned ? t('Save anyway') : t('Save payment')} onSave={record} onBack={onBack}>
-      <fieldset className="picks">
-        <legend>{t('Which was paid?')}</legend>
-        {list.map((o) => (
-          <label key={o.key}>
-            <input
-              type="radio"
-              name="for"
-              checked={o.key === key}
-              onChange={() => {
-                setKey(o.key);
-                setAmount(String(o.left));
-              }}
-            />
-            <span>{o.label}</span>
-            <b>{peso(o.left)}</b>
-          </label>
-        ))}
-      </fieldset>
       <div className="fields">
+        <MoneyField
+          label={t('Amount (₱)')}
+          name="amount"
+          value={amount}
+          autoFocus={!given}
+          onChange={(e) => {
+            setAmount(e.target.value);
+            setTyped(e.target.value !== '');
+          }}
+          required
+        />
         <Field label={t('Date paid')} name="paid_on" type="date" defaultValue={today()} required />
-        <MoneyField label={t('Amount (₱)')} name="amount" value={amount} onChange={(e) => setAmount(e.target.value)} required />
       </div>
+      <fieldset className="picks">
+        <legend>{t('Pays for')}</legend>
+        {list.map((o) => {
+          const got = gets.get(o.key) ?? 0;
+          return (
+            <label key={o.key}>
+              <input type="checkbox" checked={keys.includes(o.key)} onChange={() => pick(o.key)} />
+              <span>{o.label}</span>
+              <b>{got && o.left - got >= 1 ? t('{amount} of {total}', { amount: peso(got), total: peso(o.left) }) : peso(o.left)}</b>
+            </label>
+          );
+        })}
+      </fieldset>
+      {over >= 1 && ahead.length > 0 && (
+        <p className="hint">{ahead.some((o) => o.kind === 'rent') ? t('{amount} extra goes to their next rent.', { amount: peso(over) }) : t('{amount} extra goes to their next water bill.', { amount: peso(over) })}</p>
+      )}
       {next && <p className="hint">{t('This also starts {dates}.', { dates: datesLabel(next) })}</p>}
+      <NoteField />
     </DialogForm>
   );
 }
 
+/** A note beside a payment, out of the way until it's wanted. */
+function NoteField({ note = '' }: { note?: string }) {
+  const [open, setOpen] = useState(note !== '');
+  if (open) return <Field label={t('Note')} name="note" defaultValue={note} maxLength={100} autoFocus={!note} />;
+  return (
+    <button type="button" className="btn quiet add" onClick={() => setOpen(true)}>
+      <Icon name="plus" />
+      {t('Add a note')}
+    </button>
+  );
+}
+
 export function EditPaymentDialog({ payment: p, code }: { payment: Payment; code: string }) {
-  const { save } = useDesk();
-  const old = { unit_id: p.unit_id, overdue_id: p.overdue_id, kind: p.kind, amount: p.amount, paid_on: p.paid_on };
+  const { book, save } = useDesk();
+  const old = { unit_id: p.unit_id, overdue_id: p.overdue_id, kind: p.kind, amount: p.amount, paid_on: p.paid_on, note: p.note };
   // Free text dates can't be put back.
   const canUndo = inputDate(p.paid_on) !== '';
+  // Adding it again would make it the latest month's.
+  const canPutBack = canUndo && (p.month_id === book.months.at(-1)!.id || p.overdue_id !== null);
   return (
     <DialogForm
-      title={p.kind === 'rent' ? t('{unit} rent payment', { unit: code }) : t('{unit} water payment', { unit: code })}
+      title={t('{unit} payment', { unit: code })}
       save={t('Save payment')}
       onSave={(v) =>
         save(
-          ['PUT', `/payments/${p.id}`, { ...old, amount: num(v.amount), paid_on: v.paid_on }],
+          ['PUT', `/payments/${p.id}`, { ...old, amount: num(v.amount), paid_on: v.paid_on, note: v.note ?? '' }],
           t('Payment saved'),
           canUndo ? () => [['PUT', `/payments/${p.id}`, old]] : undefined,
         )
       }
       remove={t('Remove payment')}
-      onRemove={() => save(['DELETE', `/payments/${p.id}`], t('Payment removed'), canUndo ? () => [['POST', '/payments', old]] : undefined)}
+      onRemove={() => save(['DELETE', `/payments/${p.id}`], t('Payment removed'), canPutBack ? () => [['POST', '/payments', old]] : undefined)}
     >
+      <p className="muted">
+        {kindName(p.kind)}
+        {p.overdue_month && `, ${p.overdue_month}`}
+      </p>
       <div className="fields">
-        <Field label={t('Date paid')} name="paid_on" type="date" defaultValue={inputDate(p.paid_on)} required />
         <MoneyField label={t('Amount (₱)')} name="amount" defaultValue={p.amount} required />
+        <Field label={t('Date paid')} name="paid_on" type="date" defaultValue={inputDate(p.paid_on)} required />
       </div>
+      <NoteField note={p.note} />
     </DialogForm>
   );
 }
@@ -257,6 +323,8 @@ export function MoveOutDialog({ row, tenancy }: { row: Row; tenancy?: Tenancy })
   const final = finalWater(book, row, num(reading));
   const owed = water ?? (Number.isInteger(final) ? String(final) : final.toFixed(2));
   const id = unit.id;
+  const { rent_charge: rent, water_charge: used } = um;
+  const ahead = Math.max(0, round2(rent.paid + rent.credit - rent.due)) + (final ? 0 : Math.max(0, round2(used.paid + used.credit - used.due)));
   return (
     <DialogForm
       title={t('Move out of {unit}', { unit: unit.code })}
@@ -279,7 +347,8 @@ export function MoveOutDialog({ row, tenancy }: { row: Row; tenancy?: Tenancy })
         {um.water === 'billed' && <MoneyField label={t('Water still owed (₱)')} name="water" value={owed} onChange={(e) => setWater(e.target.value)} />}
       </div>
       <p className="hint">
-        {tenancy?.deposit && `${depositText(tenancy.deposit)}. `}
+        {tenancy?.deposit && `${depositText(tenancy)}. `}
+        {ahead >= 1 && `${t('They have paid {amount} ahead.', { amount: peso(ahead) })} `}
         {t('Anything unpaid stays listed under the previous tenant.')}
       </p>
     </DialogForm>

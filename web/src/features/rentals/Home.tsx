@@ -213,9 +213,9 @@ function UnitTile({ row: r }: { row: Row }) {
   const [kind, text] = r.vacant
     ? ['vacant', t('Vacant')]
     : c.left
-      ? ['owes', t(c.paid ? '{amount} left' : '{amount} due', { amount: peso(c.left) })]
+      ? ['owes', t(c.paid + c.credit ? '{amount} left' : '{amount} due', { amount: peso(c.left) })]
       : c.due
-        ? ['', t('Paid {date}', { date: shortDate(c.paid_on) })]
+        ? ['', c.paid_on ? t('Paid {date}', { date: shortDate(c.paid_on) }) : t('Paid')]
         : ['plain', t('No rent set')];
   return (
     <button type="button" className={`tile ${kind}`} data-unit={r.unit.id} aria-pressed={r.unit.id === selected} onClick={() => open(r.unit.id)}>

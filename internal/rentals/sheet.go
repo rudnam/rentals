@@ -18,7 +18,7 @@ import (
 //   - the title in A1 and the cut-off date in H1;
 //   - a row for each unit with an in-house meter, down to "Total": A name and
 //     rent, B present and C previous reading, F unpaid water, G unpaid rent or
-//     a note, H rent paid on, I rent paid, K water paid on, U water paid,
+//     a note, H rent paid on, I rent paid, J an amount beside it, K water paid on, U water paid,
 //     V (or W) moved in;
 //   - the water bills, down to the next "Total": A name, C cu.m, E amount;
 //   - a row for each unit with only rent: A name, G to I as above, K moved in.
@@ -68,8 +68,8 @@ type sheetReader struct {
 	prefix   string // what the slips put before "1A"
 	out      Import
 	// for the notes
-	dates, partial, unpaidNow, credit, left, assumed, labels, beside, skipped []string
-	cutOffs                                                                   int
+	dates, partial, unpaidNow, credit, extras, left, assumed, labels, beside, skipped []string
+	cutOffs                                                                           int
 }
 
 // ReadSpreadsheet understands the workbook or says why it can't.
@@ -359,6 +359,9 @@ func (r *sheetReader) unit(code string) {
 			}
 		}
 		r.out.Months[i].Units = append(r.out.Months[i].Units, um)
+	}
+	if line := r.sheets[latest].rows[code]; line.metered && line.cell("J").Text == "" && !isDay(line.cell("J")) && line.cell("J").Number > 0 {
+		r.extras = append(r.extras, fmt.Sprintf("%s %s", u.Code, pesos(line.cell("J").Number)))
 	}
 	if excess >= 1 {
 		r.credit = append(r.credit, fmt.Sprintf("%s %s", u.Code, pesos(excess)))
@@ -682,6 +685,7 @@ func (r *sheetReader) notes() {
 	list(r.assumed, "Some old unpaid rent has no amount in the sheet, so it counts the unit's rent now: %s.")
 	list(r.beside, "These may be unpaid rent, but it isn't clear, so they were left out: %s.")
 	list(r.skipped, "Not on every sheet, so left out. Add them as units if you still rent them out: %s.")
+	list(r.extras, "An amount is written beside the rent, but it isn't counted. If they pay it every month, add it as the unit's extra charge: %s.")
 	list(r.credit, "Paid more than the rent due at some point. Nothing is kept as an advance: %s.")
 	for i := 1; i < len(r.sheets); i++ {
 		if slices.Equal(r.sheets[i].bills, r.sheets[i-1].bills) {

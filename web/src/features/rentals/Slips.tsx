@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { t } from '../../i18n';
-import { isBilled, isCurrent, missing, sections, type OverdueItem, type Row } from './book';
+import { isBilled, isCurrent, missing, round2, sections, type OverdueItem, type Row } from './book';
 import { useDesk } from './desk';
 import { NoMeters, NoUnits } from './dialogs';
 import { Choice, Icon } from './ui';
@@ -96,6 +96,7 @@ export function Slips() {
   );
 }
 
+const toPay = 'Amount to be paid to me (P)';
 /** `first` of its floor on the page, so it starts a row. */
 function Slip({ row: r, first }: { row: Row; first: boolean }) {
   const { month } = useDesk();
@@ -103,6 +104,8 @@ function Slip({ row: r, first }: { row: Row; first: boolean }) {
   const read = um.present !== null;
   const owed = (kind: string) => [...r.overdue, ...r.due].filter((o) => o.kind === kind && isCurrent(r, o));
   const when = (o: OverdueItem) => o.month.replace(' ', '');
+  // Paid ahead, or since: what's still to pay is what the slip asks for.
+  const paid = round2(um.water_charge.paid + um.water_charge.credit);
   const lines: [string, string | number][] = [
     ['Unit #', unit.code],
     ['Period Covered', month.label],
@@ -110,14 +113,15 @@ function Slip({ row: r, first }: { row: Row; first: boolean }) {
     ['Previous Meter Reading', um.previous + um.before],
     ['Total Usage (cu. m.)', read ? um.billed_usage : ''],
     ['Price Rate (P / cu. m.)', month.rate.toFixed(2)],
-    ['Amount to be paid to me (P)', read ? um.water_charge.due.toFixed(2) : ''],
+    ...(paid >= 1 && read ? [['Already Paid (P)', paid.toFixed(2)] as [string, string]] : []),
+    [toPay, read ? um.water_charge.left.toFixed(2) : ''],
     ['Water O/Due', owed('water').map((o) => `P${o.left} ${when(o)}${o.note && ` ${o.note}`}`).join(' + ')],
     ['Rent Overdue', owed('rent').map((o) => `${when(o)}${o.note && ` (${o.note})`}`).join(', ')],
   ];
   return (
     <dl className={first ? 'slip first' : 'slip'}>
       {lines.map(([k, v]) => (
-        <div key={k}>
+        <div key={k} className={k === toPay ? 'to-pay' : undefined}>
           <dt>{k}</dt>
           <dd>{v}</dd>
         </div>

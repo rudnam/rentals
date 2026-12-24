@@ -38,8 +38,8 @@ const typed = (text: string, n: number) => text.slice(0, Math.max(0, n));
 const scenes: Scene[] = [
   {
     title: () => t('When someone pays'),
-    text: () => t('On Home, tap “{button}”. Choose who paid, then which one they paid.', { button: t('Record a payment') }),
-    steps: [900, 300, 900, 300, 900, 300, 2400],
+    text: () => t('On Home, tap “{button}”. Choose who paid and type how much. The app works out what it pays for.', { button: t('Record a payment') }),
+    steps: [900, 300, 900, 300, 700, 130, 130, 130, 130, 500, 2600],
     draw: (s) => (
       <>
         <div className={on('btn main', s === 1 && 'tap')} style={{ top: 44 }}>
@@ -50,20 +50,19 @@ const scenes: Scene[] = [
           <strong>BA-3B</strong>
           <span className="due">₱7,500</span>
         </div>
-        <div className={on('bit', s < 4 && 'off', s === 5 && 'tap', s > 5 && 'picked')} style={{ top: 192 }}>
-          <span>
+        <div className={on('bit', s < 4 && 'off', s > 9 && 'picked')} style={{ top: 192, height: 72 }}>
+          <span className="who">
             {t('Rent')}, {months[1]}
+            {s > 9 && (
+              <span className="status paid">
+                <Icon name="check" />
+                {t('Paid')}
+              </span>
+            )}
           </span>
-          {s > 5 ? (
-            <span className="status paid">
-              <Icon name="check" />
-              {t('Paid')}
-            </span>
-          ) : (
-            <strong>₱7,500</strong>
-          )}
+          <span className={on('box', s < 10 && 'here')}>{typed('₱7500', s > 4 ? s - 3 : 0)}</span>
         </div>
-        <Hand {...[{ x: 190, y: 200 }, { x: 190, y: 72, tap: true }, { x: 150, y: 124 }, { x: 150, y: 124, tap: true }, { x: 150, y: 206 }, { x: 150, y: 206, tap: true }, { x: 230, y: 260, gone: true }][s]} />
+        <Hand {...(s < 4 ? [{ x: 190, y: 200 }, { x: 190, y: 72, tap: true }, { x: 150, y: 124 }, { x: 150, y: 124, tap: true }][s] : { x: 230, y: 260, gone: true })} />
       </>
     ),
   },
