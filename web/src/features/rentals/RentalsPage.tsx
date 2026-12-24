@@ -312,7 +312,7 @@ function FirstMonth({ account, notices }: { account: Account; notices: ReactNode
       {!account.owner &&
         account.access?.owners.map((o) => (
           <div key={o.id} className="no-sheet">
-            <span className="email">{o.email} lets you open their records</span>
+            <span className="email">{o.email} made you an admin</span>
             <button type="button" className="btn" onClick={() => account.onOpen(o)}>
               Open
             </button>

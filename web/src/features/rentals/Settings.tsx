@@ -134,9 +134,9 @@ function Sharing({ account, access }: { account: Account; access: Access }) {
   return (
     <section>
       <div className="section-head">
-        <h2>People who can help</h2>
+        <h2>Admins</h2>
       </div>
-      <p className="muted about">They sign in with their own account, and can see and change your records.</p>
+      <p className="muted about">An admin signs in with their own account, and can see and change all your records.</p>
       {access.helpers.map((email) => (
         <div key={email} className="item">
           <span className="email">{email}</span>
@@ -147,11 +147,11 @@ function Sharing({ account, access }: { account: Account; access: Access }) {
       ))}
       <button type="button" className="btn quiet add" onClick={() => ask(<HelperDialog onDone={account.setAccess} />)}>
         <Icon name="plus" />
-        Add a person
+        Add an admin
       </button>
       {access.owners.map((o) => (
         <div key={o.id} className="item">
-          <span className="email">{o.email} lets you open their records</span>
+          <span className="email">{o.email} made you an admin</span>
           <button type="button" className="btn" onClick={() => account.onOpen(o)}>
             Open
           </button>
@@ -163,7 +163,7 @@ function Sharing({ account, access }: { account: Account; access: Access }) {
 
 function HelperDialog({ onDone }: { onDone: (a: Access) => void }) {
   return (
-    <DialogForm title="Add a person" save="Let them in" onSave={async (v) => onDone(await api.addHelper(v.email))}>
+    <DialogForm title="Add an admin" save="Add admin" onSave={async (v) => onDone(await api.addHelper(v.email))}>
       <p className="muted">They’ll be able to see and change everything in your records. They can’t change your password, and you can remove them at any time.</p>
       <div className="fields">
         <Field wide label="Their email address" name="email" type="email" required maxLength={254} />
@@ -174,7 +174,7 @@ function HelperDialog({ onDone }: { onDone: (a: Access) => void }) {
 
 function RemoveHelperDialog({ email, onDone }: { email: string; onDone: (a: Access) => void }) {
   return (
-    <DialogForm title="Remove this person?" save="Remove" onSave={async () => onDone(await api.removeHelper(email))}>
+    <DialogForm title="Remove this admin?" save="Remove admin" onSave={async () => onDone(await api.removeHelper(email))}>
       <p className="muted">{email} won’t be able to open your records any more.</p>
     </DialogForm>
   );

@@ -275,7 +275,7 @@ test('light or dark is kept, and otherwise follows the device', async ({ page })
   await expect.poll(background).toBe(dark);
 });
 
-test('someone let in opens the records from their own account', async ({ page, browser }) => {
+test('an admin opens the records from their own account', async ({ page, browser }) => {
   const other = await browser.newContext({ baseURL: test.info().project.use.baseURL });
   const helper = await other.newPage();
   const helperEmail = await signUp(helper);
@@ -283,14 +283,14 @@ test('someone let in opens the records from their own account', async ({ page, b
   await page.locator('input[type=file]').setInputFiles(`${__dirname}/files/water.xlsx`);
   await expect(page.getByRole('heading', { name: '1 unit still owes January rent' })).toBeVisible();
   await section(page, 'Settings');
-  await page.getByRole('button', { name: 'Add a person' }).click();
+  await page.getByRole('button', { name: 'Add an admin' }).click();
   await page.getByLabel('Their email address').fill(helperEmail);
-  await page.getByRole('button', { name: 'Let them in' }).click();
+  await page.getByRole('button', { name: 'Add admin' }).click();
   await expect(page.getByRole('button', { name: `Remove ${helperEmail}` })).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('desktop-people.png'), fullPage: true });
+  await page.screenshot({ path: test.info().outputPath('desktop-admins.png'), fullPage: true });
 
   await helper.reload();
-  await expect(helper.getByText(`${ownerEmail} lets you open their records`)).toBeVisible();
+  await expect(helper.getByText(`${ownerEmail} made you an admin`)).toBeVisible();
   await helper.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(helper.getByRole('heading', { name: '1 unit still owes January rent' })).toBeVisible();
   await expect(helper.getByRole('note')).toContainText(ownerEmail);
@@ -299,7 +299,7 @@ test('someone let in opens the records from their own account', async ({ page, b
   await expect(helper.getByRole('heading', { name: 'Bring in your spreadsheet' })).toBeVisible();
 
   await page.getByRole('button', { name: `Remove ${helperEmail}` }).click();
-  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove admin' }).click();
   await expect(page.getByRole('button', { name: `Remove ${helperEmail}` })).toBeHidden();
   await helper.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(helper.getByRole('alert')).toContainText('You can no longer open this account.');
