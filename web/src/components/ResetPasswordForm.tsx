@@ -43,7 +43,7 @@ export function ResetPasswordForm({ token, onDone, onCancel }: { token: string; 
           {error}
         </p>
       )}
-      <button type="submit" disabled={busy || !token}>
+      <button type="submit" disabled={busy || !token} aria-busy={busy}>
         {t('Save password')}
       </button>
       <button type="button" className="link" onClick={onCancel}>

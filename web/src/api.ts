@@ -45,6 +45,15 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return data as T;
 }
 
+// What the first screen needs, asked for before it's shown.
+let earlyBook: Promise<Book> | null = null;
+let options: Promise<AuthOptions> | null = null;
+/** Asks for the records at once, for someone who was signed in last time. */
+export function bookSoon() {
+  earlyBook = request<Book>('GET', '/api/rentals/book');
+  earlyBook.catch(() => (earlyBook = null)); // signed out since, or no signal: ask again when it's needed
+}
+
 /** One change to the book, e.g. ['DELETE', '/payments/3']; README lists them. */
 export type BookChange = [method: 'POST' | 'PUT' | 'DELETE', path: string, input?: unknown];
 
@@ -53,7 +62,11 @@ export const api = {
   signUp: (email: string, password: string) => request<Me>('POST', '/api/signup', { email, password }),
   signIn: (email: string, password: string) => request<Me>('POST', '/api/login', { email, password }),
   signOut: () => request<void>('POST', '/api/logout'),
-  authOptions: () => request<AuthOptions>('GET', '/api/auth/options'),
+  authOptions: () =>
+    (options ??= request<AuthOptions>('GET', '/api/auth/options').catch((err) => {
+      options = null;
+      throw err;
+    })),
   resendConfirmation: () => request<void>('POST', '/api/verify-email'),
   forgotPassword: (email: string) => request<void>('POST', '/api/password/forgot', { email }),
   resetPassword: (token: string, password: string) => request<Me>('POST', '/api/password/reset', { token, password }),
@@ -62,7 +75,11 @@ export const api = {
   addHelper: (email: string) => request<Access>('POST', '/api/access', { email }),
   removeHelper: (email: string) => request<Access>('DELETE', '/api/access', { email }),
 
-  book: () => request<Book>('GET', '/api/rentals/book'),
+  book: () => {
+    const early = owner === null ? earlyBook : null;
+    earlyBook = null;
+    return early ?? request<Book>('GET', '/api/rentals/book');
+  },
   /** Every change to the book answers with the whole book after it. */
   changeBook: ([method, path, input]: BookChange) => request<Book>(method, `/api/rentals${path}`, input),
   exportLink: () => `/api/rentals/export${owner === null ? '' : `?account=${owner}`}`,

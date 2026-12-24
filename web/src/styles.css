@@ -20,6 +20,8 @@
   --ok: light-dark(#1b4b7a, #9cc7f2);
   --paid: light-dark(#dfeaf5, #1c3046);
   --owes: light-dark(#fdeedb, #3b2a16);
+  --bone: light-dark(#d9e1ea, #1d2632);
+  --shine: light-dark(#f3f6fa, #324052);
   --radius: 8px;
   --space: 16px;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -86,6 +88,25 @@ a.button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
 .google-mark { width: 18px; height: 18px; flex: none; }
 .or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 0.875rem; }
 .or::before, .or::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
+
+/* Where something is still loading: its shape, with one light passing over
+   all of them together. */
+.bone {
+  display: block; max-width: 100%; flex: none; border-radius: 6px; background: var(--bone) fixed;
+  background-image: linear-gradient(100deg, transparent 35%, var(--shine) 50%, transparent 65%);
+  background-size: 200% 100%; animation: shine 1.6s linear var(--at, 0ms) infinite;
+}
+@keyframes shine { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+.google-soon { height: 46px; border-radius: var(--radius); }
+.unseen { position: absolute; width: 1px; height: 1px; margin: -1px !important; overflow: hidden; clip-path: inset(50%); }
+
+/* A button at work, once it takes long enough to wonder. */
+button[aria-busy='true'] { position: relative; overflow: hidden; }
+button[aria-busy='true']::after {
+  content: ''; position: absolute; inset: 0; translate: -100% 0; animation: pass 1.2s ease-in-out 0.25s infinite;
+  background: linear-gradient(90deg, transparent, color-mix(in oklab, currentColor, transparent 65%), transparent);
+}
+@keyframes pass { to { translate: 100% 0; } }
 
 /* Messages above the page: a confirmed email, a link to open. */
 .notice { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius); padding: 10px 14px; margin: 0; }

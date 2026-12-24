@@ -305,7 +305,7 @@ export function DialogForm(props: {
         </p>
       )}
       <div className="dialog-buttons">
-        <button className="btn main" disabled={busy}>
+        <button className="btn main" disabled={busy} aria-busy={busy}>
           {props.save}
         </button>
         {props.cancel !== null && (

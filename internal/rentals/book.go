@@ -36,6 +36,11 @@ type book struct {
 	monthRows   map[[2]int64]ListUnitMonthsRow // by period and unit
 	paid        map[int64]float64              // by overdue item
 	ahead       map[payer]float64              // paid too much so far, while months are worked out
+
+	// The same payments and overdue items by where each month looks for them.
+	monthPayments map[[2]int64][]Payment // by period and unit, not those for overdue items
+	unitOverdue   map[int64][]ListOverdueItemsRow
+	overduePaidOn map[int64]string // the last payment's date
 }
 
 // payer is a tenant's rent or water.
@@ -54,6 +59,10 @@ func loadBook(ctx context.Context, q *Queries, userID int64) (*book, error) {
 		monthRows:   map[[2]int64]ListUnitMonthsRow{},
 		paid:        map[int64]float64{},
 		ahead:       map[payer]float64{},
+
+		monthPayments: map[[2]int64][]Payment{},
+		unitOverdue:   map[int64][]ListOverdueItemsRow{},
+		overduePaidOn: map[int64]string{},
 	}
 	b.Properties, b.Units, b.Tenancies = []Property{}, []Unit{}, []Tenancy{}
 	b.Months, b.Overdue, b.Payments = []Month{}, []OverdueItem{}, []Payment{}
@@ -102,6 +111,7 @@ func loadBook(ctx context.Context, q *Queries, userID int64) (*book, error) {
 	}
 	for _, r := range overdue {
 		b.overdueRows[r.ID] = r
+		b.unitOverdue[r.UnitID] = append(b.unitOverdue[r.UnitID], r)
 	}
 	payments, err := q.ListPayments(ctx, userID)
 	if err != nil {
@@ -121,7 +131,11 @@ func loadBook(ctx context.Context, q *Queries, userID int64) (*book, error) {
 		}
 		if r.OverdueID.Valid {
 			b.paid[r.OverdueID.Int64] += r.Amount
+			b.overduePaidOn[r.OverdueID.Int64] = r.PaidOn
 			p.OverdueMonth = b.overdueRows[r.OverdueID.Int64].PeriodLabel
+		} else {
+			at := [2]int64{r.PeriodID, r.UnitID}
+			b.monthPayments[at] = append(b.monthPayments[at], p)
 		}
 		b.Payments = append(b.Payments, p)
 	}
@@ -229,10 +243,11 @@ func (b *book) loadMonths(ctx context.Context, q *Queries, userID int64) error {
 
 // charge works out what the unit's tenant owes for the month.
 func (b *book) charge(m *Month, um *UnitMonth, rate float64) {
+	payments := b.monthPayments[[2]int64{m.ID, um.UnitID}]
 	if um.TenancyID == nil {
 		// Vacant: show what the tenant who left had paid. Short stays: all of it.
-		for _, p := range b.Payments {
-			if p.UnitID == um.UnitID && p.MonthID == m.ID && p.OverdueID == nil && p.Kind != kindDeposit && !(um.ShortStays && p.TenancyID != nil) {
+		for _, p := range payments {
+			if p.Kind != kindDeposit && !(um.ShortStays && p.TenancyID != nil) {
 				c := &um.RentCharge
 				if p.Kind == kindWater {
 					c = &um.WaterCharge
@@ -260,8 +275,8 @@ func (b *book) charge(m *Month, um *UnitMonth, rate float64) {
 		um.RentCharge.Due = t.FirstRent.Float64
 	}
 	for kind, c := range map[string]*Charge{kindWater: &um.WaterCharge, kindRent: &um.RentCharge} {
-		for _, p := range b.Payments {
-			if p.UnitID == um.UnitID && p.MonthID == m.ID && p.OverdueID == nil && p.Kind == kind && same(p.TenancyID, um.TenancyID) {
+		for _, p := range payments {
+			if p.Kind == kind && same(p.TenancyID, um.TenancyID) {
 				c.Paid += p.Amount
 				c.PaidOn = p.PaidOn
 			}
@@ -280,16 +295,14 @@ func (b *book) charge(m *Month, um *UnitMonth, rate float64) {
 			continue
 		}
 		carried := false
-		for _, o := range b.overdueRows {
+		for _, o := range b.unitOverdue[um.UnitID] {
 			if carriedFrom(o, m, um, kind) {
 				if !carried {
 					carried, c.Left = true, 0
 				}
 				c.Left = round2(c.Left + b.overdueLeft(o.ID))
-				for _, p := range b.Payments {
-					if p.OverdueID != nil && *p.OverdueID == o.ID {
-						c.PaidOn = p.PaidOn
-					}
+				if on, ok := b.overduePaidOn[o.ID]; ok {
+					c.PaidOn = on
 				}
 			}
 		}

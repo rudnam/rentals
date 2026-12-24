@@ -19,7 +19,7 @@ export function AuthForm({
   const [error, setError] = useState(notice && !notice.ok ? notice.message : '');
   const [status, setStatus] = useState(notice?.ok ? notice.message : '');
   const [busy, setBusy] = useState(false);
-  const [google, setGoogle] = useState(false);
+  const [google, setGoogle] = useState<boolean | null>(null); // null: not known yet
   const [reset, setReset] = useState(false);
 
   useEffect(() => {
@@ -29,7 +29,7 @@ export function AuthForm({
         setGoogle(o.google);
         setReset(!!o.reset);
       })
-      .catch(() => {}); // the email form still works
+      .catch(() => setGoogle(false)); // the email form still works
   }, []);
 
   async function submit(e: FormEvent) {
@@ -78,7 +78,7 @@ export function AuthForm({
             {error}
           </p>
         )}
-        <button type="submit" disabled={busy}>
+        <button type="submit" disabled={busy} aria-busy={busy}>
           {status ? t('Send again') : t('Send link')}
         </button>
         <button type="button" className="link" onClick={() => switchTo('sign-in')}>
@@ -94,6 +94,14 @@ export function AuthForm({
         <p role="status" className="notice">
           {status}
         </p>
+      )}
+      {google === null && (
+        <>
+          <span className="bone google-soon" />
+          <div className="or" aria-hidden="true">
+            {t('or')}
+          </div>
+        </>
       )}
       {google && (
         <>
@@ -135,7 +143,7 @@ export function AuthForm({
           {error}
         </p>
       )}
-      <button type="submit" disabled={busy}>
+      <button type="submit" disabled={busy} aria-busy={busy}>
         {signingIn ? t('Sign in') : t('Create account')}
       </button>
       {signingIn && reset && (

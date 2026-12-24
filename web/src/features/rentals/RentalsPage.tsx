@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type TouchEvent } from 'react';
 import { api, errorMessage, type BookChange } from '../../api';
-import { t, type Key } from '../../i18n';
+import { t } from '../../i18n';
 import { navigate, useRoute } from '../../router';
 import { datesLabel, monthFor, monthLabel, nextDates, nextMonth, rowsOf, startsItself, unclosed, type Book } from './book';
 import { DeskContext, useDesk, type Desk, type UnitsList, type View } from './desk';
@@ -13,19 +13,12 @@ import './rentals.css';
 import { Settings, type Account } from './Settings';
 import { SidebarEdge, useSidebar } from './SidebarEdge';
 import { Slips } from './Slips';
-import { DialogForm, Icon, Modal, type IconName } from './ui';
+import { Nav, viewOf } from './Nav';
+import { Skeleton } from './Skeleton';
+import { DialogForm, Icon, Modal } from './ui';
 import { UnitPane } from './UnitPane';
 import { Units } from './Units';
 import { Water } from './Water';
-
-const views: [View, Key][] = [
-  ['home', 'Home'],
-  ['units', 'Units'],
-  ['water', 'Water'],
-  ['history', 'History'],
-  ['slips', 'Slips'],
-  ['settings', 'Settings'],
-];
 
 interface Toast {
   text: string;
@@ -40,6 +33,7 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
   const [monthId, setMonthId] = useState<number | null>(null); // null: the latest
   const [slide, setSlide] = useState('');
   const [dialog, setDialog] = useState<ReactNode>(null);
+  const [saving, setSaving] = useState(0); // changes on their way
   const [toast, setToast] = useState<Toast | null>(null);
   const [list, setList] = useState<UnitsList>({ filter: 'all', sort: 'unit', up: false, property: 0, find: '' });
   const entering: Desk['entering'] = useRef(null);
@@ -105,7 +99,7 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const view = views.find(([v]) => v === route.page)?.[0] ?? 'home';
+  const view = viewOf(route.page);
   // Unless a month was chosen, each screen shows the one it's about.
   const chosen = useRef(false);
   const given = useRef(false); // the screen was opened at a month of its own
@@ -147,34 +141,38 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
     return () => removeEventListener('keydown', key);
   });
 
+  if (!book && !failed) return <Skeleton />;
   if (!book) {
     return (
       <div className="page">
-        {failed ? (
-          <p role="alert" className="error">
-            {failed}{' '}
-            <button className="link" onClick={load}>
-              {t('Try again')}
-            </button>{' '}
-            {account.owner && (
-              <button className="link" onClick={() => account.onOpen(null)}>
-                {t('Back to my account')}
-              </button>
-            )}
-          </p>
-        ) : (
-          <p className="muted">{t('Loading…')}</p>
-        )}
+        <p role="alert" className="error">
+          {failed}{' '}
+          <button
+            className="link"
+            onClick={() => {
+              setFailed('');
+              load();
+            }}
+          >
+            {t('Try again')}
+          </button>{' '}
+          {account.owner && (
+            <button className="link" onClick={() => account.onOpen(null)}>
+              {t('Back to my account')}
+            </button>
+          )}
+        </p>
       </div>
     );
   }
 
   const save: Desk['save'] = async (change, done, undo) => {
     let before = book;
+    setSaving((n) => n + 1);
     const after = await enqueue((b) => {
       before = b!;
       return api.changeBook(typeof change === 'function' ? change(b!) : change);
-    });
+    }).finally(() => setSaving((n) => n - 1));
     if (done) setToast({ text: done, undo: undo && (() => void takeBack(undo(before, after))) });
     return after;
   };
@@ -265,21 +263,7 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
   return (
     <DeskContext value={desk}>
       <div className={row ? 'desk with-pane' : 'desk'} style={sidebar ? ({ '--side': `${sidebar}px` } as CSSProperties) : undefined}>
-        <aside className="no-print">
-          <b className="name">{t('Rentals')}</b>
-          <nav aria-label={t('Sections')}>
-            {views.map(([v, label]) => (
-              <button key={v} type="button" className={v} aria-current={v === view ? 'page' : undefined} onClick={() => desk.go(v)}>
-                <Icon name={v as IconName} />
-                {t(label)}
-              </button>
-            ))}
-            <button type="button" className="help" aria-haspopup="dialog" onClick={() => setDialog(<HowTo />)}>
-              <Icon name="help" />
-              {t('How to use')}
-            </button>
-          </nav>
-        </aside>
+        <Nav view={view} onGo={desk.go} onHelp={() => setDialog(<HowTo />)} />
         <SidebarEdge width={sidebar} onResize={setSidebar} />
         <main ref={main} {...swipe(hop, view !== 'settings')}>
           {view !== 'settings' && (
@@ -316,6 +300,7 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
           </div>
         </main>
         <Pane>{row && <UnitPane row={row} />}</Pane>
+        {saving > 0 && !dialog && <i className="saving no-print" />}
         {dialog && <Modal onClose={() => setDialog(null)}>{dialog}</Modal>}
         <div className={toast ? 'toast on no-print' : 'toast no-print'} role="status">
           {toast && (
