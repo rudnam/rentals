@@ -27,17 +27,17 @@ export function Home() {
   const { book, month, rows, current, ask, go, goMonth, open, setList, enter, startNext } = useDesk();
   const task = nextTask(book, month, rows);
   const paid = book.payments.filter((p) => p.month_id === month.id);
-  const rentGot = sum(paid.filter((p) => p.kind === 'rent' && p.overdue_id === null), (p) => p.amount);
+  // Money ahead isn't part of it: it would hide what others still owe.
+  const got = (list: Row[], of: 'rent_charge' | 'water_charge') => sum(list, (r) => r.um[of].due - r.um[of].left);
   const renters = rows.filter(paysRent);
+  const rentGot = got(renters, 'rent_charge');
   const unpaid = renters.filter((r) => r.um.rent_charge.left);
-  // Until this month's water is billed, last month's is what's coming in.
+  // Until this month's water is billed, last month's is what's coming in, and
+  // both are until last month's is late.
   const last = collectingLast(book, month);
-  const waterMonth = last ?? month;
-  const waterRows = (last ? rowsOf(book, last) : rows).filter(isBilled);
-  const waterGot = sum(
-    book.payments.filter((p) => p.kind === 'water' && (p.overdue_id === null ? p.month_id === waterMonth.id : p.overdue_month === waterMonth.name)),
-    (p) => p.amount,
-  );
+  const before = last ?? (current && rows.some((r) => r.due.length) ? book.months.at(-2) : undefined);
+  const waterRows = [...(before ? rowsOf(book, before) : []), ...(last ? [] : rows)].filter(isBilled);
+  const waterGot = got(waterRows, 'water_charge');
   const waterDue = sum(waterRows, (r) => r.um.water_charge.due);
   const owing = rows.filter((r) => r.owed);
   const latest = [...paid].sort(newestFirst).slice(0, 5);
@@ -49,7 +49,8 @@ export function Home() {
     setList({ filter: 'all', sort: 'unit', up: false, property: 0, find: '', ...l });
     go('units');
   }
-  function start(to: Task['to']) {
+  function start({ to, unit, month: at }: Task) {
+    if (at) goMonth(at.id);
     switch (to) {
       case 'latest':
         return goMonth(book.months.at(-1)!.id);
@@ -61,8 +62,10 @@ export function Home() {
         return see({ filter: 'water' });
       case 'slips':
         return go('slips');
+      case undefined:
+        return;
       default:
-        enter(to);
+        enter({ at: to, unit });
     }
   }
 
@@ -87,9 +90,16 @@ export function Home() {
         </section>
         <div className="column">
           <section className="next">
-            <button type="button" className="btn main full" onClick={() => start(task.to)}>
-              {task.title}
-            </button>
+            {task.to ? (
+              <button type="button" className="btn main full" onClick={() => start(task)}>
+                {task.title}
+              </button>
+            ) : (
+              <p className="all-done">
+                <Icon name="check" />
+                {task.title}
+              </p>
+            )}
             <p className="muted task-note">{task.note}</p>
             {current && (
               <button type="button" className="btn full" onClick={() => ask(<PaymentDialog />)}>
@@ -216,7 +226,7 @@ function UnitTile({ row: r }: { row: Row }) {
       ? ['owes', t(c.paid + c.credit ? '{amount} left' : '{amount} due', { amount: peso(c.left) })]
       : c.due
         ? ['', c.paid_on ? t('Paid {date}', { date: shortDate(c.paid_on) }) : t('Paid')]
-        : ['plain', t('No rent set')];
+        : ['plain', r.um.rent ? t('New tenant') : t('No rent set')];
   return (
     <button type="button" className={`tile ${kind}`} data-unit={r.unit.id} aria-pressed={r.unit.id === selected} onClick={() => open(r.unit.id)}>
       <strong>{r.unit.code}</strong>

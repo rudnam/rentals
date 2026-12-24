@@ -15,19 +15,27 @@ export interface UnitsList {
   find: string;
 }
 
+/** Where to go on the Water page: a unit's reading, or the first one that's empty. */
+export interface Entering {
+  at: 'meters' | 'bills';
+  unit?: number;
+}
+
 export interface Desk {
   book: Book;
   /** The month on screen, and whether it's the latest: the only one that can change. */
   month: Month;
   current: boolean;
+  /** Whether its readings and bills can: they often come in after the next month has started. */
+  waterOpen: boolean;
   rows: Row[];
   selected: number | null;
   list: UnitsList;
   setList: (l: Partial<UnitsList>) => void;
   startNext: () => void;
   /** Opens Water at the first reading or bill still to enter. */
-  enter: (what: 'meters' | 'bills') => void;
-  entering: MutableRefObject<'meters' | 'bills' | null>;
+  enter: (what: Entering) => void;
+  entering: MutableRefObject<Entering | null>;
   go: (view: View) => void;
   goMonth: (id: number) => void;
   open: (unitId: number | null) => void;
@@ -41,6 +49,10 @@ export interface Desk {
   replace: (request: () => Promise<Book>, done: (b: Book) => string) => Promise<Book>;
   /** save for buttons outside a form: a refusal is shown at the bottom. */
   tap: Desk['save'];
+  /** Shows why something couldn't be done, at the bottom. */
+  fail: (err: unknown) => void;
+  /** While set, the phone's Back takes this step instead of closing the dialog. */
+  stepBack: MutableRefObject<(() => void) | null>;
 }
 /** A change, or how to make it from the book as it is when its turn comes. */
 export type Change = BookChange | ((book: Book) => BookChange);

@@ -128,6 +128,32 @@ export const hasMeter = (r: Row) => r.um.water !== 'own';
 export const isBilled = (r: Row) => r.um.water === 'billed' && !r.vacant;
 export const paysRent = (r: Row) => !r.vacant && r.um.rent_charge.due > 0;
 export const isLow = (um: UnitMonth) => um.present !== null && um.present < um.previous;
+/** High readings the owner has said are right, on this device. */
+const sureKey = 'rentals.sure';
+const readingKey = (month: Month, um: UnitMonth) => `${month.id} ${um.unit_id} ${um.present}`;
+const sure = (): string[] => {
+  try {
+    return JSON.parse(localStorage.getItem(sureKey) ?? '[]');
+  } catch {
+    return [];
+  }
+};
+export function setSure(month: Month, um: UnitMonth) {
+  try {
+    localStorage.setItem(sureKey, JSON.stringify([...sure(), readingKey(month, um)].slice(-50)));
+  } catch {
+    // Storage blocked: it asks again.
+  }
+}
+/** A unit's use last month, when there was one. */
+export const usedBefore = (book: Book, month: Month, unitId: number) =>
+  book.months[book.months.indexOf(month) - 1]?.units.find((u) => u.unit_id === unitId && u.present !== null)?.usage;
+/** A reading that looks mistyped: lower than the last, or far more used than last month. */
+export function odd(book: Book, month: Month, um: UnitMonth): 'low' | 'high' | undefined {
+  if (isLow(um)) return 'low';
+  const before = um.present !== null && um.usage >= 40 ? usedBefore(book, month, um.unit_id) : undefined;
+  return before !== undefined && um.usage > 4 * before && !sure().includes(readingKey(month, um)) ? 'high' : undefined;
+}
 /** Overdue items of who lives there now; the rest are a previous tenant's. */
 export const isCurrent = (r: Row, o: OverdueItem) => !r.vacant && o.tenancy_id === r.um.tenancy_id;
 
@@ -166,6 +192,14 @@ export function nextMonth(book: Book): MonthDates | undefined {
   return today() >= next.starts_on ? next : undefined;
 }
 
+/** The month before the latest, while its water isn't all in: another month would close it. */
+export function unclosed(book: Book): Month | undefined {
+  const before = book.months.at(-2);
+  return before && missing(before) ? before : undefined;
+}
+/** The month to start now without asking: its first day has come, and it closes nothing unfinished. */
+export const startsItself = (book: Book) => (unclosed(book) ? undefined : nextMonth(book));
+
 export const kindName = (k: Kind) => (k === 'rent' ? t('Rent') : k === 'water' ? t('Water') : t('Security deposit'));
 
 export interface Owing {
@@ -192,7 +226,7 @@ export function owing(book: Book, r: Row, month: Month): Owing[] {
   const deposit = book.tenancies.find((x) => x.id === r.um.tenancy_id)?.deposit_left ?? 0;
   return [
     ...rent('rent', monthLabel(month), r.um.rent_charge.left),
-    ...(next && !r.vacant ? rent('next', datesLabel(next), r.um.rent + r.um.extra) : []),
+    ...(next && !r.vacant ? rent('next', datesLabel(next), r.unit.rent + r.unit.extra) : []),
     ...items,
     ...(water > 0 ? [{ key: 'water', label: `${t('Water')}, ${monthText(month.name)}`, left: water, kind: 'water' as Kind }] : []),
     ...(deposit > 0 ? [{ key: 'deposit', label: kindName('deposit'), left: deposit, kind: 'deposit' as Kind }] : []),
@@ -257,39 +291,62 @@ export function finalWater(book: Book, r: Row, reading: number) {
 }
 
 export interface Task {
-  to: 'latest' | 'meters' | 'bills' | 'slips' | 'collect' | 'rent' | 'start';
+  /** None when there's nothing to do. */
+  to?: 'latest' | 'meters' | 'bills' | 'slips' | 'collect' | 'rent' | 'start';
   title: string;
   note: string;
+  /** The month it's in, when that's the one before. */
+  month?: Month;
+  unit?: number;
+}
+/** What's left to read or enter in the month, if anything. */
+function waterTask(book: Book, month: Month, rows: Row[]): Task | undefined {
+  for (const { unit, um } of rows.filter(isBilled)) {
+    const is = odd(book, month, um);
+    if (is) return { to: 'meters', unit: unit.id, title: t("Check {unit}'s reading", { unit: unit.code }), note: is === 'low' ? t('It is lower than last month') : t('It is much higher than last month') };
+  }
+  const { meters, unread, bills } = unfinished(month);
+  if (unread) return { to: 'meters', title: t('Read the meters'), note: t('{n} of {total} left', { n: unread, total: meters }) };
+  if (bills) return { to: 'bills', title: t('Enter the {company} bills', { company: book.water_provider }), note: t('{n} of {total} left', { n: bills, total: month.bills.length }) };
 }
 /** The next thing to do, in the order a month goes. */
 export function nextTask(book: Book, month: Month, rows: Row[]): Task {
   const latest = book.months.at(-1)!;
   if (month.id !== latest.id) return { to: 'latest', title: t('Go to the current month'), note: monthLabel(latest) };
+  // Last month's readings and bills can still be coming in.
+  const before = book.months.at(-2);
+  if (before && missing(before)) {
+    const task = waterTask(book, before, rowsOf(book, before));
+    if (task) return { ...task, note: `${monthLabel(before)}, ${task.note}`, month: before };
+  } else if (before && !before.slips_printed) {
+    const due = rows.flatMap((r) => r.due);
+    const paid = book.payments.some((p) => p.month_id === month.id && p.overdue_id !== null && p.overdue_month === before.name);
+    if (due.length && !paid) {
+      return { to: 'slips', title: t('Print the slips'), note: t('{month} bill, {what}', { month: before.name, what: count(rowsOf(book, before).filter(isBilled).length, 'unit') }), month: before };
+    }
+  }
   const billed = rows.filter(isBilled);
   if (billed.length) {
-    const low = rows.find((r) => isLow(r.um));
-    if (low) return { to: 'meters', title: t("Check {unit}'s reading", { unit: low.unit.code }), note: t('It is lower than last month') };
-    const { meters, unread, bills } = unfinished(month);
+    const strange = billed.some((r) => odd(book, month, r.um));
+    if (strange) return waterTask(book, month, rows)!;
     // The meters are read once the month is over; until then, last month's water comes in.
     const last = collectingLast(book, month);
     const due = rows.filter((r) => r.due.length).length;
     if (last && due && today() < month.ends_on) {
       return { to: 'collect', title: t('Collect water payments'), note: t('{month} bill, {what} left', { month: last.name, what: count(due, 'unit') }) };
     }
-    if (unread) return { to: 'meters', title: t('Read the meters'), note: t('{n} of {total} left', { n: unread, total: meters }) };
-    if (bills) return { to: 'bills', title: t('Enter the {company} bills', { company: book.water_provider }), note: t('{n} of {total} left', { n: bills, total: month.bills.length }) };
+    const water = waterTask(book, month, rows);
+    if (water) return water;
     if (!month.slips_printed) {
       return { to: 'slips', title: t('Print the slips'), note: t('All {n} are ready', { n: billed.length }) };
     }
-    const unpaid = billed.filter((r) => r.um.water_charge.left > 0).length;
-    if (unpaid && isISO(month.cut_off_on) && today() > month.cut_off_on) {
-      return { to: 'start', title: t('Start the next month'), note: t('Unpaid water can still be collected') };
-    }
+    const unpaid = billed.filter((r) => r.waterLeft > 0).length;
     if (unpaid) return { to: 'collect', title: t('Collect water payments'), note: t('{what} left', { what: count(unpaid, 'unit') }) };
   }
   const unpaid = rows.filter((r) => r.um.rent_charge.left > 0).length;
-  if (!billed.length && unpaid && today() <= month.ends_on) {
-    return { to: 'rent', title: t('Collect rent'), note: t('{what} left', { what: count(unpaid, 'unit') }) };
-  }
-  return { to: 'start', title: t('Start the next month'), note: billed.length ? t('All water payments are in') : datesLabel(nextDates(month)) };
+  if (unpaid) return { to: 'rent', title: t('Collect rent'), note: t('{what} left', { what: count(unpaid, 'unit') }) };
+  // Dates in old records can be free text, which nothing can start from.
+  const next = nextDates(month);
+  if (!isISO(month.starts_on) || today() >= next.starts_on) return { to: 'start', title: t('Start the next month'), note: datesLabel(next) };
+  return { title: t('All done for now'), note: t('The next month starts by itself on {date}.', { date: shortDate(next.starts_on) }) };
 }

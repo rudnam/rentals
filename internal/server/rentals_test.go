@@ -215,6 +215,55 @@ func TestOnePaymentForSeveralThings(t *testing.T) {
 	eq(t, "removed, owed for January", l.b.Overdue[0].Left, 6000.0)
 }
 
+// Rent for the new month can come before the old one's meters are read.
+func TestWaterFinishedAfterTheNextMonthStarts(t *testing.T) {
+	l := newLandlord(t, newClient(t, newTestServer(t)), "alice@example.com")
+	a, b := l.addUnit("1A", "billed", 6000, 100), l.addUnit("1B", "billed", 0, 50)
+	first := l.month().ID
+	l.ok("POST", "/payments", rentals.PaymentInput{UnitID: a, Kind: "rent", Next: &january, Items: []rentals.PaymentItem{{Kind: "rent"}}, Amount: 12000, PaidOn: "2026-12-11"})
+	eq(t, "nothing owed yet", len(l.b.Overdue), 0)
+	read := func(unit int64, previous, present float64) {
+		t.Helper()
+		l.ok("PUT", fmt.Sprintf("/units/%d/reading", unit), rentals.ReadingInput{Previous: previous, Present: &present, MonthID: &first})
+	}
+	bill := func(amount float64) {
+		t.Helper()
+		l.ok("PUT", fmt.Sprintf("/months/%d/bills", first), rentals.BillsInput{Bills: []rentals.WaterBill{{Name: "Main", Usage: 9, Amount: amount}}})
+	}
+	read(a, 100, 106)
+	read(b, 50, 53)
+	bill(450)
+	eq(t, "water to collect", len(l.b.Overdue), 2)
+	eq(t, "1A's", l.b.Overdue[0].Left+l.b.Overdue[1].Left, 450.0)
+	eq(t, "due by", l.b.Overdue[0].DueBy, january.CutOffOn)
+	eq(t, "January starts from", l.unit(l.month(), a).Previous, 106.0)
+	bill(900)
+	eq(t, "after correcting the bill", l.b.Overdue[0].Left+l.b.Overdue[1].Left, 900.0)
+	bill(0)
+	eq(t, "without the bill", len(l.b.Overdue), 0)
+
+	l.ok("POST", "/months", rentals.MonthInput{StartsOn: "2027-01-11", EndsOn: "2027-02-10", CutOffOn: "2027-02-19"})
+	l.refused(400, "PUT", fmt.Sprintf("/months/%d/bills", first), rentals.BillsInput{Bills: []rentals.WaterBill{{Name: "Main", Amount: 1}}})
+}
+
+func TestRentChangesAndLateMoveIns(t *testing.T) {
+	l := newLandlord(t, newClient(t, newTestServer(t)), "alice@example.com")
+	a := l.addUnit("1A", "own", 5000, 0)
+	raise := rentals.UnitInput{Code: "1A", PropertyID: l.b.Properties[0].ID, Water: "own", Rent: 5500}
+	l.ok("POST", "/payments", rentals.PaymentInput{UnitID: a, Kind: "rent", Amount: 5000, PaidOn: "2026-12-01"})
+	l.ok("PUT", fmt.Sprintf("/units/%d", a), raise)
+	eq(t, "left of the paid month", l.unit(l.month(), a).RentCharge.Left, 0.0)
+	eq(t, "the unit's rent", l.b.Units[0].Rent, 5500.0)
+
+	// Someone who comes after the month has ended owes nothing for it.
+	l.ok("POST", fmt.Sprintf("/units/%d/move-out", a), rentals.MoveOutInput{Date: "2026-12-12"})
+	l.ok("POST", fmt.Sprintf("/units/%d/move-in", a), rentals.MoveInInput{Date: "2026-12-15", Rent: 5500})
+	eq(t, "a late mover's rent", l.unit(l.month(), a).RentCharge.Due, 0.0)
+	l.ok("POST", "/months", january)
+	eq(t, "nothing carried over", len(l.b.Overdue), 0)
+	eq(t, "next month's rent", l.unit(l.month(), a).RentCharge.Due, 5500.0)
+}
+
 func TestDepositPaidWithTheFirstRent(t *testing.T) {
 	l := newLandlord(t, newClient(t, newTestServer(t)), "alice@example.com")
 	l.ok("POST", "/units", rentals.UnitInput{Code: "2C", PropertyID: l.b.Properties[0].ID, Water: "own", Vacant: true})

@@ -68,25 +68,20 @@ const scenes: Scene[] = [
   },
   {
     title: () => t('When a new month begins'),
-    text: () => t('Tap the arrow beside the dates.'),
-    steps: [1000, 300, 1100, 2400],
+    text: () => t('It starts by itself. Present readings become “was”, and what’s unpaid moves to “Owed from before”. The arrows show other months.'),
+    steps: [1500, 900, 900, 2600],
     draw: (s) => (
       <>
-        <div className="bit" style={{ top: 78, height: 72 }}>
+        <div className="bit" style={{ top: 58, height: 72 }}>
           <strong className="swap">
-            <span className={on(s > 1 && 'before')}>{months[0]}</span>
-            <span className={on(s < 2 && 'after')}>{months[1]}</span>
+            <span className={on(s > 0 && 'before')}>{months[0]}</span>
+            <span className={on(s < 1 && 'after')}>{months[1]}</span>
           </strong>
-          <span className={on('arrow', s > 1 && 'grey', s === 1 && 'tap')}>
-            <Icon name="next" />
-          </span>
         </div>
-        <div className={on('bit dark', s < 2 && 'off')} style={{ top: 166, height: 50 }}>
+        <WaterLine top={150} name="BA-1A" note={t('was {n}', { n: s < 2 ? 120 : 126 })} value={s < 2 ? '126' : ''} here={s > 1} />
+        <div className={on('bit dark', s < 1 && 'off')} style={{ top: 236, height: 50 }}>
           <span>{t('{dates} started', { dates: months[1] })}</span>
         </div>
-        <span className="arrow-hand">
-          <Hand {...[{ x: -90, y: 224 }, { x: 0, y: 95, tap: true }, { x: 0, y: 95, gone: true }, { x: 0, y: 95, gone: true }][s]} />
-        </span>
       </>
     ),
   },

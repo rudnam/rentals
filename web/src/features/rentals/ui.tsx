@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react';
-import { errorMessage } from '../../api';
+import { ApiError, errorMessage } from '../../api';
 import { t } from '../../i18n';
 import { useDesk } from './desk';
 
@@ -68,52 +68,112 @@ export function toNumber(s: string): number | null {
   return s.trim() === '' || !Number.isFinite(n) || n < 0 ? null : n;
 }
 
+/** What's typed but not saved yet, by field: it survives leaving the screen. */
+interface Unsaved {
+  text: string;
+  /** Clears the box that shows it, when that isn't the one it was typed in. */
+  saved?: () => void;
+}
+const unsaved = new Map<string, Unsaved>();
+
 /**
  * A number that saves itself shortly after typing stops, or on leaving it.
+ * What can't be saved stays, marked; without a signal it keeps trying.
  * Text rather than type=number, whose value scrolling would change.
  */
 export function NumberInput({
+  field,
   value,
   onSave,
   clearable,
   ...rest
-}: { value: number | null; onSave: (n: number | null) => Promise<unknown>; clearable?: boolean } & Omit<
+}: { field: string; value: number | null; onSave: (n: number | null) => Promise<unknown>; clearable?: boolean } & Omit<
   InputHTMLAttributes<HTMLInputElement>,
   'value' | 'onChange'
 >) {
-  const [draft, setDraft] = useState<string | null>(null);
+  const { fail } = useDesk();
+  const [draft, setDraft] = useState<string | null>(() => unsaved.get(field)?.text ?? null);
+  const [bad, setBad] = useState(draft !== null);
+  const input = useRef<HTMLInputElement>(null);
   const timer = useRef(0);
   const pending = useRef<string | null>(null);
-  const save = useRef(onSave);
-  save.current = onSave;
+  const latest = useRef({ onSave, fail });
+  latest.current = { onSave, fail };
 
   function flush() {
     clearTimeout(timer.current);
     const text = pending.current;
     pending.current = null;
-    if (text === null) return Promise.resolve();
+    if (text === null) return;
     const n = toNumber(text);
-    if (n === null && !(clearable && text.trim() === '')) return Promise.resolve();
-    return save.current(n);
+    if (n === null && text.trim() !== '') {
+      setBad(true);
+      latest.current.fail(new Error(t('Numbers only')));
+    } else if (n !== null || clearable) {
+      const it: Unsaved = { text };
+      unsaved.set(field, it);
+      void send(it, n, true);
+    }
+  }
+  async function send(it: Unsaved, n: number | null, first: boolean) {
+    const mine = () => unsaved.get(field) === it;
+    if (!mine()) return; // typed over since
+    try {
+      await latest.current.onSave(n);
+      if (!mine()) return;
+      unsaved.delete(field);
+      it.saved?.();
+      setBad(false);
+      if (pending.current === null && document.activeElement !== input.current) setDraft(null);
+    } catch (err) {
+      if (!mine()) return;
+      setBad(true);
+      if (err instanceof ApiError) {
+        unsaved.delete(field);
+        latest.current.fail(err);
+        return;
+      }
+      if (first) latest.current.fail(new Error(t('No signal. It will save once you’re back online.')));
+      setTimeout(() => void send(it, n, false), 4000);
+    }
   }
   // Leaving the screen mid-typing still saves.
-  useEffect(() => () => void flush(), []);
+  useEffect(() => {
+    const waiting = unsaved.get(field);
+    if (waiting) {
+      waiting.saved = () => {
+        setBad(false);
+        if (pending.current === null) setDraft(null);
+      };
+    }
+    return () => flush();
+  }, []);
 
   return (
     <input
       {...rest}
+      ref={input}
       type="text"
       inputMode="decimal"
       autoComplete="off"
+      aria-invalid={bad || undefined}
       value={draft ?? value ?? ''}
       onChange={(e) => {
         setDraft(e.target.value);
+        setBad(false);
         pending.current = e.target.value;
         clearTimeout(timer.current);
         timer.current = window.setTimeout(flush, 600);
       }}
       onFocus={(e) => e.target.select()}
-      onBlur={() => void flush().finally(() => pending.current === null && setDraft(null))}
+      onBlur={() => {
+        flush();
+        // A box that can't be empty goes back to what it was.
+        if (!unsaved.has(field) && (draft === null || draft.trim() === '' || toNumber(draft) === value)) {
+          setDraft(null);
+          setBad(false);
+        }
+      }}
     />
   );
 }
@@ -131,16 +191,46 @@ export function MoneyField(props: Parameters<typeof Field>[0]) {
   return <Field inputMode="decimal" pattern="[₱0-9.,\s]*" title={t('Numbers only')} {...props} />;
 }
 
-/** The one open dialog. Closing it any way calls onClose. */
+let leaving = 0;
+/**
+ * The one open dialog. Closing it any way calls onClose. It's a step in the
+ * history, so the phone's Back closes it, or goes back a step inside it.
+ */
 export function Modal({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+  const { stepBack } = useDesk();
   const ref = useRef<HTMLDialogElement>(null);
+  const back = useRef(() => {});
+  back.current = () => (stepBack.current ? stepBack.current() : onClose());
   useEffect(() => {
     const d = ref.current!;
     if (!d.open) d.showModal();
-    return () => d.close();
-  }, []);
+    clearTimeout(leaving);
+    const stay = () => history.state?.dialog || history.pushState({ dialog: true }, '');
+    stay();
+    const popped = () => {
+      if (history.state?.dialog) return;
+      if (stepBack.current) stay();
+      back.current();
+    };
+    addEventListener('popstate', popped);
+    return () => {
+      removeEventListener('popstate', popped);
+      d.close();
+      // Unless it led to another page, its step goes with it.
+      leaving = window.setTimeout(() => history.state?.dialog && history.back());
+    };
+  }, [stepBack]);
   return (
-    <dialog ref={ref} aria-labelledby="dialog-title" onCancel={onClose}>
+    <dialog
+      ref={ref}
+      aria-labelledby="dialog-title"
+      onCancel={(e) => {
+        if (e.target !== ref.current) return; // a file picker's
+        e.preventDefault();
+        back.current();
+      }}
+      onClose={onClose}
+    >
       {children}
     </dialog>
   );
@@ -161,7 +251,13 @@ export function DialogForm(props: {
   /** A step back, for a form that is the second of two. */
   onBack?: () => void;
 }) {
-  const { ask } = useDesk();
+  const { ask, stepBack } = useDesk();
+  const { onBack } = props;
+  useEffect(() => {
+    if (!onBack) return;
+    stepBack.current = onBack;
+    return () => void (stepBack.current = null);
+  });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 

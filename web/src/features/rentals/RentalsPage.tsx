@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { api, errorMessage, type BookChange } from '../../api';
 import { t, type Key } from '../../i18n';
 import { navigate, useRoute } from '../../router';
-import { datesLabel, missing, monthLabel, nextDates, nextMonth, rowsOf, type Book } from './book';
+import { datesLabel, monthLabel, nextDates, nextMonth, rowsOf, startsItself, unclosed, type Book } from './book';
 import { DeskContext, useDesk, type Desk, type UnitsList, type View } from './desk';
 import { ImportSheet } from './Import';
 import { DateFields, MonthsDialog, StartMonthDialog, undoMonth } from './dialogs';
@@ -43,6 +43,7 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
   const [toast, setToast] = useState<Toast | null>(null);
   const [list, setList] = useState<UnitsList>({ filter: 'all', sort: 'overdue', up: false, property: 0, find: '' });
   const entering: Desk['entering'] = useRef(null);
+  const stepBack: Desk['stepBack'] = useRef(null);
   const [sidebar, setSidebar] = useSidebar();
   const route = useRoute();
   const main = useRef<HTMLElement>(null);
@@ -84,6 +85,19 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
     document.addEventListener('visibilitychange', back);
     return () => document.removeEventListener('visibilitychange', back);
   }, [load]);
+
+  // A new month starts by itself on its first day. A refusal means another
+  // device was first, whose month the next load brings.
+  const tried = useRef('');
+  useEffect(() => {
+    const dates = book && !dialog ? startsItself(book) : undefined;
+    if (!dates || tried.current === dates.starts_on) return;
+    tried.current = dates.starts_on;
+    enqueue(() => api.changeBook(['POST', '/months', dates])).then(
+      () => setToast((shown) => shown ?? { text: t('{dates} started', { dates: datesLabel(dates) }) }),
+      () => {},
+    );
+  }, [book, dialog, enqueue]);
 
   useEffect(() => {
     if (!toast) return;
@@ -167,14 +181,15 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
     try {
       for (const c of changes) await enqueue(() => api.changeBook(c));
     } catch (err) {
-      setToast({ text: errorMessage(err), bad: true });
+      fail(err);
     }
   }
   const tap: Desk['tap'] = (...args) =>
     save(...args).catch((err) => {
-      setToast({ text: errorMessage(err), bad: true });
+      fail(err);
       return book;
     });
+  const fail = (err: unknown) => setToast({ text: errorMessage(err), bad: true });
 
   const at = month ? book.months.indexOf(month) : -1;
   function goMonth(id: number) {
@@ -191,9 +206,9 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
     if (at < book!.months.length - 1) hop(1);
     else if (next) startNext();
   }
-  /** Asks only when the dates are still ahead or something is missing. */
+  /** Asks only when the dates are still ahead, or the water of the month before would be left unfinished. */
   function startNext() {
-    if (!next || missing(month!)) return setDialog(<StartMonthDialog />);
+    if (!next || unclosed(book!)) return setDialog(<StartMonthDialog />);
     setSlide('later');
     void tap(['POST', '/months', next], t('{dates} started', { dates: datesLabel(next) }), undoMonth);
   }
@@ -202,6 +217,7 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
     book,
     month: month!,
     current: at === book.months.length - 1,
+    waterOpen: at >= book.months.length - 2,
     rows,
     selected,
     list,
@@ -221,6 +237,8 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
     ask: setDialog,
     save,
     tap,
+    fail,
+    stepBack,
     replace,
   };
 

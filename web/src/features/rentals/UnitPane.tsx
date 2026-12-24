@@ -6,7 +6,7 @@ import {
   hasMeter,
   isBilled,
   isCurrent,
-  isLow,
+  odd,
   kindName,
   monthShort,
   nextMonth,
@@ -21,7 +21,7 @@ import {
   type Row,
 } from './book';
 import { useDesk } from './desk';
-import { EditPaymentDialog, MeterDialog, MoveInDialog, MoveOutDialog, OverdueDialog, PaymentDialog, undoPayment, UnitDialog } from './dialogs';
+import { EditPaymentDialog, HighReadingDialog, MeterDialog, MoveInDialog, MoveOutDialog, OverdueDialog, PaymentDialog, undoPayment, UnitDialog } from './dialogs';
 import { Icon, NumberInput } from './ui';
 import { useListed } from './Units';
 
@@ -80,34 +80,35 @@ export function UnitPane({ row: r }: { row: Row }) {
 }
 
 function WaterPart({ row: r }: { row: Row }) {
-  const { current, tap, ask } = useDesk();
+  const { book, month, waterOpen, save, ask } = useDesk();
   const { um, unit } = r;
+  const strange = waterOpen ? odd(book, month, um) : undefined;
   const set = (change: { previous?: number; present?: number | null }) =>
-    tap((book) => {
-      const now = book.months.at(-1)!.units.find((u) => u.unit_id === unit.id)!;
-      return ['PUT', `/units/${unit.id}/reading`, { previous: now.previous, present: now.present, replaced_usage: now.replaced_usage, ...change }];
+    save((book) => {
+      const now = book.months.find((m) => m.id === month.id)!.units.find((u) => u.unit_id === unit.id)!;
+      return ['PUT', `/units/${unit.id}/reading`, { previous: now.previous, present: now.present, replaced_usage: now.replaced_usage, month_id: month.id, ...change }];
     });
   return (
     <section className="part">
       <h3>{t('Water')}</h3>
       <div className="readings">
         <label>
-          {t('Previous')}
-          <NumberInput value={um.previous} disabled={!current} onSave={(n) => set({ previous: n! })} />
+          {t('Present')}
+          <NumberInput field={`${month.id} ${unit.id} present`} value={um.present} clearable disabled={!waterOpen} onSave={(present) => set({ present })} />
         </label>
         <label>
-          {t('Present')}
-          <NumberInput value={um.present} clearable disabled={!current} onSave={(present) => set({ present })} />
+          {t('Previous')}
+          <NumberInput field={`${month.id} ${unit.id} previous`} value={um.previous} disabled={!waterOpen} onSave={(n) => set({ previous: n! })} />
         </label>
       </div>
-      {isLow(um) && current && (
-        <button type="button" className="text warn" onClick={() => ask(<MeterDialog row={r} />)}>
-          {t('Lower than the previous reading')}
+      {strange && (
+        <button type="button" className="text warn" onClick={() => ask(strange === 'low' ? <MeterDialog row={r} /> : <HighReadingDialog row={r} />)}>
+          {strange === 'low' ? t('Lower than the previous reading') : t('Much higher than last month')}
         </button>
       )}
       <div className="line">
         <span>
-          {um.billed_usage || um.usage} {um.before > 0 && !r.vacant ? t('cu.m since move-in') : t('cu.m')}
+          {um.before > 0 && !r.vacant ? `${um.billed_usage} ${t('cu.m since move-in')}` : `${um.usage} ${t('cu.m')}`}
         </span>
         {isBilled(r) ? <b>{peso(um.water_charge.due, true)}</b> : <b className="muted">{t('Not billed')}</b>}
         <RecordButton row={r} kind="water" />
@@ -118,31 +119,33 @@ function WaterPart({ row: r }: { row: Row }) {
   );
 }
 
-/** Last month's water, paid during this month. */
+/** Earlier bills not late yet, and last month's once it's paid during this month. */
 function LastBill({ row: r }: { row: Row }) {
   const { book, month, current, ask } = useDesk();
   const last = current && !r.vacant ? book.months.at(-2) : undefined;
   if (!last) return null;
-  const paid = book.payments.filter(
-    (p) => p.unit_id === r.unit.id && p.month_id === month.id && p.kind === 'water' && p.overdue_month === last.name && p.tenancy_id === r.um.tenancy_id,
-  );
-  if (!r.due.length && !paid.length) return null;
-  return (
-    <div className="last-bill">
-      <h4>
-        {t('{month} bill', { month: last.name })}
-        {r.due.length > 0 && <span>{t('pay by {date}', { date: shortDate(r.due[0].due_by) })}</span>}
-      </h4>
-      <ul>
-        {r.due.map((o) => (
-          <OverdueLine key={o.id} row={r} item={o} />
+  const paidFor = (name: string) =>
+    book.payments.filter((p) => p.unit_id === r.unit.id && p.month_id === month.id && p.kind === 'water' && p.overdue_month === name && p.tenancy_id === r.um.tenancy_id);
+  const names = new Set([...r.due.map((o) => o.month), ...(paidFor(last.name).length ? [last.name] : [])]);
+  return [...names].map((name) => {
+    const due = r.due.filter((o) => o.month === name);
+    return (
+      <div key={name} className="last-bill">
+        <h4>
+          {t('{month} bill', { month: name })}
+          {due.length > 0 && <span>{t('pay by {date}', { date: shortDate(due[0].due_by) })}</span>}
+        </h4>
+        <ul>
+          {due.map((o) => (
+            <OverdueLine key={o.id} row={r} item={o} />
+          ))}
+        </ul>
+        {paidFor(name).map((p) => (
+          <PaidLine key={p.id} payment={p} onChange={() => ask(<EditPaymentDialog payment={p} code={r.unit.code} />)} />
         ))}
-      </ul>
-      {paid.map((p) => (
-        <PaidLine key={p.id} payment={p} onChange={() => ask(<EditPaymentDialog payment={p} code={r.unit.code} />)} />
-      ))}
-    </div>
-  );
+      </div>
+    );
+  });
 }
 
 function RentPart({ row: r }: { row: Row }) {

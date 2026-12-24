@@ -1,13 +1,31 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { t } from '../../i18n';
-import { hasMeter, isLow, monthLabel, peso, sections, type Row } from './book';
+import { hasMeter, isBilled, monthLabel, odd, peso, round2, sections, type Row, type UnitMonth } from './book';
 import { useDesk } from './desk';
-import { MeterDialog, NoMeters, NoUnits } from './dialogs';
+import { HighReadingDialog, MeterDialog, NoMeters, NoUnits } from './dialogs';
 import { NumberInput } from './ui';
+
+const key = 'rentals.worked';
+function savedWorked() {
+  try {
+    return localStorage.getItem(key) === 'on';
+  } catch {
+    return false;
+  }
+}
 
 export function Water() {
   const { rows, entering } = useDesk();
   const page = useRef<HTMLDivElement>(null);
+  const [showWorked, setShowWorked] = useState(savedWorked);
+  function toggle() {
+    setShowWorked(!showWorked);
+    try {
+      localStorage.setItem(key, showWorked ? 'off' : 'on');
+    } catch {
+      // Storage blocked: it lasts until the screen is left.
+    }
+  }
   const meters = rows.filter(hasMeter);
   // From Home's "Read the meters" or "Enter the bills", straight to the first empty one.
   useEffect(() => {
@@ -15,7 +33,7 @@ export function Water() {
     entering.current = null;
     if (!at) return;
     const frame = requestAnimationFrame(() =>
-      [...page.current!.querySelectorAll<HTMLInputElement>(`.${at} input:enabled`)].find((i) => !i.value)?.focus(),
+      [...page.current!.querySelectorAll<HTMLInputElement>(`.${at.at} input:enabled`)].find((i) => (at.unit ? i.id === `reading-${at.unit}` : !i.value))?.focus(),
     );
     return () => cancelAnimationFrame(frame);
   }, [entering]);
@@ -33,6 +51,9 @@ export function Water() {
     <>
       <div className="head">
         <h1>{t('Water')}</h1>
+        <button type="button" className="text" onClick={toggle}>
+          {showWorked ? t('Hide calculation') : t('Show calculation')}
+        </button>
       </div>
       <div ref={page} className="water-page">
         <Bills />
@@ -41,7 +62,7 @@ export function Water() {
             <section key={name}>
               <h2>{name}</h2>
               {list.map((r) => (
-                <Meter key={r.unit.id} row={r} />
+                <Meter key={r.unit.id} row={r} showWorked={showWorked} />
               ))}
             </section>
           ))}
@@ -53,12 +74,12 @@ export function Water() {
 
 /** The water company's bills. On a phone they fold to one line once they're in. */
 function Bills() {
-  const { book, month, current, tap } = useDesk();
+  const { book, month, waterOpen, save } = useDesk();
   const { bills } = month;
   const [open, setOpen] = useState(() => bills.some((b) => !b.amount));
   const setBill = (name: string, change: { usage?: number; amount?: number }) =>
-    tap((b) => {
-      const m = b.months.at(-1)!;
+    save((b) => {
+      const m = b.months.find((x) => x.id === month.id)!;
       return ['PUT', `/months/${m.id}/bills`, { bills: m.bills.map((x) => (x.name === name ? { ...x, ...change } : x)) }];
     });
   return (
@@ -73,7 +94,7 @@ function Bills() {
         </div>
         {(!open || bills.every((b) => b.amount)) && (
           <button type="button" className="btn phone-only" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open ? t('Done') : current ? t('Edit') : t('Show')}
+            {open ? t('Done') : waterOpen ? t('Edit') : t('Show')}
           </button>
         )}
       </div>
@@ -87,19 +108,21 @@ function Bills() {
           <div key={b.name} className="bill">
             <strong>{b.name}</strong>
             <NumberInput
+              field={`${month.id} ${b.name} amount`}
               aria-label={t('{name} amount', { name: b.name })}
-              placeholder={current ? t('Enter') : t('None')}
+              placeholder={waterOpen ? t('Enter') : t('None')}
               value={b.amount || null}
               clearable
-              disabled={!current}
+              disabled={!waterOpen}
               onSave={(n) => setBill(b.name, { amount: n ?? 0 })}
             />
             <NumberInput
+              field={`${month.id} ${b.name} usage`}
               aria-label={`${b.name} cu.m`}
-              placeholder={current ? t('Enter') : t('None')}
+              placeholder={waterOpen ? t('Enter') : t('None')}
               value={b.usage || null}
               clearable
-              disabled={!current}
+              disabled={!waterOpen}
               onSave={(n) => setBill(b.name, { usage: n ?? 0 })}
             />
           </div>
@@ -134,31 +157,43 @@ function nextMeter(e: KeyboardEvent<HTMLInputElement>) {
   else e.currentTarget.blur();
 }
 
-function Meter({ row: r }: { row: Row }) {
-  const { current, tap, ask } = useDesk();
+/** How the amount comes about: 13 − 7 = 6 cu.m × ₱44.69. */
+function worked(um: UnitMonth, rate: number) {
+  if (um.present === null) return '';
+  const used = `${um.billed_usage} ${t('cu.m')}`;
+  // A replaced meter, or a tenant who came mid-month, isn't a plain subtraction.
+  const plain = round2(um.present - um.previous) === um.billed_usage;
+  return `${plain ? `${um.present} − ${um.previous} = ` : ''}${used}${rate ? ` × ${peso(rate, true)}` : ''}`;
+}
+
+function Meter({ row: r, showWorked }: { row: Row; showWorked: boolean }) {
+  const { book, month, waterOpen, save, ask } = useDesk();
   const { unit, um } = r;
-  const low = isLow(um) && current;
+  const strange = waterOpen ? odd(book, month, um) : undefined;
   return (
-    <div className={low ? 'meter low' : 'meter'}>
+    <div className={strange ? 'meter low' : 'meter'}>
       <strong>{unit.code}</strong>
       <NumberInput
+        id={`reading-${unit.id}`}
+        field={`${month.id} ${unit.id} present`}
         aria-label={t('Present reading for {unit}', { unit: unit.code })}
         placeholder={t('Present')}
         enterKeyHint="next"
         value={um.present}
         clearable
-        disabled={!current}
+        disabled={!waterOpen}
         onKeyDown={nextMeter}
         onSave={(present) =>
-          tap((book) => {
-            const now = book.months.at(-1)!.units.find((u) => u.unit_id === unit.id)!;
-            return ['PUT', `/units/${unit.id}/reading`, { previous: now.previous, present, replaced_usage: now.replaced_usage }];
+          save((book) => {
+            const now = book.months.find((m) => m.id === month.id)!.units.find((u) => u.unit_id === unit.id)!;
+            return ['PUT', `/units/${unit.id}/reading`, { previous: now.previous, present, replaced_usage: now.replaced_usage, month_id: month.id }];
           })
         }
       />
       <span className="muted">{t('was {n}', { n: um.previous })}</span>
-      {low ? (
-        <button type="button" className="text warn" onClick={() => ask(<MeterDialog row={r} />)}>
+      {showWorked && !strange && isBilled(r) && <span className="muted calc">{worked(um, month.rate)}</span>}
+      {strange ? (
+        <button type="button" className="text warn" onClick={() => ask(strange === 'low' ? <MeterDialog row={r} /> : <HighReadingDialog row={r} />)}>
           {t('Check this')}
         </button>
       ) : um.water === 'common' ? (
@@ -166,7 +201,7 @@ function Meter({ row: r }: { row: Row }) {
       ) : r.vacant ? (
         <span className="muted">{t('Vacant')}</span>
       ) : (
-        <b>{um.present === null ? '' : peso(um.water_charge.due, true)}</b>
+        <b>{um.present === null || !month.rate ? '' : peso(um.water_charge.due, true)}</b>
       )}
     </div>
   );

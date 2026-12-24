@@ -1,5 +1,5 @@
 // Typed client for the Go API. Shapes mirror the Go handlers' JSON.
-import { serverText } from './i18n';
+import { serverText, t } from './i18n';
 import { language } from './language';
 
 // The JSON types come from the Go server (each feature's api.go), generated
@@ -27,7 +27,7 @@ export function openAccount(id: number | null) {
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const file = body instanceof Blob;
-  const res = await fetch(path, {
+  const sent = fetch(path, {
     method,
     headers: {
       'Accept-Language': language(),
@@ -35,6 +35,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       ...(owner !== null && path.startsWith('/api/rentals') ? { 'X-Account': String(owner) } : {}),
     },
     body: file ? body : body === undefined ? undefined : JSON.stringify(body),
+  });
+  const res = await sent.catch(() => {
+    throw new Error(t('No signal. Check your internet and try again.'));
   });
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => null);
