@@ -130,7 +130,7 @@ var sampleUnits = []seedUnit{
 	}},
 	{code: "Service", group: "ba-water", hasWater: true, baseRent: 0, prevReading: 1405, present: 1405, notes: "Building service meter"},
 
-	// Bagong Anyo Direct Meter (Rent Only)
+	// Bagong Anyo, rent only
 	{code: "Ba-A", group: "ba-rent", baseRent: 6000, parking: 500, rentPaidDate: "Dec 11", rentPaidAmt: 6000},
 	{code: "Ba-B", group: "ba-rent", baseRent: 7000, moveIn: "Jul 7", rentPaidDate: "Dec 14", rentPaidAmt: 7000},
 	{code: "Ba-C", group: "ba-rent", baseRent: 6500, parking: 500, moveIn: "Aug 8", rentPaidDate: "Dec 19", rentPaidAmt: 7000, notes: "R&P"},
@@ -189,7 +189,7 @@ func sample() rentals.Seed {
 		},
 	}
 	names := map[string]string{
-		"ba-water": "Bagong Anyo 1A–4F", "ba-rent": "Bagong Anyo Ba-A–F", "lh": "Lifehomes", "dma": "DMA", "gp-eton": "Govs Place & Eton",
+		"ba-water": "Bagong Anyo", "ba-rent": "Bagong Anyo, rent only", "lh": "Lifehomes", "dma": "DMA", "gp-eton": "Govs Place & Eton",
 	}
 	floors := map[byte]string{'1': "1st floor", '2': "2nd floor", '3': "3rd floor", '4': "4th floor"}
 	for _, su := range sampleUnits {

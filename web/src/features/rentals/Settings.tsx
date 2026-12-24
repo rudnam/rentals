@@ -1,17 +1,27 @@
+import { useState } from 'react';
+import { api, type Access, type Owner } from '../../api';
+import { setTheme, theme } from '../../theme';
 import { count, peso } from './book';
 import { useDesk } from './desk';
 import { MainMeterDialog, PropertyDialog, ProviderDialog, UnitDialog } from './dialogs';
-import { Icon } from './ui';
+import { Choice, DialogForm, Field, Icon } from './ui';
 
 export interface Account {
   email: string;
   demo: boolean;
   onSignOut: () => void;
+  /** Who can open whose records; null in a demo, or until it's loaded. */
+  access: Access | null;
+  setAccess: (a: Access) => void;
+  /** Whose records are open, when they aren't this account's own. */
+  owner: Owner | null;
+  onOpen: (o: Owner | null) => void;
 }
 
 export function Settings({ account }: { account: Account }) {
   const { book, month, rows, ask } = useDesk();
   const { properties } = book;
+  const [look, setLook] = useState(theme);
   return (
     <>
       <div className="head">
@@ -63,23 +73,44 @@ export function Settings({ account }: { account: Account }) {
         <div className="column">
           <section>
             <div className="section-head">
-              <h2>Water</h2>
+              <h2>Appearance</h2>
             </div>
-            <button type="button" className="item" onClick={() => ask(<ProviderDialog />)}>
-              <span className="muted">Provider</span>
-              <b>{book.water_provider}</b>
-            </button>
+            <Choice
+              label="Appearance"
+              className="wide"
+              options={[
+                ['device', 'Same as device'],
+                ['light', 'Light'],
+                ['dark', 'Dark'],
+              ]}
+              value={look}
+              onChange={(t) => {
+                setTheme(t);
+                setLook(t);
+              }}
+            />
+          </section>
+          <section>
+            <div className="section-head">
+              <h2>{book.water_provider} bills</h2>
+            </div>
+            <p className="muted about">The bills you get each month. Together they set the price of water for every tenant.</p>
             {month.bills.map((b) => (
               <button key={b.name} type="button" className="item" onClick={() => ask(<MainMeterDialog name={b.name} />)}>
-                <span className="muted">Main meter</span>
-                <b>{b.name}</b>
+                <strong>Bill {b.name}</strong>
+                <b className="edit">Edit</b>
               </button>
             ))}
+            <button type="button" className="item" onClick={() => ask(<ProviderDialog />)}>
+              <span className="muted">Water company</span>
+              <b>{book.water_provider}</b>
+            </button>
             <button type="button" className="btn quiet add" onClick={() => ask(<MainMeterDialog />)}>
               <Icon name="plus" />
-              Add main meter
+              Add a bill
             </button>
           </section>
+          {account.access && !account.owner && <Sharing account={account} access={account.access} />}
           <section>
             <div className="section-head">
               <h2>Account</h2>
@@ -94,5 +125,57 @@ export function Settings({ account }: { account: Account }) {
         </div>
       </div>
     </>
+  );
+}
+
+/** Who can open these records, and whose this account can. */
+function Sharing({ account, access }: { account: Account; access: Access }) {
+  const { ask } = useDesk();
+  return (
+    <section>
+      <div className="section-head">
+        <h2>People who can help</h2>
+      </div>
+      <p className="muted about">They sign in with their own account, and can see and change your records.</p>
+      {access.helpers.map((email) => (
+        <div key={email} className="item">
+          <span className="email">{email}</span>
+          <button type="button" className="btn" aria-label={`Remove ${email}`} onClick={() => ask(<RemoveHelperDialog email={email} onDone={account.setAccess} />)}>
+            Remove
+          </button>
+        </div>
+      ))}
+      <button type="button" className="btn quiet add" onClick={() => ask(<HelperDialog onDone={account.setAccess} />)}>
+        <Icon name="plus" />
+        Add a person
+      </button>
+      {access.owners.map((o) => (
+        <div key={o.id} className="item">
+          <span className="email">{o.email} lets you open their records</span>
+          <button type="button" className="btn" onClick={() => account.onOpen(o)}>
+            Open
+          </button>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function HelperDialog({ onDone }: { onDone: (a: Access) => void }) {
+  return (
+    <DialogForm title="Add a person" save="Let them in" onSave={async (v) => onDone(await api.addHelper(v.email))}>
+      <p className="muted">They’ll be able to see and change everything in your records. They can’t change your password, and you can remove them at any time.</p>
+      <div className="fields">
+        <Field wide label="Their email address" name="email" type="email" required maxLength={254} />
+      </div>
+    </DialogForm>
+  );
+}
+
+function RemoveHelperDialog({ email, onDone }: { email: string; onDone: (a: Access) => void }) {
+  return (
+    <DialogForm title="Remove this person?" save="Remove" onSave={async () => onDone(await api.removeHelper(email))}>
+      <p className="muted">{email} won’t be able to open your records any more.</p>
+    </DialogForm>
   );
 }

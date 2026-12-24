@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  depositText,
   hasMeter,
   isBilled,
   isCurrent,
@@ -28,8 +29,8 @@ export function UnitPane({ row: r }: { row: Row }) {
   const tenancy = book.tenancies.find((t) => t.id === r.um.tenancy_id);
   const property = book.properties.find((p) => p.id === unit.property_id)?.name;
   const facts = [
-    tenancy?.moved_in && `Moved in ${shortDate(tenancy.moved_in, true)}`,
-    tenancy?.deposit && `Deposit: ${tenancy.deposit}`,
+    tenancy?.moved_in && `Tenant since ${shortDate(tenancy.moved_in, true)}`,
+    tenancy?.deposit && depositText(tenancy.deposit),
     unit.notes,
     [property, unit.section].filter(Boolean).join(', '),
   ];
@@ -65,8 +66,8 @@ export function UnitPane({ row: r }: { row: Row }) {
         )}
       </div>
       <div key={unit.id} className="arrive">
-        {hasMeter(r) && <WaterPart row={r} />}
         {r.vacant ? <VacantPart row={r} /> : <RentPart row={r} />}
+        {hasMeter(r) && <WaterPart row={r} />}
         <OverduePart row={r} />
         <MonthByMonth row={r} />
       </div>
@@ -126,7 +127,7 @@ function LastBill({ row: r }: { row: Row }) {
     <div className="last-bill">
       <h4>
         {last.name} bill
-        {r.due.length > 0 && <span>due by {shortDate(r.due[0].due_by)}</span>}
+        {r.due.length > 0 && <span>pay by {shortDate(r.due[0].due_by)}</span>}
       </h4>
       <ul>
         {r.due.map((o) => (
@@ -243,13 +244,13 @@ function OverduePart({ row: r }: { row: Row }) {
       {!r.vacant && (
         <>
           <h3>
-            Overdue {now.length > 0 && <b className="due">{peso(sum(now, (o) => o.left))}</b>}
+            Owed from before {now.length > 0 && <b className="due">{peso(sum(now, (o) => o.left))}</b>}
           </h3>
-          {now.length ? list(now) : <p className="muted">Nothing overdue.</p>}
+          {now.length ? list(now) : <p className="muted">Nothing. Unpaid months move here by themselves.</p>}
           {current && (
             <button type="button" className="btn quiet add" onClick={() => ask(<OverdueDialog row={r} />)}>
               <Icon name="plus" />
-              Add overdue
+              Add an older debt
             </button>
           )}
         </>

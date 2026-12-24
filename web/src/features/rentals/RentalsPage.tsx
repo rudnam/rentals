@@ -3,6 +3,7 @@ import { api, errorMessage, type BookChange } from '../../api';
 import { navigate, useRoute } from '../../router';
 import { monthLabel, nextDates, rowsOf, shortDate, type Book } from './book';
 import { DeskContext, useDesk, type Desk, type UnitsList, type View } from './desk';
+import { ImportSheet } from './Import';
 import { DateFields, MonthsDialog } from './dialogs';
 import { History } from './History';
 import { Home } from './Home';
@@ -120,7 +121,12 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
             {failed}{' '}
             <button className="link" onClick={load}>
               Try again
-            </button>
+            </button>{' '}
+            {account.owner && (
+              <button className="link" onClick={() => account.onOpen(null)}>
+                Back to my account
+              </button>
+            )}
           </p>
         ) : (
           <p className="muted">Loading…</p>
@@ -136,6 +142,12 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
       return api.changeBook(typeof change === 'function' ? change(b!) : change);
     });
     if (done) setToast({ text: done, undo: undo && (() => void takeBack(undo(before, after))) });
+    return after;
+  };
+  const replace: Desk['replace'] = async (request, done) => {
+    const after = await enqueue(request);
+    setMonthId(null);
+    setToast({ text: done(after) });
     return after;
   };
   async function takeBack(changes: BookChange[]) {
@@ -180,6 +192,7 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
     ask: setDialog,
     save,
     tap,
+    replace,
   } satisfies Desk;
 
   if (!month) {
@@ -194,33 +207,34 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
       <div className={row ? 'desk with-pane' : 'desk'} style={sidebar ? ({ '--side': `${sidebar}px` } as CSSProperties) : undefined}>
         <aside className="no-print">
           <b className="name">Rentals</b>
-          {month && (
-            <div className="month">
-              <button type="button" className="round" aria-label="Previous month" disabled={at === 0 || view === 'settings'} onClick={() => hop(-1)}>
+          <nav aria-label="Sections">
+            {views.map(([v, label]) => (
+              <button key={v} type="button" className={v} aria-current={v === view ? 'page' : undefined} onClick={() => desk.go(v)}>
+                <Icon name={v as IconName} />
+                {label}
+              </button>
+            ))}
+          </nav>
+        </aside>
+        <SidebarEdge width={sidebar} onResize={setSidebar} />
+        <main ref={main} {...swipe(hop, view !== 'settings')}>
+          {view !== 'settings' && (
+            <div className="month no-print">
+              <button type="button" className="round" aria-label="Previous month" disabled={at === 0} onClick={() => hop(-1)}>
                 <Icon name="back" />
               </button>
-              <button type="button" className="label" aria-haspopup="dialog" onClick={() => setDialog(<MonthsDialog />)} disabled={view === 'settings'}>
+              <button type="button" className="label" aria-haspopup="dialog" onClick={() => setDialog(<MonthsDialog />)}>
                 {monthLabel(month)}
-                <small>{desk.current ? `Cut-off ${shortDate(month.cut_off_on)}` : 'Past month'}</small>
+                <small>{desk.current ? `Pay water by ${shortDate(month.cut_off_on)}` : 'Past month'}</small>
               </button>
               <button type="button" className="round" aria-label="Next month" disabled={desk.current} onClick={() => hop(1)}>
                 <Icon name="next" />
               </button>
+              <button type="button" className="round phone-only" aria-label="Settings" onClick={() => desk.go('settings')}>
+                <Icon name="settings" />
+              </button>
             </div>
           )}
-          {month && (
-            <nav aria-label="Sections">
-              {views.map(([v, label]) => (
-                <button key={v} type="button" className={v} aria-current={v === view ? 'page' : undefined} onClick={() => desk.go(v)}>
-                  <Icon name={v as IconName} />
-                  {label}
-                </button>
-              ))}
-            </nav>
-          )}
-        </aside>
-        <SidebarEdge width={sidebar} onResize={setSidebar} />
-        <main ref={main} {...swipe(hop, view !== 'settings')}>
           <div className="notices no-print">{notices}</div>
           <div key={`${view} ${month.id}`} className={`arrive ${slide}`}>
             {view === 'home' && <Home />}
@@ -267,14 +281,43 @@ function Pane({ children }: { children: ReactNode }) {
 /** A new account: nothing to show until there's a month to put it in. */
 function FirstMonth({ account, notices }: { account: Account; notices: ReactNode }) {
   const { save } = useDesk();
+  const [empty, setEmpty] = useState(false);
   return (
     <main className="desk first-month">
       <div className="notices">{notices}</div>
       <img src="/icon.svg" alt="" />
-      <DialogForm title="Start your first month" save="Start" cancel={null} onSave={(v) => save(['POST', '/months', v])}>
-        <p>Use the dates on your water bill. You can change them later, and you’ll add your units next.</p>
-        <DateFields dates={nextDates()} />
-      </DialogForm>
+      {empty ? (
+        <>
+          <DialogForm title="Start your first month" save="Start" cancel={null} onSave={(v) => save(['POST', '/months', v])}>
+            <p>Use the dates on your water bill. You can change them later, and you’ll add your units next.</p>
+            <DateFields dates={nextDates()} />
+          </DialogForm>
+          <button type="button" className="btn full" onClick={() => setEmpty(false)}>
+            Use a spreadsheet instead
+          </button>
+        </>
+      ) : (
+        <>
+          <h2>Bring in your spreadsheet</h2>
+          <p className="muted">Choose the Excel file you use every month. Your units, tenants, payments and unpaid balances come with it.</p>
+          <ImportSheet />
+          <div className="no-sheet">
+            No spreadsheet?
+            <button type="button" className="btn" onClick={() => setEmpty(true)}>
+              Start with an empty month
+            </button>
+          </div>
+        </>
+      )}
+      {!account.owner &&
+        account.access?.owners.map((o) => (
+          <div key={o.id} className="no-sheet">
+            <span className="email">{o.email} lets you open their records</span>
+            <button type="button" className="btn" onClick={() => account.onOpen(o)}>
+              Open
+            </button>
+          </div>
+        ))}
       <p className="signed-in">
         {account.demo ? 'Demo' : account.email}
         <button type="button" className="text" onClick={account.onSignOut}>

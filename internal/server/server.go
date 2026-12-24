@@ -73,7 +73,7 @@ func New(cfg config.Config, conn *sql.DB, static fs.FS, version string) http.Han
 		Demo:              demoFiller,
 	}, account.NewStore(conn))
 	accounts.Register(mux)
-	rentals.NewHandler(rentalsStore).Register(mux, accounts.RequireUser)
+	rentals.NewHandler(rentalsStore).Register(mux, accounts.RequireOwner)
 
 	// Unknown API paths get a JSON 404 rather than the web page.
 	mux.Handle("/api/", httpx.HandlerFunc(func(http.ResponseWriter, *http.Request) error {

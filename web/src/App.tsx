@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, ApiError, errorMessage, type Me } from './api';
+import { api, ApiError, errorMessage, openAccount, type Access, type Me, type Owner } from './api';
 import { AuthForm } from './components/AuthForm';
 import { ResetPasswordForm } from './components/ResetPasswordForm';
 import { RentalsPage } from './features/rentals/RentalsPage';
@@ -50,6 +50,28 @@ export function App() {
       });
   }, []);
 
+  const me = session.status === 'signed-in' ? session.me : null;
+  const [access, setAccess] = useState<Access | null>(null);
+  const [owner, setOwner] = useState<Owner | null>(null);
+  useEffect(() => {
+    if (!me || me.demo) return;
+    let on = true;
+    // Without it, the settings simply don't offer it.
+    api.access().then((a) => on && setAccess(a), () => {});
+    return () => {
+      on = false;
+      setAccess(null);
+      openAccount(null);
+      setOwner(null);
+    };
+  }, [me]);
+  /** Opens the records of someone who let this account in, or its own again. */
+  function open(o: Owner | null) {
+    openAccount(o?.id ?? null);
+    setOwner(o);
+    replaceRoute('home');
+  }
+
   /** Signs in to a new demo account full of sample data. */
   async function startDemo() {
     setSession({ status: 'loading', demo: true });
@@ -80,9 +102,20 @@ export function App() {
     const { me, notice } = session;
     return (
       <RentalsPage
-        account={{ email: me.email, demo: !!me.demo, onSignOut: signOut }}
+        key={owner?.id}
+        account={{ email: me.email, demo: !!me.demo, onSignOut: signOut, access, setAccess, owner, onOpen: open }}
         notices={
           <>
+            {owner && (
+              <div className="notice row" role="note">
+                <span className="grow">
+                  You’re in <strong>{owner.email}</strong>’s records. What you change here changes for them.
+                </span>
+                <button type="button" className="secondary" onClick={() => open(null)}>
+                  Back to my account
+                </button>
+              </div>
+            )}
             {notice && (
               <p role={notice.ok ? 'status' : 'alert'} className={notice.ok ? 'notice' : 'notice error'}>
                 {notice.message}

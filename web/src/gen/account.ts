@@ -39,3 +39,24 @@ export interface AuthOptions {
    */
   reset: boolean;
 }
+/**
+ * Access is who can open whose records (GET /api/access).
+ */
+export interface Access {
+  /**
+   * The people this account lets open its records, by email address.
+   */
+  helpers: string[];
+  /**
+   * The accounts whose records this one may open.
+   */
+  owners: Owner[];
+}
+/**
+ * Owner is an account that let this one open its records: sent as the
+ * X-Account header, its ID makes /api/rentals requests about its records.
+ */
+export interface Owner {
+  id: number /* int64 */;
+  email: string;
+}

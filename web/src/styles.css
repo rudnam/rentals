@@ -1,28 +1,35 @@
-/* Design tokens, light and dark; which one follows the OS. */
+/* Design tokens, light and dark: as the device is set, or as picked in
+   Settings (theme.ts). The font is Public Sans with a peso sign added: its
+   own P and equals sign, combined. */
 @font-face {
-  font-family: Geist; src: url('./fonts/geist.woff2') format('woff2');
+  font-family: 'Public Sans'; src: url('./fonts/public-sans.woff2') format('woff2');
   font-weight: 100 900; font-display: swap;
 }
 :root {
-  --bg: light-dark(#f4f2f6, #120e17);
-  --surface: light-dark(#ffffff, #1b1522);
-  --sunk: light-dark(#f2eff5, #261e30);
-  --text: light-dark(#211829, #efeaf4);
-  --muted: light-dark(#685d73, #a79bb4);
-  --border: light-dark(#e7e2ec, #2b2236);
-  --edge: light-dark(#b8adc4, #5c4d6d);
-  --accent: light-dark(#5d3478, #cfa9ea);
-  --accent-text: light-dark(#ffffff, #240f33);
-  --water: light-dark(#2b5f9e, #97bff0);
-  --danger: light-dark(#a8324a, #ff9dac);
-  --ok: light-dark(#2a7450, #86d0a8);
-  --radius: 10px;
+  --bg: light-dark(#eef2f6, #0e1319);
+  --surface: light-dark(#ffffff, #161d26);
+  --sunk: light-dark(#e4eaf0, #212b37);
+  --text: light-dark(#152536, #e7edf3);
+  --muted: light-dark(#516173, #9fb0c1);
+  --border: light-dark(#d5dde6, #2a3644);
+  --edge: light-dark(#a9b8c7, #50637a);
+  --accent: light-dark(#1b4b7a, #9cc7f2);
+  --accent-text: light-dark(#ffffff, #0b2036);
+  --water: light-dark(#1b4b7a, #9cc7f2);
+  --danger: light-dark(#9a4a00, #ffb870);
+  --ok: light-dark(#1b4b7a, #9cc7f2);
+  --paid: light-dark(#dfeaf5, #1c3046);
+  --owes: light-dark(#fdeedb, #3b2a16);
+  --radius: 8px;
   --space: 16px;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   color-scheme: light dark;
-  font-family: Geist, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: 'Public Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   line-height: 1.5;
 }
+
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
 
 /* How bare elements look. In a layer, so any other stylesheet's rules win
    whichever file loads first: Vite splits and orders them by page. */

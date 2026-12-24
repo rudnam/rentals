@@ -49,6 +49,12 @@ function addMonth(s: string) {
   return iso(d);
 }
 
+/** Deposits are free text; old records start theirs with "Dep". */
+export function depositText(s: string) {
+  const amount = s.replace(/^dep(osit)?\b[.:]?\s*/i, '');
+  return amount ? `Security deposit held: ${/^[\d,.]+$/.test(amount) ? '₱' : ''}${amount}` : 'Security deposit held';
+}
+
 export interface MonthDates {
   starts_on: string;
   ends_on: string;
@@ -67,12 +73,14 @@ export function nextDates(last?: Month): MonthDates {
 /** Nov 11 – Dec 10 */
 export const monthLabel = (m: Month) => m.label.replace(' - ', ' – ');
 export const datesLabel = (d: MonthDates) => `${shortDate(d.starts_on)} – ${shortDate(d.ends_on)}`;
+const full = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export const monthFull = (m: Month) => full[months.indexOf(monthShort(m))] ?? m.name;
 export const monthShort = (m: Month) => m.name.slice(0, 3);
-/** The months an overdue item can be for: this one and five years back. */
+/** The months an older debt can be for: the five years before this one. */
 export function monthChoices(m: Month, also?: string) {
   const end = isISO(m.ends_on) ? parse(m.ends_on) : new Date();
   const list = Array.from({ length: 60 }, (_, i) => {
-    const d = new Date(end.getFullYear(), end.getMonth() - i, 1);
+    const d = new Date(end.getFullYear(), end.getMonth() - 1 - i, 1);
     return `${months[d.getMonth()]} '${String(d.getFullYear()).slice(2)}`;
   });
   return also && !list.includes(also) ? [also, ...list] : list;
@@ -129,6 +137,12 @@ export function sections(rows: Row[]): [string, Row[]][] {
     out.set(name, [...(out.get(name) ?? []), r]);
   }
   return [...out];
+}
+
+/** A building's floors, top first, then its parts that aren't floors. */
+export function floors(rows: Row[]) {
+  const level = ([name]: [string, Row[]]) => parseInt(name) || -1;
+  return sections(rows).sort((a, b) => level(b) - level(a));
 }
 
 export interface Owing {
@@ -200,7 +214,7 @@ export function nextTask(book: Book, month: Month, rows: Row[]): Task {
     if (unread) return { to: 'meters', title: 'Read the meters', note: `${unread} of ${meters} left` };
     if (bills) return { to: 'bills', title: `Enter the ${book.water_provider} bills`, note: `${bills} of ${month.bills.length} left` };
     if (!month.slips_printed) {
-      return { to: 'slips', title: 'Print the slips', note: `All ${billed.length} are ready, cut-off ${shortDate(month.cut_off_on)}` };
+      return { to: 'slips', title: 'Print the slips', note: `All ${billed.length} are ready, pay by ${shortDate(month.cut_off_on)}` };
     }
     const unpaid = billed.filter((r) => r.um.water_charge.left > 0).length;
     if (unpaid && isISO(month.cut_off_on) && today() > month.cut_off_on) {

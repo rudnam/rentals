@@ -306,7 +306,7 @@ func (r *sheetReader) unit(code string) {
 		if !strings.EqualFold(group, strings.TrimSuffix(r.prefix, "-")) {
 			u.Property = group
 		} else {
-			u.Section = "Rent only"
+			u.Property += ", rent only"
 		}
 	}
 

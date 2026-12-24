@@ -113,3 +113,27 @@ VALUES (sqlc.arg(code_hash), sqlc.arg(user_id), sqlc.arg(challenge), sqlc.arg(ex
 -- name: UseAppCode :one
 DELETE FROM app_codes WHERE code_hash = sqlc.arg(code_hash) AND expires_at > sqlc.arg(now)
 RETURNING user_id, challenge;
+
+-- Helpers: people an owner lets open their records
+
+-- name: ListHelpers :many
+SELECT email FROM helpers WHERE owner_id = sqlc.arg(owner_id) ORDER BY created_at, email;
+
+-- name: CountHelpers :one
+SELECT count(*) FROM helpers WHERE owner_id = sqlc.arg(owner_id);
+
+-- name: AddHelper :exec
+INSERT INTO helpers (owner_id, email, created_at)
+VALUES (sqlc.arg(owner_id), sqlc.arg(email), sqlc.arg(now))
+ON CONFLICT (owner_id, email) DO NOTHING;
+
+-- name: RemoveHelper :exec
+DELETE FROM helpers WHERE owner_id = sqlc.arg(owner_id) AND email = sqlc.arg(email);
+
+-- name: ListOwners :many
+SELECT u.id, u.email FROM helpers h JOIN users u ON u.id = h.owner_id
+WHERE h.email = sqlc.arg(email) ORDER BY u.email;
+
+-- name: HelpedOwner :one
+SELECT u.id, u.email FROM helpers h JOIN users u ON u.id = h.owner_id
+WHERE h.email = sqlc.arg(email) AND u.id = sqlc.arg(owner_id);

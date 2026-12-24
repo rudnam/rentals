@@ -25,3 +25,18 @@ type AuthOptions struct {
 	// A forgotten password can be reset by email.
 	Reset bool `json:"reset"`
 }
+
+// Access is who can open whose records (GET /api/access).
+type Access struct {
+	// The people this account lets open its records, by email address.
+	Helpers []string `json:"helpers"`
+	// The accounts whose records this one may open.
+	Owners []Owner `json:"owners"`
+}
+
+// Owner is an account that let this one open its records: sent as the
+// X-Account header, its ID makes /api/rentals requests about its records.
+type Owner struct {
+	ID    int64  `json:"id"`
+	Email string `json:"email"`
+}
