@@ -83,7 +83,7 @@ func loadBook(ctx context.Context, q *Queries, userID int64) (*book, error) {
 		b.unitRows[r.ID] = r
 		b.Units = append(b.Units, Unit{
 			ID: r.ID, Code: r.Code, PropertyID: r.PropertyID.Int64, Section: r.Section, Water: r.Water,
-			Rent: r.BaseRent, Extra: r.ParkingFee, ExtraLabel: r.ExtraLabel, Notes: r.Notes,
+			Rent: r.BaseRent, Extra: r.ParkingFee, ExtraLabel: r.ExtraLabel, Notes: r.Notes, ShortStays: r.ShortStays != 0,
 		})
 	}
 
@@ -202,7 +202,7 @@ func (b *book) loadMonths(ctx context.Context, q *Queries, userID int64) error {
 				continue
 			}
 			um := UnitMonth{
-				UnitID: u.ID, TenancyID: ptr(r.TenancyID), Water: r.Water, Rent: r.Rent, Extra: r.Extra,
+				UnitID: u.ID, TenancyID: ptr(r.TenancyID), ShortStays: r.ShortStays != 0, Water: r.Water, Rent: r.Rent, Extra: r.Extra,
 				Previous: r.PreviousReading, ReplacedUsage: r.ReplacedUsage,
 			}
 			if r.PresentReading.Valid {
@@ -230,12 +230,15 @@ func (b *book) loadMonths(ctx context.Context, q *Queries, userID int64) error {
 // charge works out what the unit's tenant owes for the month.
 func (b *book) charge(m *Month, um *UnitMonth, rate float64) {
 	if um.TenancyID == nil {
-		// Vacant: show what the tenant who left had paid.
+		// Vacant: show what the tenant who left had paid. Short stays: all of it.
 		for _, p := range b.Payments {
-			if p.UnitID == um.UnitID && p.MonthID == m.ID && p.OverdueID == nil && p.Kind != kindDeposit {
+			if p.UnitID == um.UnitID && p.MonthID == m.ID && p.OverdueID == nil && p.Kind != kindDeposit && !(um.ShortStays && p.TenancyID != nil) {
 				c := &um.RentCharge
 				if p.Kind == kindWater {
 					c = &um.WaterCharge
+				}
+				if um.ShortStays {
+					c.Paid = round2(c.Paid + p.Amount)
 				}
 				c.PaidOn = p.PaidOn
 			}

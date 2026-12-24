@@ -10,6 +10,8 @@ export interface Row {
   unit: Unit;
   um: UnitMonth;
   vacant: boolean;
+  /** For short stays: nobody owes rent, and rent_charge.paid is what came in. */
+  short: boolean;
   /** Owed and late, by whoever lived there. */
   overdue: OverdueItem[];
   owed: number;
@@ -28,7 +30,7 @@ const two = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
 /** ₱1,234.50; whole amounts lose the cents unless exact is set. */
 export const peso = (n: number, exact = false) =>
   '₱' + n.toLocaleString('en-PH', exact || !Number.isInteger(n) ? two : undefined);
-export const count = (n: number, what: 'unit' | 'month' | 'meter' | 'water bill') => tn(n, `{n} ${what}` as Key, `{n} ${what}s` as Key);
+export const count = (n: number, what: 'unit' | 'month' | 'meter' | 'water bill' | 'payment') => tn(n, `{n} ${what}` as Key, `{n} ${what}s` as Key);
 export const sum = <T>(list: T[], of: (x: T) => number) => round2(list.reduce((s, x) => s + of(x), 0));
 
 // Dates are YYYY-MM-DD, or free text in old records, which is shown as it is.
@@ -109,7 +111,8 @@ export function rowsOf(book: Book, month: Month): Row[] {
     return {
       unit: units.get(um.unit_id)!,
       um,
-      vacant: um.tenancy_id === null,
+      vacant: um.tenancy_id === null && !um.short_stays,
+      short: um.short_stays,
       overdue,
       owed: sum(overdue, (o) => o.left),
       due,
@@ -217,6 +220,12 @@ export function monthFor(book: Book, view: string): Month {
 }
 /** The month to start now without asking: its first day has come, and it closes nothing unfinished. */
 export const startsItself = (book: Book) => (unclosed(book) ? undefined : nextMonth(book));
+
+/** What a unit's short stays paid in a month, by date. */
+export const stayPayments = (book: Book, month: Month, unitId: number) =>
+  book.payments
+    .filter((p) => p.unit_id === unitId && p.month_id === month.id && p.kind === 'rent' && p.overdue_id === null && p.tenancy_id === null)
+    .sort((a, b) => a.paid_on.localeCompare(b.paid_on));
 
 export const kindName = (k: Kind) => (k === 'rent' ? t('Rent') : k === 'water' ? t('Water') : t('Security deposit'));
 

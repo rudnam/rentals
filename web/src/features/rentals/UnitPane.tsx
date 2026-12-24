@@ -2,6 +2,7 @@ import { t } from '../../i18n';
 import {
   datesLabel,
   depositText,
+  count,
   hasMeter,
   isBilled,
   isCurrent,
@@ -17,6 +18,7 @@ import {
   type OverdueItem,
   type Payment,
   type Row,
+  stayPayments,
 } from './book';
 import { useDesk } from './desk';
 import { EditPaymentDialog, HighReadingDialog, MeterDialog, MoveInDialog, MoveOutDialog, OverdueDialog, PaymentDialog, UnitDialog } from './dialogs';
@@ -63,10 +65,10 @@ export function UnitPane({ row: r }: { row: Row }) {
         {facts.map((f) => f && <span key={f}>{f}</span>)}
       </div>
       <div key={unit.id} className="arrive">
-        {r.vacant ? <VacantPart row={r} /> : <RentPart row={r} />}
+        {r.vacant ? <VacantPart row={r} /> : r.short ? <StaysPart row={r} /> : <RentPart row={r} />}
         {hasMeter(r) && <WaterPart row={r} />}
         <OverduePart row={r} />
-        {current && !r.vacant && (
+        {current && !r.vacant && !r.short && (
           <button type="button" className="btn full move-out" onClick={() => ask(<MoveOutDialog row={r} tenancy={tenancy} />)}>
             {t('Move tenant out')}
           </button>
@@ -182,6 +184,30 @@ function RentPart({ row: r }: { row: Row }) {
   );
 }
 
+/** What short stays brought in this month. */
+function StaysPart({ row: r }: { row: Row }) {
+  const { book, month, current, ask } = useDesk();
+  const { unit, um } = r;
+  const list = stayPayments(book, month, unit.id);
+  return (
+    <section className="part">
+      <h3>{t('Received this month')}</h3>
+      <div className="line">
+        <span>{count(list.length, 'payment')}</span>
+        <b>{peso(um.rent_charge.paid)}</b>
+        {current && (
+          <button type="button" className="btn" onClick={() => ask(<PaymentDialog unitId={unit.id} />)}>
+            {t('Add payment')}
+          </button>
+        )}
+      </div>
+      {list.map((p) => (
+        <PaidLine key={p.id} payment={p} brief onChange={() => ask(<EditPaymentDialog payment={p} code={unit.code} />)} />
+      ))}
+    </section>
+  );
+}
+
 function RecordButton({ row: r, kind }: { row: Row; kind: Kind }) {
   const { current, ask } = useDesk();
   const { left } = kind === 'rent' ? r.um.rent_charge : r.um.water_charge;
@@ -193,12 +219,12 @@ function RecordButton({ row: r, kind }: { row: Row; kind: Kind }) {
   );
 }
 
-function PaidLine({ payment: p, onChange }: { payment: Payment; onChange?: () => void }) {
+function PaidLine({ payment: p, brief, onChange }: { payment: Payment; brief?: boolean; onChange?: () => void }) {
   return (
     <p className="paid">
       <Icon name="check" />
       <span>
-        {t('Paid {amount} on {date}', { amount: peso(p.amount), date: shortDate(p.paid_on) })}
+        {brief ? `${peso(p.amount)}, ${shortDate(p.paid_on)}` : t('Paid {amount} on {date}', { amount: peso(p.amount), date: shortDate(p.paid_on) })}
         {p.note && <small>{p.note}</small>}
       </span>
       {onChange && (
@@ -262,7 +288,7 @@ function OverduePart({ row: r }: { row: Row }) {
   const now = r.overdue.filter((o) => isCurrent(r, o));
   const before = new Map<number | null, OverdueItem[]>();
   for (const o of r.overdue) if (!isCurrent(r, o)) before.set(o.tenancy_id, [...(before.get(o.tenancy_id) ?? []), o]);
-  if (r.vacant && !before.size) return null;
+  if ((r.vacant || r.short) && !before.size) return null;
   const list = (items: OverdueItem[]) => (
     <ul>
       {items.map((o) => (
@@ -272,7 +298,7 @@ function OverduePart({ row: r }: { row: Row }) {
   );
   return (
     <section className="part">
-      {!r.vacant && (
+      {!r.vacant && !r.short && (
         <>
           <h3>
             {t('Older debt')} {now.length > 0 && <b className="due">{peso(sum(now, (o) => o.left))}</b>}
@@ -335,6 +361,31 @@ function MonthByMonth({ row: r }: { row: Row }) {
     return row ? [{ m, um: row.um, row }] : [];
   });
   if (months.length < 2) return null;
+  if (r.short) {
+    return (
+      <section className="part">
+        <h3>{t('Month by month')}</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>{t('Month')}</th>
+              <th>{t('Payments')}</th>
+              <th>{t('Received')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {months.map(({ m, um, row }, i) => (
+              <tr key={m.id}>
+                <td>{monthInYear(m, !i)}</td>
+                <td>{row.short && stayPayments(book, m, r.unit.id).length}</td>
+                <td>{row.short ? peso(um.rent_charge.paid) : <When row={row} kind="rent" />}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    );
+  }
   const water = r.um.water === 'billed';
   return (
     <section className="part">
@@ -372,6 +423,7 @@ function MonthByMonth({ row: r }: { row: Row }) {
 /** The date a month's charge was paid, or why there isn't one. */
 export function When({ row: r, kind }: { row: Row; kind: Kind }) {
   const c = kind === 'rent' ? r.um.rent_charge : r.um.water_charge;
+  if (r.short) return kind === 'rent' && c.paid ? <>{peso(c.paid)}</> : <span className="muted">{t('None')}</span>;
   if (r.vacant) return c.paid_on ? <>{shortDate(c.paid_on)}</> : <span className="muted">{t('Vacant')}</span>;
   if (!c.due && !c.paid && !c.credit) return kind === 'water' && r.um.present === null ? null : <span className="muted">{t('None')}</span>;
   if (c.left) return <span className="due">{c.paid + c.credit ? t('Part paid') : t('Unpaid')}</span>;

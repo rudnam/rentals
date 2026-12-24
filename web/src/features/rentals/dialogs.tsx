@@ -39,7 +39,7 @@ import {
 import { CopyLink } from '../../components/CopyLink';
 import { useDesk } from './desk';
 import { ImportSheet } from './Import';
-import { Empty, DialogForm, Field, Icon, MoneyField, toNumber, type Values } from './ui';
+import { Choice, Empty, DialogForm, Field, Icon, MoneyField, toNumber, type Values } from './ui';
 
 const num = (s: string | undefined) => toNumber(s ?? '') ?? 0;
 /** The change that takes back the last thing added. */
@@ -65,6 +65,7 @@ export function PaymentDialog({ unitId, owingKey }: { unitId?: number; owingKey?
   const [unit, setUnit] = useState(unitId);
   const row = rows.find((r) => r.unit.id === unit);
   if (!row) return <WhoPaid onPick={setUnit} />;
+  if (row.short && !owingKey) return <StayPaymentForm row={row} onBack={unitId ? undefined : () => setUnit(undefined)} />;
   return <PaymentForm row={row} owingKey={owingKey} onBack={unitId ? undefined : () => setUnit(undefined)} />;
 }
 
@@ -74,7 +75,7 @@ function WhoPaid({ onPick }: { onPick: (unitId: number) => void }) {
   const text = find.trim().toLowerCase();
   const list = rows
     .map((r) => ({ r, unpaid: sum(owing(book, r, month).filter((o) => o.key !== 'next'), (o) => o.left) }))
-    .filter(({ r, unpaid }) => unpaid || paysRent(r))
+    .filter(({ r, unpaid }) => unpaid || paysRent(r) || r.short)
     .filter(({ r }) => r.unit.code.toLowerCase().includes(text));
   return (
     <div className="who-paid">
@@ -92,6 +93,8 @@ function WhoPaid({ onPick }: { onPick: (unitId: number) => void }) {
               <strong>{r.unit.code}</strong>
               {unpaid ? (
                 <b className="due">{t('{amount} unpaid', { amount: peso(unpaid) })}</b>
+              ) : r.short ? (
+                <span className="muted">{t('{amount} received', { amount: peso(r.um.rent_charge.paid) })}</span>
               ) : (
                 <span className="muted">{r.um.rent_charge.paid_on ? t('Rent paid {date}', { date: shortDate(r.um.rent_charge.paid_on) }) : t('Rent paid')}</span>
               )}
@@ -209,6 +212,33 @@ function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; o
   );
 }
 
+/** Short stays owe nothing beforehand, so there's nothing to choose. */
+function StayPaymentForm({ row: { unit }, onBack }: { row: Row; onBack?: () => void }) {
+  const { save } = useDesk();
+  return (
+    <DialogForm
+      title={t('{unit} payment', { unit: unit.code })}
+      save={t('Save payment')}
+      onBack={onBack}
+      onSave={(v) => {
+        const amount = num(v.amount);
+        if (!amount) throw new Error(t('Enter the amount.'));
+        return save(
+          ['POST', '/payments', { unit_id: unit.id, kind: 'rent', amount, paid_on: v.paid_on, note: v.note ?? '' }],
+          t('{unit} {amount} recorded', { unit: unit.code, amount: peso(amount) }),
+          undoPayment,
+        );
+      }}
+    >
+      <div className="fields">
+        <MoneyField label={t('Amount (₱)')} name="amount" autoFocus required />
+        <Field label={t('Date paid')} name="paid_on" type="date" defaultValue={today()} required />
+      </div>
+      <NoteField />
+    </DialogForm>
+  );
+}
+
 /** A note beside a payment, out of the way until it's wanted. */
 function NoteField({ note = '' }: { note?: string }) {
   const [open, setOpen] = useState(note !== '');
@@ -227,7 +257,7 @@ export function EditPaymentDialog({ payment: p, code }: { payment: Payment; code
   // Free text dates can't be put back.
   const canUndo = inputDate(p.paid_on) !== '';
   // Adding it again would make it the latest month's.
-  const canPutBack = canUndo && (p.month_id === book.months.at(-1)!.id || p.overdue_id !== null);
+  const canPutBack = canUndo && (p.month_id === book.months.at(-1)!.id || p.overdue_id !== null || p.tenancy_id === null);
   return (
     <DialogForm
       title={t('{unit} payment', { unit: code })}
@@ -512,6 +542,7 @@ const unitInput = (u: Unit, t?: Tenancy) => ({
   extra: u.extra,
   extra_label: u.extra_label,
   notes: u.notes,
+  short_stays: u.short_stays,
   moved_in: t?.moved_in ?? '',
   deposit: t?.deposit ?? '',
 });
@@ -564,11 +595,14 @@ export function UnitDialog({ row, propertyId }: { row?: Row; propertyId?: number
   const tenancy = book.tenancies.find((t) => t.id === row?.um.tenancy_id);
   const [water, setWater] = useState<string>(like?.water ?? 'own');
   const [vacant, setVacant] = useState(row?.vacant ?? false);
+  const [short, setShort] = useState(unit?.short_stays ?? false);
+  const tenant = !!tenancy && short; // who has to leave first
   const input = (v: Values) => ({
     code: v.code,
     property_id: Number(v.property_id),
     section: v.section ?? '',
-    water,
+    water: short && water === 'billed' ? 'common' : water,
+    short_stays: short,
     rent: num(v.rent),
     extra: num(v.extra),
     extra_label: v.extra_label ?? '',
@@ -582,7 +616,7 @@ export function UnitDialog({ row, propertyId }: { row?: Row; propertyId?: number
   const charge = row?.um.rent_charge;
   const keepsRent = (v: Values) => {
     const rent = num(v.rent) + num(v.extra);
-    if (!charge || !unit || rent === unit.rent + unit.extra) return false;
+    if (!charge || !unit || short || rent === unit.rent + unit.extra) return false;
     const covered = charge.paid + charge.credit;
     return covered > 0 && !charge.left && (rent < charge.due || rent - covered >= 1);
   };
@@ -613,8 +647,29 @@ export function UnitDialog({ row, propertyId }: { row?: Row; propertyId?: number
             ))}
           </select>
         </label>
-        <RentFields unit={unit} />
-        {!unit && (
+        <div className="wide">
+          <span className="label">{t('Rent')}</span>
+          <Choice
+            className="wide"
+            label={t('Rent')}
+            options={[
+              ['monthly', t('Monthly')],
+              ['short', t('Short stays')],
+            ]}
+            value={short ? 'short' : 'monthly'}
+            onChange={(k) => {
+              setShort(k === 'short');
+              if (!unit && k === 'short') setWater('own');
+            }}
+          />
+        </div>
+        {short && (
+          <p className={tenant ? 'wide error' : 'wide muted'}>
+            {tenant ? t('Move the tenant out first, then choose short stays.') : t('Record each payment as it comes in. This unit never shows as unpaid.')}
+          </p>
+        )}
+        {!short && <RentFields unit={unit} />}
+        {!unit && !short && (
           <label>
             {t('Tenant')}
             <select value={vacant ? 'vacant' : ''} onChange={(e) => setVacant(e.target.value === 'vacant')}>
@@ -623,7 +678,7 @@ export function UnitDialog({ row, propertyId }: { row?: Row; propertyId?: number
             </select>
           </label>
         )}
-        {!vacant && (
+        {!vacant && !short && (
           <Field
             label={t('Moved in')}
             name="moved_in"
@@ -634,17 +689,17 @@ export function UnitDialog({ row, propertyId }: { row?: Row; propertyId?: number
           />
         )}
       </div>
-      <details className="more" open={!unit}>
+      <details className="more" open={!unit && !short}>
         <summary>
-          {t('Water, security deposit and note')}
+          {short ? t('Water and note') : t('Water, security deposit and note')}
           <Icon name="next" />
         </summary>
         <div className="fields">
           <label className="wide">
             {t('Water')}
-            <select value={water} onChange={(e) => setWater(e.target.value)}>
+            <select value={short && water === 'billed' ? 'common' : water} onChange={(e) => setWater(e.target.value)}>
               <option value="own">{t('Own meter, pays the provider')}</option>
-              <option value="billed">{t('In-house meter, billed by you')}</option>
+              {!short && <option value="billed">{t('In-house meter, billed by you')}</option>}
               <option value="common">{t('In-house meter, not billed')}</option>
             </select>
           </label>
@@ -659,8 +714,8 @@ export function UnitDialog({ row, propertyId }: { row?: Row; propertyId?: number
               {!unit && <MoneyField label={t('Starting reading')} name="reading" />}
             </>
           )}
-          {!vacant && <Field label={t('Security deposit')} name="deposit" defaultValue={tenancy?.deposit} maxLength={60} />}
-          <Field label={t('Note')} name="notes" defaultValue={unit?.notes} maxLength={200} wide={vacant} />
+          {!vacant && !short && <Field label={t('Security deposit')} name="deposit" defaultValue={tenancy?.deposit} maxLength={60} />}
+          <Field label={t('Note')} name="notes" defaultValue={unit?.notes} maxLength={200} wide={vacant || short} />
         </div>
       </details>
     </DialogForm>

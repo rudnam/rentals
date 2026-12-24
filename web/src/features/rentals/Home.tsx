@@ -156,7 +156,7 @@ export function Home() {
 function Buildings({ onProperty }: { onProperty: (id: number) => void }) {
   const { book, rows } = useDesk();
   const places = book.properties
-    .map((p) => ({ ...p, rows: rows.filter((r) => r.unit.property_id === p.id && (r.um.water !== 'common' || paysRent(r))) }))
+    .map((p) => ({ ...p, rows: rows.filter((r) => r.unit.property_id === p.id && (r.um.water !== 'common' || paysRent(r) || r.short)) }))
     .filter((p) => p.rows.length);
   const tall = places.filter((p) => floors(p.rows).length > 1);
   // With no floors anywhere, the largest place shows its units.
@@ -191,10 +191,12 @@ function Buildings({ onProperty }: { onProperty: (id: number) => void }) {
             {others.map((p) => {
               const left = sum(p.rows, (r) => r.rentLeft);
               const pay = p.rows.filter(paysRent).length;
+              const stays = p.rows.every((r) => r.short);
+              const received = t('{amount} received', { amount: peso(sum(p.rows, (r) => r.um.rent_charge.paid)) });
               return (
-                <button key={p.id} type="button" className={`tile ${left ? 'owes' : pay ? '' : 'plain'}`} onClick={() => onProperty(p.id)}>
+                <button key={p.id} type="button" className={`tile ${left ? 'owes' : pay || stays ? '' : 'plain'}`} onClick={() => onProperty(p.id)}>
                   <strong>{p.name}</strong>
-                  <span>{left ? t('{amount} due', { amount: peso(left) }) : pay ? t('{what}, all paid', { what: count(p.rows.length, 'unit') }) : count(p.rows.length, 'unit')}</span>
+                  <span>{left ? t('{amount} due', { amount: peso(left) }) : stays ? received : pay ? t('{what}, all paid', { what: count(p.rows.length, 'unit') }) : count(p.rows.length, 'unit')}</span>
                 </button>
               );
             })}
@@ -210,6 +212,8 @@ function UnitTile({ row: r }: { row: Row }) {
   const c = r.um.rent_charge;
   const [kind, text] = r.vacant
     ? ['vacant', t('Vacant')]
+    : r.short
+      ? ['', t('{amount} received', { amount: peso(c.paid) })]
     : r.rentLeft
       ? ['owes', t(c.paid + c.credit ? '{amount} left' : '{amount} due', { amount: peso(r.rentLeft) })]
       : c.due

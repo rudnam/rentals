@@ -39,6 +39,10 @@ export interface Unit {
   extra: number /* float64 */;
   extra_label: string;
   notes: string;
+  /**
+   * ShortStays units have no tenant and no set rent, so they never owe any.
+   */
+  short_stays: boolean;
 }
 export interface Tenancy {
   id: number /* int64 */;
@@ -83,9 +87,13 @@ export interface WaterBill {
 export interface UnitMonth {
   unit_id: number /* int64 */;
   /**
-   * TenancyID is null while the unit is vacant.
+   * TenancyID is null while the unit is vacant, and for short stays.
    */
   tenancy_id: number | null;
+  /**
+   * ShortStays months have only what was received, in RentCharge.Paid.
+   */
+  short_stays: boolean;
   water: 'own' | 'billed' | 'common';
   rent: number /* float64 */;
   extra: number /* float64 */;

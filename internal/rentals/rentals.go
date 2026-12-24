@@ -240,6 +240,8 @@ type UnitInput struct {
 	Notes      string  `json:"notes"`
 	MovedIn    string  `json:"moved_in"`
 	Deposit    string  `json:"deposit"`
+	// ShortStays keeps what the unit is when null.
+	ShortStays *bool `json:"short_stays"`
 	// Only when adding one:
 	Vacant  bool    `json:"vacant"`
 	Reading float64 `json:"reading"`
@@ -271,6 +273,16 @@ func (in *UnitInput) check(c *change, id int64) error {
 			return err
 		}
 	}
+	if in.ShortStays == nil {
+		is := c.book.unitRows[id].ShortStays != 0
+		in.ShortStays = &is
+	}
+	if *in.ShortStays { // nobody to bill for either
+		in.Rent, in.Extra, in.ExtraLabel, in.Vacant = 0, 0, "", true
+		if in.Water == waterBilled {
+			in.Water = waterCommon
+		}
+	}
 	return notNegative(in.Rent, in.Extra, in.Reading)
 }
 
@@ -284,7 +296,7 @@ func addUnit(c *change, _ int64, in UnitInput) error {
 	}
 	id, err := c.CreateUnit(c.ctx, CreateUnitParams{
 		UserID: c.user, Code: in.Code, PropertyID: null(&in.PropertyID), Section: in.Section, Water: in.Water,
-		BaseRent: in.Rent, ParkingFee: in.Extra, ExtraLabel: in.ExtraLabel, Notes: in.Notes,
+		BaseRent: in.Rent, ParkingFee: in.Extra, ExtraLabel: in.ExtraLabel, Notes: in.Notes, ShortStays: flag(*in.ShortStays),
 		SortOrder: int64(len(c.book.Units) + 1), CreatedAt: db.Now(),
 	})
 	if err != nil {
@@ -300,7 +312,7 @@ func addUnit(c *change, _ int64, in UnitInput) error {
 	}
 	return c.CreateUnitMonth(c.ctx, CreateUnitMonthParams{
 		UserID: c.user, PeriodID: m.ID, UnitID: id, TenancyID: null(tenancy), PreviousReading: in.Reading,
-		Water: in.Water, Rent: in.Rent, Extra: in.Extra,
+		Water: in.Water, Rent: in.Rent, Extra: in.Extra, ShortStays: flag(*in.ShortStays),
 	})
 }
 
@@ -312,9 +324,15 @@ func editUnit(c *change, id int64, in UnitInput) error {
 	if err := in.check(c, id); err != nil {
 		return err
 	}
+	switch short := *in.ShortStays; {
+	case short && um.TenancyID != nil:
+		return bad("Move the tenant out first, then choose short stays.")
+	case !short && um.ShortStays && um.RentCharge.Paid > 0:
+		return bad("It has payments from short stays this month. Change it when the next month starts.")
+	}
 	if err := c.UpdateUnit(c.ctx, UpdateUnitParams{
 		ID: id, UserID: c.user, Code: in.Code, PropertyID: null(&in.PropertyID), Section: in.Section, Water: in.Water,
-		BaseRent: in.Rent, ParkingFee: in.Extra, ExtraLabel: in.ExtraLabel, Notes: in.Notes,
+		BaseRent: in.Rent, ParkingFee: in.Extra, ExtraLabel: in.ExtraLabel, Notes: in.Notes, ShortStays: flag(*in.ShortStays),
 	}); err != nil {
 		return err
 	}
@@ -335,7 +353,15 @@ func editUnit(c *change, id int64, in UnitInput) error {
 	}
 	return c.SetUnitMonthTerms(c.ctx, SetUnitMonthTermsParams{
 		ID: c.rowID(m, id), UserID: c.user, TenancyID: null(um.TenancyID), Water: in.Water, Rent: in.Rent, Extra: in.Extra,
+		ShortStays: flag(*in.ShortStays),
 	})
+}
+
+func flag(on bool) int64 {
+	if on {
+		return 1
+	}
+	return 0
 }
 
 // removeUnit takes the unit out of this month and later ones.
@@ -452,6 +478,9 @@ func moveIn(c *change, id int64, in MoveInInput) error {
 	if um.TenancyID != nil {
 		return bad("This unit already has a tenant.")
 	}
+	if um.ShortStays {
+		return bad("This unit is for short stays. Change it to monthly first.")
+	}
 	if err := isDate("move-in date", in.Date); err != nil {
 		return err
 	}
@@ -522,6 +551,9 @@ func undoMove(c *change, id int64, _ none) error {
 	if err != nil {
 		return err
 	}
+	if um.ShortStays {
+		return bad("This unit is for short stays now, so the move can't be undone.")
+	}
 	if um.TenancyID != nil { // they moved in
 		t := c.book.tenancyRows[*um.TenancyID]
 		if !t.StartPeriodID.Valid || t.StartPeriodID.Int64 != m.ID {
@@ -565,7 +597,7 @@ func undoMove(c *change, id int64, _ none) error {
 
 func (c *change) setTenant(m *Month, um *UnitMonth, tenancy *int64, rent, extra float64) error {
 	return c.SetUnitMonthTerms(c.ctx, SetUnitMonthTermsParams{
-		ID: c.rowID(m, um.UnitID), UserID: c.user, TenancyID: null(tenancy), Water: um.Water, Rent: rent, Extra: extra,
+		ID: c.rowID(m, um.UnitID), UserID: c.user, TenancyID: null(tenancy), Water: um.Water, Rent: rent, Extra: extra, ShortStays: flag(um.ShortStays),
 	})
 }
 
@@ -693,7 +725,7 @@ func startMonth(c *change, _ int64, in MonthInput) error {
 		u := c.book.unitRows[um.UnitID]
 		if err := c.CreateUnitMonth(c.ctx, CreateUnitMonthParams{
 			UserID: c.user, PeriodID: id, UnitID: um.UnitID, TenancyID: null(um.TenancyID), PreviousReading: um.end(),
-			Water: u.Water, Rent: u.BaseRent, Extra: u.ParkingFee,
+			Water: u.Water, Rent: u.BaseRent, Extra: u.ParkingFee, ShortStays: u.ShortStays,
 		}); err != nil {
 			return err
 		}
@@ -903,6 +935,13 @@ func recordPayment(c *change, _ int64, in PaymentInput) error {
 	if err := in.check(); err != nil {
 		return err
 	}
+	if um := c.book.unitMonth(in.UnitID); um != nil && um.ShortStays && in.OverdueID == nil &&
+		!slices.ContainsFunc(in.Items, func(x PaymentItem) bool { return x.OverdueID != nil }) {
+		return c.CreatePayment(c.ctx, CreatePaymentParams{
+			UserID: c.user, UnitID: in.UnitID, PeriodID: c.stayMonth(in.UnitID, in.PaidOn), Kind: kindRent,
+			Amount: in.Amount, PaidOn: in.PaidOn, Note: in.Note, CreatedAt: db.Now(),
+		})
+	}
 	items := in.Items
 	if len(items) == 0 && in.Next == nil {
 		items = []PaymentItem{{in.OverdueID, in.Kind}}
@@ -938,6 +977,17 @@ func recordPayment(c *change, _ int64, in PaymentInput) error {
 		return err
 	}
 	return c.pay(in, shares)
+}
+
+// stayMonth is the month a short stay's payment counts in: the one with its
+// date, or the latest when the unit wasn't for short stays then.
+func (c *change) stayMonth(unitID int64, paidOn string) int64 {
+	for _, m := range c.book.Months {
+		if m.StartsOn <= paidOn && paidOn <= m.EndsOn && c.book.monthRows[[2]int64{m.ID, unitID}].ShortStays != 0 {
+			return m.ID
+		}
+	}
+	return c.book.latest().ID
 }
 
 // split gives each item what it needs, in order. What's over counts toward
@@ -1056,7 +1106,11 @@ func editPayment(c *change, id int64, in PaymentInput) error {
 			return err
 		}
 	}
-	if err := c.UpdatePayment(c.ctx, UpdatePaymentParams{ID: id, UserID: c.user, Amount: in.Amount, PaidOn: in.PaidOn, Note: in.Note}); err != nil {
+	month := p.MonthID
+	if p.TenancyID == nil && p.OverdueID == nil && in.PaidOn != p.PaidOn && c.book.monthRows[[2]int64{month, p.UnitID}].ShortStays != 0 {
+		month = c.stayMonth(p.UnitID, in.PaidOn)
+	}
+	if err := c.UpdatePayment(c.ctx, UpdatePaymentParams{ID: id, UserID: c.user, PeriodID: month, Amount: in.Amount, PaidOn: in.PaidOn, Note: in.Note}); err != nil {
 		return err
 	}
 	return c.recarry(c.book.short())

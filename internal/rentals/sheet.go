@@ -21,7 +21,9 @@ import (
 //     a note, H rent paid on, I rent paid, J an amount beside it, K water paid on, U water paid,
 //     V (or W) moved in;
 //   - the water bills, down to the next "Total": A name, C cu.m, E amount;
-//   - a row for each unit with only rent: A name, G to I as above, K moved in.
+//   - a row for each unit with only rent: A name, G to I as above, K moved in;
+//   - for a unit rented for short stays, each amount received from K on instead,
+//     which can go on in the next row, or "Short stays" in G when there is none.
 //
 // People keep these by hand, copying last month's sheet to start the next, so
 // a date that hasn't changed since the sheet before isn't a new payment, and
@@ -39,6 +41,7 @@ var (
 	depositRe  = regexp.MustCompile(`(?i)dep\w*\.?\s*([\d,]+)`)
 	slipName   = regexp.MustCompile(`^([A-Za-z]+-)(\d+[A-Za-z])$`)
 	movedOut   = regexp.MustCompile(`(?i)moved?[ -]*out`)
+	shortStays = regexp.MustCompile(`(?i)short[ -]*stay`)
 )
 
 // row is a unit's line on one sheet.
@@ -49,6 +52,8 @@ type row struct {
 	extra   float64
 	cell    func(col string) xlsx.Cell
 	n       int
+	short   bool
+	got     []float64 // what short stays paid
 }
 
 type sheet struct {
@@ -68,8 +73,8 @@ type sheetReader struct {
 	prefix   string // what the slips put before "1A"
 	out      Import
 	// for the notes
-	dates, partial, unpaidNow, credit, extras, left, assumed, labels, beside, skipped []string
-	cutOffs                                                                           int
+	dates, partial, unpaidNow, credit, extras, left, assumed, labels, beside, skipped, shorts []string
+	cutOffs                                                                                   int
 }
 
 // ReadSpreadsheet understands the workbook or says why it can't.
@@ -160,11 +165,15 @@ func (r *sheetReader) cutOff(c xlsx.Cell, to time.Time) time.Time {
 
 func (m *sheet) read(s xlsx.Sheet) {
 	part := 0 // meters, bills, rent only
+	var stays *row
 	for n := 3; n <= 300; n++ {
 		at := func(col string) xlsx.Cell { return s.Cells[col+strconv.Itoa(n)] }
 		a := at("A").Text
 		switch {
 		case a == "":
+			if stays != nil && stays.n+1 == n {
+				stays.got = append(stays.got, received(at)...)
+			}
 			continue
 		case strings.EqualFold(a, "total"):
 			part++
@@ -180,10 +189,25 @@ func (m *sheet) read(s xlsx.Sheet) {
 			continue
 		}
 		u := &row{code: code, metered: part == 0, cell: at, n: n}
+		if k := at("K"); part > 1 && (shortStays.MatchString(at("G").Text) || at("H") == (xlsx.Cell{}) && k.Number > 0 && !isDay(k)) {
+			u.short, u.got = true, received(at)
+			stays = u
+		}
 		u.label, u.extra = labelRent(a)
 		m.rows[code] = u
 		m.order = append(m.order, code)
 	}
+}
+
+// received is the amounts from K on.
+func received(at func(col string) xlsx.Cell) []float64 {
+	var out []float64
+	for n := 11; n <= 200; n++ {
+		if c := at(xlsx.Column(n)); c.Text == "" && c.Number > 0 {
+			out = append(out, round2(c.Number))
+		}
+	}
+	return out
 }
 
 // labelRent reads the rent and extra in names like "4B(N6.5+P.5)": thousands,
@@ -273,7 +297,7 @@ func (r *sheetReader) units() {
 				}
 			}
 			// One that is gone, or that is only a line jotted on the last sheet.
-			if !skipped[code] && (last.rows[code] == nil || (seen == 1 && len(r.sheets) > 1)) {
+			if !skipped[code] && (last.rows[code] == nil || (seen == 1 && len(r.sheets) > 1 && !last.rows[code].short)) {
 				skipped[code] = true
 				r.skipped = append(r.skipped, s.rows[code].cell("A").Text)
 			}
@@ -315,6 +339,20 @@ func (r *sheetReader) unit(code string) {
 		}
 	}
 
+	if r.sheets[len(r.sheets)-1].rows[code].short {
+		u.ShortStays = true
+		for _, i := range months {
+			s := &r.sheets[i]
+			um := ImportUnitMonth{Code: u.Code}
+			for _, amount := range s.rows[code].got {
+				um.Payments = append(um.Payments, ImportPayment{Kind: kindRent, Amount: amount, PaidOn: s.month.EndsOn})
+			}
+			r.out.Months[i].Units = append(r.out.Months[i].Units, um)
+		}
+		r.shorts = append(r.shorts, u.Code)
+		r.out.Units = append(r.out.Units, u)
+		return
+	}
 	stays := r.moves(code, months, &u)
 	rents := r.rents(code, months, stays)
 	byMonth := map[string]float64{}
@@ -685,6 +723,7 @@ func (r *sheetReader) notes() {
 		}
 	}
 	list(r.unpaidNow, "No rent payment is written down for %s, so it shows as unpaid: %s.", last.name)
+	list(r.shorts, "Set as short stays, with every amount beside it as a payment. The sheet has no dates for them, so each has its month's last day: %s.")
 	list(r.partial, "Part of the %s rent shows as unpaid: %s.", last.name)
 	list(r.labels, "The rent in the unit's name isn't what was paid. The app uses what was paid: %s.")
 	list(r.assumed, "Some old unpaid rent has no amount in the sheet, so it counts the unit's rent now: %s.")

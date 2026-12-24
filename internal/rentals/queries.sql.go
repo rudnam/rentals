@@ -175,11 +175,11 @@ func (q *Queries) CreateTenancy(ctx context.Context, arg CreateTenancyParams) (i
 
 const createUnit = `-- name: CreateUnit :one
 
-INSERT INTO units (user_id, code, property_group, property_id, section, water, base_rent, parking_fee, extra_label, notes, sort_order, created_at)
+INSERT INTO units (user_id, code, property_group, property_id, section, water, base_rent, parking_fee, extra_label, notes, short_stays, sort_order, created_at)
 VALUES (
     ?1, ?2, '', ?3, ?4, ?5,
     ?6, ?7, ?8, ?9,
-    ?10, ?11
+    ?10, ?11, ?12
 )
 RETURNING id
 `
@@ -194,6 +194,7 @@ type CreateUnitParams struct {
 	ParkingFee float64
 	ExtraLabel string
 	Notes      string
+	ShortStays int64
 	SortOrder  int64
 	CreatedAt  time.Time
 }
@@ -210,6 +211,7 @@ func (q *Queries) CreateUnit(ctx context.Context, arg CreateUnitParams) (int64, 
 		arg.ParkingFee,
 		arg.ExtraLabel,
 		arg.Notes,
+		arg.ShortStays,
 		arg.SortOrder,
 		arg.CreatedAt,
 	)
@@ -219,10 +221,10 @@ func (q *Queries) CreateUnit(ctx context.Context, arg CreateUnitParams) (int64, 
 }
 
 const createUnitMonth = `-- name: CreateUnitMonth :exec
-INSERT INTO unit_months (user_id, period_id, unit_id, tenancy_id, previous_reading, present_reading, water, rent, extra)
+INSERT INTO unit_months (user_id, period_id, unit_id, tenancy_id, previous_reading, present_reading, water, rent, extra, short_stays)
 VALUES (
     ?1, ?2, ?3, ?4, ?5,
-    ?6, ?7, ?8, ?9
+    ?6, ?7, ?8, ?9, ?10
 )
 `
 
@@ -236,6 +238,7 @@ type CreateUnitMonthParams struct {
 	Water           string
 	Rent            float64
 	Extra           float64
+	ShortStays      int64
 }
 
 func (q *Queries) CreateUnitMonth(ctx context.Context, arg CreateUnitMonthParams) error {
@@ -249,6 +252,7 @@ func (q *Queries) CreateUnitMonth(ctx context.Context, arg CreateUnitMonthParams
 		arg.Water,
 		arg.Rent,
 		arg.Extra,
+		arg.ShortStays,
 	)
 	return err
 }
@@ -615,7 +619,7 @@ func (q *Queries) ListTenancies(ctx context.Context, userID int64) ([]ListTenanc
 }
 
 const listUnitMonths = `-- name: ListUnitMonths :many
-SELECT id, period_id, unit_id, tenancy_id, previous_reading, present_reading, replaced_usage, water, rent, extra
+SELECT id, period_id, unit_id, tenancy_id, previous_reading, present_reading, replaced_usage, water, rent, extra, short_stays
 FROM unit_months
 WHERE user_id = ?1
 ORDER BY id
@@ -632,6 +636,7 @@ type ListUnitMonthsRow struct {
 	Water           string
 	Rent            float64
 	Extra           float64
+	ShortStays      int64
 }
 
 func (q *Queries) ListUnitMonths(ctx context.Context, userID int64) ([]ListUnitMonthsRow, error) {
@@ -654,6 +659,7 @@ func (q *Queries) ListUnitMonths(ctx context.Context, userID int64) ([]ListUnitM
 			&i.Water,
 			&i.Rent,
 			&i.Extra,
+			&i.ShortStays,
 		); err != nil {
 			return nil, err
 		}
@@ -669,7 +675,7 @@ func (q *Queries) ListUnitMonths(ctx context.Context, userID int64) ([]ListUnitM
 }
 
 const listUnits = `-- name: ListUnits :many
-SELECT id, code, property_id, section, water, base_rent, parking_fee, extra_label, notes, removed_period_id
+SELECT id, code, property_id, section, water, base_rent, parking_fee, extra_label, notes, removed_period_id, short_stays
 FROM units
 WHERE user_id = ?1
 ORDER BY sort_order, id
@@ -686,6 +692,7 @@ type ListUnitsRow struct {
 	ExtraLabel      string
 	Notes           string
 	RemovedPeriodID sql.NullInt64
+	ShortStays      int64
 }
 
 func (q *Queries) ListUnits(ctx context.Context, userID int64) ([]ListUnitsRow, error) {
@@ -708,6 +715,7 @@ func (q *Queries) ListUnits(ctx context.Context, userID int64) ([]ListUnitsRow, 
 			&i.ExtraLabel,
 			&i.Notes,
 			&i.RemovedPeriodID,
+			&i.ShortStays,
 		); err != nil {
 			return nil, err
 		}
@@ -845,17 +853,18 @@ func (q *Queries) SetSlipsPrinted(ctx context.Context, arg SetSlipsPrintedParams
 
 const setUnitMonthTerms = `-- name: SetUnitMonthTerms :exec
 UPDATE unit_months
-SET tenancy_id = ?1, water = ?2, rent = ?3, extra = ?4
-WHERE id = ?5 AND user_id = ?6
+SET tenancy_id = ?1, water = ?2, rent = ?3, extra = ?4, short_stays = ?5
+WHERE id = ?6 AND user_id = ?7
 `
 
 type SetUnitMonthTermsParams struct {
-	TenancyID sql.NullInt64
-	Water     string
-	Rent      float64
-	Extra     float64
-	ID        int64
-	UserID    int64
+	TenancyID  sql.NullInt64
+	Water      string
+	Rent       float64
+	Extra      float64
+	ShortStays int64
+	ID         int64
+	UserID     int64
 }
 
 func (q *Queries) SetUnitMonthTerms(ctx context.Context, arg SetUnitMonthTermsParams) error {
@@ -864,6 +873,7 @@ func (q *Queries) SetUnitMonthTerms(ctx context.Context, arg SetUnitMonthTermsPa
 		arg.Water,
 		arg.Rent,
 		arg.Extra,
+		arg.ShortStays,
 		arg.ID,
 		arg.UserID,
 	)
@@ -956,19 +966,21 @@ func (q *Queries) UpdateOverdueItem(ctx context.Context, arg UpdateOverdueItemPa
 }
 
 const updatePayment = `-- name: UpdatePayment :exec
-UPDATE payments SET amount = ?1, paid_on = ?2, note = ?3 WHERE id = ?4 AND user_id = ?5
+UPDATE payments SET period_id = ?1, amount = ?2, paid_on = ?3, note = ?4 WHERE id = ?5 AND user_id = ?6
 `
 
 type UpdatePaymentParams struct {
-	Amount float64
-	PaidOn string
-	Note   string
-	ID     int64
-	UserID int64
+	PeriodID int64
+	Amount   float64
+	PaidOn   string
+	Note     string
+	ID       int64
+	UserID   int64
 }
 
 func (q *Queries) UpdatePayment(ctx context.Context, arg UpdatePaymentParams) error {
 	_, err := q.db.ExecContext(ctx, updatePayment,
+		arg.PeriodID,
 		arg.Amount,
 		arg.PaidOn,
 		arg.Note,
@@ -1052,8 +1064,9 @@ SET code = ?1,
     base_rent = ?5,
     parking_fee = ?6,
     extra_label = ?7,
-    notes = ?8
-WHERE id = ?9 AND user_id = ?10
+    notes = ?8,
+    short_stays = ?9
+WHERE id = ?10 AND user_id = ?11
 `
 
 type UpdateUnitParams struct {
@@ -1065,6 +1078,7 @@ type UpdateUnitParams struct {
 	ParkingFee float64
 	ExtraLabel string
 	Notes      string
+	ShortStays int64
 	ID         int64
 	UserID     int64
 }
@@ -1079,6 +1093,7 @@ func (q *Queries) UpdateUnit(ctx context.Context, arg UpdateUnitParams) error {
 		arg.ParkingFee,
 		arg.ExtraLabel,
 		arg.Notes,
+		arg.ShortStays,
 		arg.ID,
 		arg.UserID,
 	)

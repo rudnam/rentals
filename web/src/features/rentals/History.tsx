@@ -17,7 +17,7 @@ export function History() {
     table.current?.scrollTo({ left: table.current.scrollWidth });
   }, [what]);
   const months = book.months.slice(-12).map((m) => ({ m, rows: new Map(rowsOf(book, m).map((r) => [r.unit.id, r])) }));
-  const units = rows.filter((r) => (what === 'rent' ? r.um.rent > 0 : what === 'use' ? hasMeter(r) : r.um.water === 'billed'));
+  const units = rows.filter((r) => (what === 'rent' ? r.um.rent > 0 || r.short : what === 'use' ? hasMeter(r) : r.um.water === 'billed'));
   return (
     <>
       <div className="head sticky">

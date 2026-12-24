@@ -140,6 +140,7 @@ function Status({ row: r, kind }: { row: Row; kind: 'rent' | 'water' }) {
         : r.um.water !== 'billed'
           ? t('Not billed')
           : unbilled && !c.left && (r.um.present === null ? t('Not read yet') : t('No bill yet'));
+  if (r.short && kind === 'rent') return <span className="status">{t('{amount} received', { amount: peso(c.paid) })}</span>;
   if (none && !c.paid) return <span className="status muted">{none}</span>;
   return (
     <span className={`status ${c.left ? 'due' : 'paid'}`} data-kind={kindName(kind)}>

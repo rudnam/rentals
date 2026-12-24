@@ -186,6 +186,11 @@ func (e *exporter) month(m Month) xlsx.Page {
 	}
 	for _, um := range rentOnly {
 		p.Set("A", n, e.label(um), cellBox)
+		if um.ShortStays {
+			e.stays(&p, n, m, um)
+			n++
+			continue
+		}
 		e.rent(&p, n, m, um)
 		since, deposit := e.tenant(um)
 		p.Set("K", n, since, cellDate)
@@ -201,6 +206,23 @@ func (e *exporter) month(m Month) xlsx.Page {
 	p.Set("G", n, "Total rent", cellTotal)
 	p.Set("I", n, sumOf("I", 3, n-1, rents), cellTotal)
 	return p
+}
+
+// stays is the line of a unit for short stays: their sum, and each amount
+// received from K on, past the columns that are hidden.
+func (e *exporter) stays(p *xlsx.Page, n int, m Month, um UnitMonth) {
+	p.Set("G", n, "Short stays", cellNote)
+	p.Set("H", n, nil, cellBox)
+	col := 11
+	for _, pay := range e.b.Payments {
+		if pay.UnitID == um.UnitID && pay.MonthID == m.ID && pay.Kind == kindRent && pay.OverdueID == nil && pay.TenancyID == nil {
+			p.Set(xlsx.Column(col), n, pay.Amount, cellMoney)
+			if col++; col == 12 {
+				col = 21
+			}
+		}
+	}
+	p.Set("I", n, xlsx.Formula{Text: fmt.Sprintf("SUM(K%d:%s%d)", n, xlsx.Column(max(31, col)), n), Value: um.RentCharge.Paid}, cellMoney)
 }
 
 // meter is the line of a unit with an in-house meter.
@@ -243,7 +265,9 @@ func (e *exporter) meter(p *xlsx.Page, n int, m Month, um UnitMonth) {
 // rent fills the columns every unit has: unpaid rent, and this month's.
 func (e *exporter) rent(p *xlsx.Page, n int, m Month, um UnitMonth) {
 	note := e.unpaid(m, um, kindRent)
-	if um.TenancyID == nil {
+	if um.ShortStays {
+		note = strings.TrimSuffix("Short stays, "+note, ", ")
+	} else if um.TenancyID == nil {
 		note = strings.TrimSuffix("Moved out, "+note, ", ")
 	}
 	p.Set("G", n, note, cellUnpaid)
