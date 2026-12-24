@@ -355,7 +355,7 @@ func removeUnit(c *change, id int64, _ none) error {
 	}
 	for _, p := range c.book.Payments {
 		if p.UnitID == id && p.MonthID == m.ID {
-			return bad("It has a payment this month. Remove it after starting the next month.")
+			return bad("It has a payment this month. Remove it when the next month starts.")
 		}
 	}
 	return c.SetUnitRemoved(c.ctx, SetUnitRemovedParams{ID: id, UserID: c.user, RemovedPeriodID: null(&m.ID)})
@@ -1192,7 +1192,7 @@ func addOverdue(c *change, _ int64, in OverdueInput) error {
 		return err
 	}
 	if in.Month == m.name() {
-		return bad("%s isn't over yet. What's unpaid moves here by itself when you start the next month.", in.Month)
+		return bad("%s isn't over yet. What's unpaid moves here by itself when the next month starts.", in.Month)
 	}
 	return c.CreateOverdueItem(c.ctx, CreateOverdueItemParams{
 		UserID: c.user, UnitID: in.UnitID, TenancyID: null(um.TenancyID), Kind: in.Kind, PeriodLabel: in.Month,

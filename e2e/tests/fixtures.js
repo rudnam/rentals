@@ -15,6 +15,8 @@ const test = base.test.extend({
       // shown in the form. Tests assert on what the user sees.
       if (m.type() === 'error' && !/status of 40[0139] /.test(m.text())) errors.push('console: ' + m.text());
     });
+    // During the sample's last month: the next starts by itself once it begins.
+    await page.clock.setFixedTime(new Date('2026-12-10T09:00:00'));
     await use(page);
     base.expect(errors, 'errors in the browser').toEqual([]);
   },
@@ -81,7 +83,7 @@ function resetLink(request, to) {
 async function openSample(page, options) {
   await signUp(page, options);
   await page.locator('input[type=file]').setInputFiles(`${__dirname}/files/building.xlsx`);
-  await base.expect(page.getByRole('heading', { name: '3 units still owe rent', level: 1 })).toBeVisible();
+  await base.expect(page.getByRole('heading', { name: /units still owe rent/, level: 1 })).toBeVisible();
 }
 
 module.exports = { test, expect: base.expect, signUp, openSample, uniqueEmail, PASSWORD, confirmationLink, resetLink };

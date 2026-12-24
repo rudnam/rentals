@@ -62,6 +62,8 @@ export function Home() {
         return see({ filter: 'water' });
       case 'slips':
         return go('slips');
+      case undefined:
+        return;
       default:
         enter({ at: to, unit });
     }
@@ -88,9 +90,16 @@ export function Home() {
         </section>
         <div className="column">
           <section className="next">
-            <button type="button" className="btn main full" onClick={() => start(task)}>
-              {task.title}
-            </button>
+            {task.to ? (
+              <button type="button" className="btn main full" onClick={() => start(task)}>
+                {task.title}
+              </button>
+            ) : (
+              <p className="all-done">
+                <Icon name="check" />
+                {task.title}
+              </p>
+            )}
             <p className="muted task-note">{task.note}</p>
             {current && (
               <button type="button" className="btn full" onClick={() => ask(<PaymentDialog />)}>

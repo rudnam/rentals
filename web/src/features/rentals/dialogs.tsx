@@ -24,6 +24,7 @@ import {
   shortDate,
   sum,
   today,
+  unclosed,
   usedBefore,
   type Book,
   type Month,
@@ -117,6 +118,7 @@ function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; o
   const items = list.filter((o) => keys.includes(o.key));
   const paying = [...items.filter((o) => o.overdue), ...items.filter((o) => !o.overdue && o.key !== 'next')];
   const next = keys.includes('next') ? nextMonth(book) : undefined;
+  const closes = next && unclosed(book);
   const gets = new Map<string, number>();
   let over = total;
   for (const o of [...paying, ...items.filter((o) => o.key === 'next')]) {
@@ -196,6 +198,11 @@ function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; o
         <p className="hint">{ahead.some((o) => o.kind === 'rent') ? t('{amount} extra goes to their next rent.', { amount: peso(over) }) : t('{amount} extra goes to their next water bill.', { amount: peso(over) })}</p>
       )}
       {next && <p className="hint">{t('This also starts {dates}.', { dates: datesLabel(next) })}</p>}
+      {closes && (
+        <p className="error">
+          {t('{dates} isn’t finished: {left}. After this, its water can’t be entered any more.', { dates: monthLabel(closes), left: missing(closes) })}
+        </p>
+      )}
       <NoteField />
     </DialogForm>
   );
@@ -729,9 +736,7 @@ export function StartMonthDialog() {
   const { book, save, goMonth } = useDesk();
   const last = book.months.at(-1)!;
   const left = missing(last);
-  // Once this starts, the month before last can't change any more.
-  const before = book.months.at(-2);
-  const lost = before && missing(before);
+  const before = unclosed(book);
   return (
     <DialogForm
       title={t('Start a new month')}
@@ -743,9 +748,9 @@ export function StartMonthDialog() {
       }}
     >
       <p>{t('Present readings become the previous readings, and unpaid rent moves to each unit’s “Owed from before”. Unpaid water can still be paid until the new month’s date.')}</p>
-      {lost ? (
+      {before ? (
         <p className="error">
-          {t('{dates} isn’t finished: {left}. After this, its water can’t be entered any more.', { dates: monthLabel(before), left: lost })}
+          {t('{dates} isn’t finished: {left}. After this, its water can’t be entered any more.', { dates: monthLabel(before), left: missing(before) })}
         </p>
       ) : (
         left && <p>{t('You can still enter the water of {dates} after this: {left}.', { dates: monthLabel(last), left })}</p>
@@ -769,8 +774,9 @@ function DatesDialog({ month: m }: { month: Month }) {
 export function MonthsDialog() {
   const { book, month, ask, goMonth, tap } = useDesk();
   const latest = book.months.at(-1)!;
-  // A month started by mistake can go while nothing has been put in it.
+  // One started early by mistake can go while nothing has been put in it.
   const untouched =
+    today() < latest.starts_on &&
     book.months.length > 1 &&
     !book.payments.some((p) => p.month_id === latest.id) &&
     latest.bills.every((b) => !b.amount && !b.usage) &&
@@ -796,7 +802,7 @@ export function MonthsDialog() {
         ))}
       </div>
       <div className="dialog-buttons">
-        <button type="button" className="btn main" onClick={() => ask(<StartMonthDialog key="start" />)}>
+        <button type="button" className="btn" onClick={() => ask(<StartMonthDialog key="start" />)}>
           {t('Start {dates}', { dates: datesLabel(nextDates(latest)) })}
         </button>
         <button type="button" className="btn" onClick={() => ask(<DatesDialog key="dates" month={latest} />)}>

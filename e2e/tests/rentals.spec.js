@@ -68,7 +68,7 @@ test('payments and overdue months, with undo', async ({ page }) => {
   await expect(page.locator('.desk')).not.toHaveClass(/with-pane/);
 });
 
-test("next month's rent is recorded on a phone, and starts that month", async ({ page }) => {
+test("a new month's rent is recorded on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });
   await page.clock.setFixedTime(new Date('2026-12-24T09:00:00'));
   await openSample(page);
@@ -76,7 +76,7 @@ test("next month's rent is recorded on a phone, and starts that month", async ({
   const dialog = page.getByRole('dialog');
   await shot('pay-0-home');
   await page.getByRole('button', { name: 'Record a payment' }).click();
-  await expect(dialog.getByRole('listitem').filter({ hasText: 'Rent paid' }).first()).toBeVisible();
+  await expect(dialog.getByRole('listitem').filter({ hasText: 'unpaid' }).first()).toBeVisible();
   await page.waitForTimeout(300);
   await shot('pay-1-who');
   const code = 'BA-2A'; // its rent is paid, its water isn't
@@ -84,22 +84,18 @@ test("next month's rent is recorded on a phone, and starts that month", async ({
   const rent = dialog.getByRole('checkbox', { name: /^Rent, Dec 11 – Jan 10/ });
   await dialog.getByLabel('Amount (₱)').fill('5500');
   await expect(rent).toBeChecked(); // from the amount alone
-  await expect(dialog).toContainText('This also starts Dec 11 – Jan 10.');
   await shot('pay-2-what');
   await dialog.getByRole('button', { name: 'Back' }).click(); // and forward again
   await dialog.getByRole('listitem').filter({ hasText: code }).getByRole('button').click();
-  await rent.check();
+  await dialog.getByLabel('Amount (₱)').fill('5000');
+  await expect(rent).toBeChecked();
   await dialog.getByRole('button', { name: 'Save payment' }).click();
   await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
   await expect(page.locator('.tile', { hasText: code })).toContainText('Paid Dec 24');
-  await expect(message(page)).toContainText('Dec 11 – Jan 10 started');
+  await expect(message(page)).toContainText('BA-2A ₱5,000 recorded');
   await shot('pay-3-saved');
-
-  // One Undo takes back both.
   await message(page).getByRole('button', { name: 'Undo' }).click();
-  await expect(dates(page, 'Nov 11 – Dec 10')).toBeVisible();
-  await page.reload();
-  await expect(dates(page, 'Nov 11 – Dec 10')).toBeVisible();
+  await expect(page.locator('.tile', { hasText: code })).toContainText('₱5,000 due');
 });
 
 test('the amount says what a payment is for', async ({ page }) => {
@@ -141,7 +137,6 @@ test('the amount says what a payment is for', async ({ page }) => {
 
 test('the water of a month can be finished after the next one starts', async ({ page }) => {
   await page.setViewportSize({ width: 344, height: 882 });
-  await page.clock.setFixedTime(new Date('2026-12-12T09:00:00'));
   await openSample(page);
   const shot = (label) => page.screenshot({ path: test.info().outputPath(`phone-pay-late-${label}.png`) });
   await section(page, 'Water');
@@ -153,7 +148,10 @@ test('the water of a month can be finished after the next one starts', async ({ 
   await shot('0-worked');
   await reading.fill('');
   await reading.blur();
-  await page.getByRole('button', { name: 'Start Dec 11 – Jan 10' }).click();
+  await expect(reading).toHaveValue('');
+  await page.clock.setFixedTime(new Date('2026-12-12T09:00:00'));
+  await page.reload();
+  await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
   await section(page, 'Home');
   await expect(page.locator('.next')).toContainText('Nov 11 – Dec 10, 1 of');
   await page.waitForTimeout(300);
@@ -175,9 +173,9 @@ test('the water of a month can be finished after the next one starts', async ({ 
 
 test('a reading with a digit too many is questioned', async ({ page }) => {
   await page.setViewportSize({ width: 344, height: 882 });
-  await page.clock.setFixedTime(new Date('2027-01-11T09:00:00'));
+  await page.clock.setFixedTime(new Date('2027-01-05T09:00:00'));
   await openSample(page);
-  await page.getByRole('button', { name: 'Start Dec 11 – Jan 10' }).click();
+  await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
   await section(page, 'Water');
   const reading = page.getByLabel('Present reading for BA-1C');
   await reading.fill('2030');
@@ -252,7 +250,7 @@ test('a new rent waits for the next month when this one is paid', async ({ page 
 test('a past payment can be corrected', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-24T09:00:00'));
   await openSample(page);
-  await page.getByRole('button', { name: 'Start Dec 11 – Jan 10' }).click();
+  await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
   await page.getByRole('button', { name: 'Previous month' }).click();
   await page.locator('.tile', { hasText: 'BA-1B' }).click();
   await details(page).getByRole('button', { name: 'Change this rent payment' }).click();
@@ -263,44 +261,57 @@ test('a past payment can be corrected', async ({ page }) => {
   await expect(details(page).locator('.overdue-item', { hasText: 'Rent' })).toContainText('₱500');
 });
 
-test('the arrow starts the next month once its first day has come', async ({ page }) => {
+test('a new month starts by itself, unless that closes one not finished', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-10T09:00:00'));
   await openSample(page);
+  await expect(dates(page, 'Nov 11 – Dec 10')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Next month' })).toBeDisabled();
   await page.clock.setFixedTime(new Date('2026-12-11T09:00:00'));
   await page.reload();
-  const start = page.getByRole('button', { name: 'Start Dec 11 – Jan 10' });
-  await start.click();
   await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Next month' })).toBeDisabled();
-  await message(page).getByRole('button', { name: 'Undo' }).click();
-  await start.click();
+  await expect(message(page)).toContainText('Dec 11 – Jan 10 started');
 
-  // Without Undo, a month with nothing in it can still be removed.
+  // Blank one of the last month's readings: a month later, it's asked for first.
+  await page.getByRole('button', { name: 'Previous month' }).click();
+  await section(page, 'Water');
+  const reading = page.getByLabel('Present reading for BA-1A');
+  const was = await reading.inputValue();
+  await reading.fill('');
+  await reading.blur();
+  await expect(page.locator('.meter', { hasText: 'BA-1A' })).not.toContainText('₱');
+  await page.clock.setFixedTime(new Date('2027-01-11T09:00:00'));
+  await page.reload();
+  await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
+  await page.getByRole('button', { name: 'Start Jan 11 – Feb 10' }).click();
+  await expect(page.getByRole('dialog')).toContainText('its water can’t be entered any more');
+  await page.getByRole('button', { name: 'Not yet' }).click();
+  await page.getByRole('button', { name: 'Previous month' }).click();
+  await reading.fill(was);
+  await reading.blur();
+  await expect(message(page)).toContainText('Jan 11 – Feb 10 started');
+});
+
+test('a month started early can be removed', async ({ page }) => {
+  await openSample(page);
+  await dates(page, 'Nov 11 – Dec 10').click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Start Dec 11/ }).click();
+  await page.getByRole('button', { name: 'Start month' }).click();
   await dates(page, 'Dec 11 – Jan 10').click();
   await page.getByRole('button', { name: 'Remove Dec 11 – Jan 10' }).click();
   await expect(dates(page, 'Nov 11 – Dec 10')).toBeVisible();
-
-  // A reading can still be missing: it's entered after.
-  await section(page, 'Water');
-  const reading = page.getByLabel('Present reading for BA-1A');
-  await reading.fill('');
-  await reading.blur();
-  await expect(reading).toHaveValue('');
-  await start.click();
-  await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
 });
 
 test('water bills come first on a phone, and fold away once entered', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.clock.setFixedTime(new Date('2026-12-24T09:00:00'));
   await openSample(page);
   const shot = (label) => page.screenshot({ path: test.info().outputPath(`phone-${label}.png`) });
   await section(page, 'Water');
   await expect(page.getByLabel('1F amount')).toBeHidden();
   await page.waitForTimeout(300);
   await shot('water-1-folded');
-  await page.getByRole('button', { name: 'Start Dec 11 – Jan 10' }).click();
+  await page.clock.setFixedTime(new Date('2026-12-24T09:00:00'));
+  await page.reload();
+  await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
   await expect(page.getByLabel('1F amount')).toBeVisible();
   await expect(page.getByLabel('Present reading for BA-1A')).toBeVisible();
   await page.waitForTimeout(300);
@@ -343,9 +354,6 @@ test("last month's water is due until the new cut-off, then owed from before", a
   await page.clock.setFixedTime(new Date('2026-12-22T09:00:00'));
   await openSample(page);
   const figure = (name) => page.locator('.figure', { hasText: name });
-  await dates(page, 'Nov 11 – Dec 10').click();
-  await page.getByRole('dialog').getByRole('button', { name: /^Start Dec 11/ }).click();
-  await page.getByRole('button', { name: 'Start month' }).click();
   await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
   await expect(figure('Water, December bill')).toContainText('₱0 of ₱6,210');
   await expect(figure('Owed from before')).toContainText('13 units'); // one more: a rent not paid
@@ -382,7 +390,7 @@ test("last month's water is due until the new cut-off, then owed from before", a
   await page.reload();
   await page.getByLabel('Find a unit').fill('BA-1D');
   await expect(page.locator('.unit-list button')).toContainText('Not read yet');
-  await expect(page.locator('.unit-list button')).toContainText('₱90');
+  await expect(page.locator('.unit-list button')).toContainText('₱6,590'); // with December's rent
 });
 
 test('a past month is only to look at, and starting one can be undone', async ({ page }) => {
@@ -401,7 +409,7 @@ test('a past month is only to look at, and starting one can be undone', async ({
 });
 
 test('slips print a page for each floor', async ({ page }) => {
-  await page.clock.setFixedTime(new Date('2026-12-15T09:00:00'));
+  await page.clock.setFixedTime(new Date('2026-12-08T09:00:00'));
   await openSample(page);
   await section(page, 'Slips');
   await expect(page.locator('.slip')).toHaveCount(24);
@@ -430,10 +438,10 @@ test('slips print a page for each floor', async ({ page }) => {
   await section(page, 'Home');
   await expect(page.getByRole('button', { name: /Collect water payments/ })).toBeVisible();
 
-  // After the cut-off, the next month starts with water still to collect.
+  // The next month starts with that water still to collect.
   await page.clock.setFixedTime(new Date('2026-12-20T09:00:00'));
   await page.reload();
-  await expect(page.getByRole('button', { name: /Start the next month/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Collect water payments/ })).toBeVisible();
 });
 
 test('a new account is set up from nothing', async ({ page }) => {
@@ -501,6 +509,7 @@ test('the sidebar can be made wider, and stays that way', async ({ page }) => {
 });
 
 test('a new account starts from its spreadsheet', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-01-10T09:00:00')); // the sheet's last month
   await signUp(page);
   const file = page.locator('input[type=file]');
   await file.setInputFiles({ name: 'photo.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('not a spreadsheet') });
@@ -574,7 +583,6 @@ test('how-to cards show the first time, and from the ? button', async ({ page })
 
 test('the language is picked in Settings, and kept', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });
-  await page.clock.setFixedTime(new Date('2026-12-24T09:00:00'));
   await openSample(page);
   const shot = (label) => page.screenshot({ path: test.info().outputPath(`phone-fil-${label}.png`), fullPage: true });
   const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -610,6 +618,7 @@ test('the language is picked in Settings, and kept', async ({ page }) => {
 test('an admin opens the records from their own account', async ({ page, browser }) => {
   const other = await browser.newContext({ baseURL: test.info().project.use.baseURL });
   const helper = await other.newPage();
+  for (const p of [page, helper]) await p.clock.setFixedTime(new Date('2026-01-10T09:00:00'));
   const helperEmail = await signUp(helper);
   const ownerEmail = await signUp(page);
   await page.locator('input[type=file]').setInputFiles(`${__dirname}/files/water.xlsx`);

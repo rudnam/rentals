@@ -65,7 +65,7 @@ for (const [name, viewport] of [
   for (const language of ['en', 'fil']) {
     test(`nothing is cut off, ${name}, ${language}`, async ({ page }) => {
       await page.setViewportSize(viewport);
-      await page.clock.setFixedTime(new Date('2026-12-24T09:00:00'));
+      await page.clock.setFixedTime(new Date('2026-12-08T09:00:00'));
       await openSample(page);
       await page.evaluate((l) => localStorage.setItem('rentals:language', l), language);
       await page.reload();

@@ -192,6 +192,14 @@ export function nextMonth(book: Book): MonthDates | undefined {
   return today() >= next.starts_on ? next : undefined;
 }
 
+/** The month before the latest, while its water isn't all in: another month would close it. */
+export function unclosed(book: Book): Month | undefined {
+  const before = book.months.at(-2);
+  return before && missing(before) ? before : undefined;
+}
+/** The month to start now without asking: its first day has come, and it closes nothing unfinished. */
+export const startsItself = (book: Book) => (unclosed(book) ? undefined : nextMonth(book));
+
 export const kindName = (k: Kind) => (k === 'rent' ? t('Rent') : k === 'water' ? t('Water') : t('Security deposit'));
 
 export interface Owing {
@@ -283,7 +291,8 @@ export function finalWater(book: Book, r: Row, reading: number) {
 }
 
 export interface Task {
-  to: 'latest' | 'meters' | 'bills' | 'slips' | 'collect' | 'rent' | 'start';
+  /** None when there's nothing to do. */
+  to?: 'latest' | 'meters' | 'bills' | 'slips' | 'collect' | 'rent' | 'start';
   title: string;
   note: string;
   /** The month it's in, when that's the one before. */
@@ -332,14 +341,12 @@ export function nextTask(book: Book, month: Month, rows: Row[]): Task {
       return { to: 'slips', title: t('Print the slips'), note: t('All {n} are ready', { n: billed.length }) };
     }
     const unpaid = billed.filter((r) => r.waterLeft > 0).length;
-    if (unpaid && isISO(month.cut_off_on) && today() > month.cut_off_on) {
-      return { to: 'start', title: t('Start the next month'), note: t('Unpaid water can still be collected') };
-    }
     if (unpaid) return { to: 'collect', title: t('Collect water payments'), note: t('{what} left', { what: count(unpaid, 'unit') }) };
   }
   const unpaid = rows.filter((r) => r.um.rent_charge.left > 0).length;
-  if (!billed.length && unpaid && today() <= month.ends_on) {
-    return { to: 'rent', title: t('Collect rent'), note: t('{what} left', { what: count(unpaid, 'unit') }) };
-  }
-  return { to: 'start', title: t('Start the next month'), note: billed.length ? t('All water payments are in') : datesLabel(nextDates(month)) };
+  if (unpaid) return { to: 'rent', title: t('Collect rent'), note: t('{what} left', { what: count(unpaid, 'unit') }) };
+  // Dates in old records can be free text, which nothing can start from.
+  const next = nextDates(month);
+  if (!isISO(month.starts_on) || today() >= next.starts_on) return { to: 'start', title: t('Start the next month'), note: datesLabel(next) };
+  return { title: t('All done for now'), note: t('The next month starts by itself on {date}.', { date: shortDate(next.starts_on) }) };
 }

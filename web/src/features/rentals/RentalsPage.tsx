@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { api, errorMessage, type BookChange } from '../../api';
 import { t, type Key } from '../../i18n';
 import { navigate, useRoute } from '../../router';
-import { datesLabel, missing, monthLabel, nextDates, nextMonth, rowsOf, type Book } from './book';
+import { datesLabel, monthLabel, nextDates, nextMonth, rowsOf, startsItself, unclosed, type Book } from './book';
 import { DeskContext, useDesk, type Desk, type UnitsList, type View } from './desk';
 import { ImportSheet } from './Import';
 import { DateFields, MonthsDialog, StartMonthDialog, undoMonth } from './dialogs';
@@ -85,6 +85,19 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
     document.addEventListener('visibilitychange', back);
     return () => document.removeEventListener('visibilitychange', back);
   }, [load]);
+
+  // A new month starts by itself on its first day. A refusal means another
+  // device was first, whose month the next load brings.
+  const tried = useRef('');
+  useEffect(() => {
+    const dates = book && !dialog ? startsItself(book) : undefined;
+    if (!dates || tried.current === dates.starts_on) return;
+    tried.current = dates.starts_on;
+    enqueue(() => api.changeBook(['POST', '/months', dates])).then(
+      () => setToast((shown) => shown ?? { text: t('{dates} started', { dates: datesLabel(dates) }) }),
+      () => {},
+    );
+  }, [book, dialog, enqueue]);
 
   useEffect(() => {
     if (!toast) return;
@@ -195,7 +208,7 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
   }
   /** Asks only when the dates are still ahead, or the water of the month before would be left unfinished. */
   function startNext() {
-    if (!next || (at > 0 && missing(book!.months[at - 1]))) return setDialog(<StartMonthDialog />);
+    if (!next || unclosed(book!)) return setDialog(<StartMonthDialog />);
     setSlide('later');
     void tap(['POST', '/months', next], t('{dates} started', { dates: datesLabel(next) }), undoMonth);
   }
