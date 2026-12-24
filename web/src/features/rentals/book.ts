@@ -244,7 +244,7 @@ export function owing(book: Book, r: Row, month: Month): Owing[] {
 /**
  * What an amount most likely pays, as people pay: one thing in full, or
  * everything, or the fewest that add up to it, give or take the rounding.
- * Otherwise this month's rent and then the oldest water, with the rest ahead.
+ * Otherwise this month's rent, the oldest water, then older rent, with the rest ahead.
  */
 export function guess(list: Owing[], amount: number): string[] {
   if (!(amount > 0)) return [];
@@ -261,11 +261,15 @@ export function guess(list: Owing[], amount: number): string[] {
   const water = list.filter((o) => o.kind === 'water');
   const picked: Owing[] = [];
   let rest = amount;
-  if (rent && (amount >= rent.left || (rent.key === 'rent' && amount > sum(water, (o) => o.left)))) {
+  // A little over the water, and not enough for the rent, is water rounded up.
+  const bills = sum(water, (o) => o.left);
+  const rounded = amount <= bills + Math.max(50, bills / 4);
+  if (rent && (amount >= rent.left || (rent.key === 'rent' && !rounded))) {
     picked.push(rent);
     rest -= rent.left;
   }
-  for (const o of water) {
+  // Older rent comes before anything is kept for later.
+  for (const o of [...water, ...list.filter((o) => o.kind === 'rent' && o.overdue)]) {
     if (rest < 1) break;
     picked.push(o);
     rest -= o.left;
@@ -327,9 +331,7 @@ export function nextTask(book: Book, month: Month, rows: Row[]): Task {
     const task = waterTask(book, before, rowsOf(book, before));
     if (task) return { ...task, note: `${monthLabel(before)}, ${task.note}`, month: before };
   } else if (before && !before.slips_printed) {
-    const due = rows.flatMap((r) => r.due);
-    const paid = book.payments.some((p) => p.month_id === month.id && p.overdue_id !== null && p.overdue_month === before.name);
-    if (due.length && !paid) {
+    if (rows.some((r) => r.due.length)) {
       return { to: 'slips', title: t('Print the slips'), note: t('{month} bill, {what}', { month: before.name, what: count(rowsOf(book, before).filter(isBilled).length, 'unit') }), month: before };
     }
   }

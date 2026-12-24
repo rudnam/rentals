@@ -274,12 +274,19 @@ export function DialogForm(props: {
   }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    // The browser's own bubbles are in the browser's language.
+    const wrong = [...e.currentTarget.elements].find((x): x is HTMLInputElement => x instanceof HTMLInputElement && !x.validity.valid);
+    if (wrong) {
+      const label = wrong.labels?.[0]?.firstChild?.textContent ?? '';
+      setError(wrong.validity.valueMissing ? t('Fill in “{label}”.', { label }) : wrong.validity.patternMismatch ? t('Numbers only') : t('Check “{label}”.', { label }));
+      return wrong.focus();
+    }
     const values: Values = {};
     new FormData(e.currentTarget).forEach((v, k) => (values[k] = String(v).trim()));
     void run(() => props.onSave(values));
   }
   return (
-    <form onSubmit={submit}>
+    <form noValidate onSubmit={submit}>
       {props.onBack ? (
         <div className="dialog-top">
           <button type="button" className="round" aria-label={t('Back')} onClick={props.onBack}>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { t } from '../../i18n';
 import { hasMeter, monthShort, rowsOf } from './book';
 import { useDesk } from './desk';
@@ -11,6 +11,11 @@ type What = 'rent' | 'water' | 'use';
 export function History() {
   const { book, month, rows, open } = useDesk();
   const [what, setWhat] = useState<What>('rent');
+  // The newest months are the ones to see; older ones are a swipe away.
+  const table = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    table.current?.scrollTo({ left: table.current.scrollWidth });
+  }, [what]);
   const months = book.months.slice(-12).map((m) => ({ m, rows: new Map(rowsOf(book, m).map((r) => [r.unit.id, r])) }));
   const units = rows.filter((r) => (what === 'rent' ? r.um.rent > 0 : what === 'use' ? hasMeter(r) : r.um.water === 'billed'));
   return (
@@ -33,7 +38,7 @@ export function History() {
       {!rows.length && <NoUnits />}
       {rows.length > 0 && !units.length && <p className="muted">{t('No unit has an in-house meter.')}</p>}
       {units.length > 0 && (
-        <div className="history">
+        <div ref={table} className="history">
           <table>
             <thead>
               <tr>

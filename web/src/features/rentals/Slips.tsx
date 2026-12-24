@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { t } from '../../i18n';
-import { isBilled, isCurrent, missing, round2, sections, type OverdueItem, type Row } from './book';
+import { isBilled, isCurrent, missing, round2, sections, unfinished, type OverdueItem, type Row } from './book';
 import { useDesk } from './desk';
-import { NoMeters, NoUnits } from './dialogs';
+import { CantPrintDialog, NoMeters, NoUnits } from './dialogs';
 import { Choice, Icon } from './ui';
 
 type Size = 'small' | 'medium' | 'large';
@@ -39,7 +39,7 @@ function pages(floors: [string, Row[]][], size: Size): [string[], Row[]][] {
  * another.
  */
 export function Slips() {
-  const { month, rows, waterOpen, tap } = useDesk();
+  const { month, rows, waterOpen, tap, ask, enter } = useDesk();
   const [size, setSize] = useState(savedSize);
   const floors = sections(rows.filter(isBilled));
   const slips = floors.reduce((n, [, l]) => n + l.length, 0);
@@ -50,15 +50,23 @@ export function Slips() {
     localStorage.setItem(key, to);
   }
   function print() {
+    // Browsers inside other apps, such as Messenger's, may do nothing.
+    let printing = false;
+    const begun = () => (printing = true);
+    addEventListener('beforeprint', begun, { once: true });
     window.print();
-    if (waterOpen && !month.slips_printed) void tap(['POST', `/months/${month.id}/slips-printed`]);
+    setTimeout(() => {
+      removeEventListener('beforeprint', begun);
+      if (!printing) ask(<CantPrintDialog />);
+      else if (!left && waterOpen && !month.slips_printed) void tap(['POST', `/months/${month.id}/slips-printed`]);
+    }, 1000);
   }
   return (
     <>
       <div className="head">
         <h1>{t('Slips')}</h1>
         {slips > 0 && (
-          <button type="button" className="btn main" onClick={print}>
+          <button type="button" className={left ? 'btn' : 'btn main'} onClick={print}>
             <Icon name="slips" />
             {t('Print all {n}', { n: slips })}
           </button>
@@ -81,7 +89,16 @@ export function Slips() {
         </div>
       )}
       {!slips && (rows.length ? <NoMeters title={t('No slips to print')} /> : <NoUnits />)}
-      {slips > 0 && left && <p className="error no-print">{t('Not ready to print: {left}.', { left })}</p>}
+      {slips > 0 && left && (
+        <div className="not-ready no-print">
+          <p>{t('Not ready to print: {left}.', { left })}</p>
+          {waterOpen && (
+            <button type="button" className="btn main" onClick={() => enter({ at: unfinished(month).unread ? 'meters' : 'bills' }, month.id)}>
+              {t('Enter what’s missing')}
+            </button>
+          )}
+        </div>
+      )}
       {pages(floors, size).map(([names, list]) => (
         <section key={list[0].unit.id} className={`sheet ${size}`}>
           <h2 className="no-print">{names.join(', ')}</h2>
