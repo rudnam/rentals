@@ -82,6 +82,15 @@ func (h *Handler) sendReset(ctx context.Context, email, lang string) error {
 				link),
 		})
 	}
+	if lang == "fil" {
+		return h.cfg.Mail.Send(ctx, mailer.Message{
+			To:      email,
+			Subject: "Palitan ang password mo sa " + h.cfg.AppName,
+			Body: fmt.Sprintf("Hello,\n\nBuksan ang link na ito para pumili ng bagong password:\n\n%s\n\n"+
+				"Isang beses lang magagamit ang link, sa loob ng isang oras. Kung hindi mo ito hiningi, balewalain lang ang email na ito; hindi magbabago ang password mo.\n",
+				link),
+		})
+	}
 	return h.cfg.Mail.Send(ctx, mailer.Message{
 		To:      email,
 		Subject: "Reset your " + h.cfg.AppName + " password",

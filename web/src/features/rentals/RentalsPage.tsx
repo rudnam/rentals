@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type TouchEvent } from 'react';
 import { api, errorMessage, type BookChange } from '../../api';
+import { t, type Key } from '../../i18n';
 import { navigate, useRoute } from '../../router';
 import { datesLabel, missing, monthLabel, nextDates, nextMonth, rowsOf, type Book } from './book';
 import { DeskContext, useDesk, type Desk, type UnitsList, type View } from './desk';
@@ -7,6 +8,7 @@ import { ImportSheet } from './Import';
 import { DateFields, MonthsDialog, StartMonthDialog, undoMonth } from './dialogs';
 import { History } from './History';
 import { Home } from './Home';
+import { firstVisit, HowTo } from './HowTo';
 import './rentals.css';
 import { Settings, type Account } from './Settings';
 import { SidebarEdge, useSidebar } from './SidebarEdge';
@@ -16,7 +18,7 @@ import { UnitPane } from './UnitPane';
 import { Units } from './Units';
 import { Water } from './Water';
 
-const views: [View, string][] = [
+const views: [View, Key][] = [
   ['home', 'Home'],
   ['units', 'Units'],
   ['water', 'Water'],
@@ -61,9 +63,17 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
     return next;
   }).current;
 
+  /** Shows how to use it, once there are units to do it with. */
+  function welcome(b: Book) {
+    if (b.units.length && firstVisit()) setDialog(<HowTo />);
+  }
   const load = useRef(() => {
+    const first = !now.current;
     enqueue(() => api.book()).then(
-      () => setFailed(''),
+      (b) => {
+        setFailed('');
+        if (first) welcome(b);
+      },
       (err) => setFailed(errorMessage(err)),
     );
   }).current;
@@ -121,16 +131,16 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
           <p role="alert" className="error">
             {failed}{' '}
             <button className="link" onClick={load}>
-              Try again
+              {t('Try again')}
             </button>{' '}
             {account.owner && (
               <button className="link" onClick={() => account.onOpen(null)}>
-                Back to my account
+                {t('Back to my account')}
               </button>
             )}
           </p>
         ) : (
-          <p className="muted">Loading…</p>
+          <p className="muted">{t('Loading…')}</p>
         )}
       </div>
     );
@@ -149,6 +159,7 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
     const after = await enqueue(request);
     setMonthId(null);
     setToast({ text: done(after) });
+    welcome(after);
     return after;
   };
   async function takeBack(changes: BookChange[]) {
@@ -184,7 +195,7 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
   function startNext() {
     if (!next || missing(month!)) return setDialog(<StartMonthDialog />);
     setSlide('later');
-    void tap(['POST', '/months', next], `${datesLabel(next)} started`, undoMonth);
+    void tap(['POST', '/months', next], t('{dates} started', { dates: datesLabel(next) }), undoMonth);
   }
 
   const desk: Desk = {
@@ -224,31 +235,38 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
     <DeskContext value={desk}>
       <div className={row ? 'desk with-pane' : 'desk'} style={sidebar ? ({ '--side': `${sidebar}px` } as CSSProperties) : undefined}>
         <aside className="no-print">
-          <b className="name">Rentals</b>
-          <nav aria-label="Sections">
+          <b className="name">{t('Rentals')}</b>
+          <nav aria-label={t('Sections')}>
             {views.map(([v, label]) => (
               <button key={v} type="button" className={v} aria-current={v === view ? 'page' : undefined} onClick={() => desk.go(v)}>
                 <Icon name={v as IconName} />
-                {label}
+                {t(label)}
               </button>
             ))}
+            <button type="button" className="help" aria-haspopup="dialog" onClick={() => setDialog(<HowTo />)}>
+              <Icon name="help" />
+              {t('How to use')}
+            </button>
           </nav>
         </aside>
         <SidebarEdge width={sidebar} onResize={setSidebar} />
         <main ref={main} {...swipe(hop, view !== 'settings')}>
           {view !== 'settings' && (
             <div className="month no-print">
-              <button type="button" className="round" aria-label="Previous month" disabled={at === 0} onClick={() => hop(-1)}>
+              <button type="button" className="round" aria-label={t('Previous month')} disabled={at === 0} onClick={() => hop(-1)}>
                 <Icon name="back" />
               </button>
               <button type="button" className="label" aria-haspopup="dialog" onClick={() => setDialog(<MonthsDialog />)}>
                 {monthLabel(month)}
-                {!desk.current && <small>Past month</small>}
+                {!desk.current && <small>{t('Past month')}</small>}
               </button>
-              <button type="button" className="round" aria-label={desk.current && next ? `Start ${datesLabel(next)}` : 'Next month'} disabled={desk.current && !next} onClick={later}>
+              <button type="button" className="round" aria-label={desk.current && next ? t('Start {dates}', { dates: datesLabel(next) }) : t('Next month')} disabled={desk.current && !next} onClick={later}>
                 <Icon name="next" />
               </button>
-              <button type="button" className="round phone-only" aria-label="Settings" onClick={() => desk.go('settings')}>
+              <button type="button" className="round phone-only" aria-label={t('How to use')} aria-haspopup="dialog" onClick={() => setDialog(<HowTo />)}>
+                <Icon name="help" />
+              </button>
+              <button type="button" className="round phone-only" aria-label={t('Settings')} onClick={() => desk.go('settings')}>
                 <Icon name="settings" />
               </button>
             </div>
@@ -274,7 +292,7 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
               </span>
               {toast.undo && (
                 <button type="button" onClick={toast.undo}>
-                  Undo
+                  {t('Undo')}
                 </button>
               )}
             </>
@@ -290,7 +308,7 @@ function Pane({ children }: { children: ReactNode }) {
   const last = useRef<ReactNode>(null);
   if (children) last.current = children;
   return (
-    <section className="pane no-print" aria-label="Unit details" inert={!children}>
+    <section className="pane no-print" aria-label={t('Unit details')} inert={!children}>
       {last.current}
     </section>
   );
@@ -306,23 +324,23 @@ function FirstMonth({ account, notices }: { account: Account; notices: ReactNode
       <img src="/icon.svg" alt="" />
       {empty ? (
         <>
-          <DialogForm title="Start your first month" save="Start" cancel={null} onSave={(v) => save(['POST', '/months', v])}>
-            <p>Use the dates on your water bill. You can change them later, and you’ll add your units next.</p>
+          <DialogForm title={t('Start your first month')} save={t('Start')} cancel={null} onSave={(v) => save(['POST', '/months', v])}>
+            <p>{t('Use the dates on your water bill. You can change them later, and you’ll add your units next.')}</p>
             <DateFields dates={nextDates()} />
           </DialogForm>
           <button type="button" className="btn full" onClick={() => setEmpty(false)}>
-            Use a spreadsheet instead
+            {t('Use a spreadsheet instead')}
           </button>
         </>
       ) : (
         <>
-          <h2>Bring in your spreadsheet</h2>
-          <p className="muted">Choose the Excel file you use every month. Your units, tenants, payments and unpaid balances come with it.</p>
+          <h2>{t('Bring in your spreadsheet')}</h2>
+          <p className="muted">{t('Choose the Excel file you use every month. Your units, tenants, payments and unpaid balances come with it.')}</p>
           <ImportSheet />
           <div className="no-sheet">
-            No spreadsheet?
+            {t('No spreadsheet?')}
             <button type="button" className="btn" onClick={() => setEmpty(true)}>
-              Start with an empty month
+              {t('Start with an empty month')}
             </button>
           </div>
         </>
@@ -330,16 +348,16 @@ function FirstMonth({ account, notices }: { account: Account; notices: ReactNode
       {!account.owner &&
         account.access?.owners.map((o) => (
           <div key={o.id} className="no-sheet">
-            <span className="email">{o.email} made you an admin</span>
+            <span className="email">{t('{email} made you an admin', { email: o.email })}</span>
             <button type="button" className="btn" onClick={() => account.onOpen(o)}>
-              Open
+              {t('Open')}
             </button>
           </div>
         ))}
       <p className="signed-in">
         {account.email}
         <button type="button" className="text" onClick={account.onSignOut}>
-          Sign out
+          {t('Sign out')}
         </button>
       </p>
     </main>

@@ -1,4 +1,5 @@
 // What the screens work out from the book the server sends.
+import { t, tn, type Key } from '../../i18n';
 import type { Book, Month, OverdueItem, Payment, Property, Tenancy, Unit, UnitMonth } from '../../gen/rentals';
 
 export type { Book, Month, OverdueItem, Payment, Property, Tenancy, Unit, UnitMonth };
@@ -23,7 +24,7 @@ const two = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
 /** ₱1,234.50; whole amounts lose the cents unless exact is set. */
 export const peso = (n: number, exact = false) =>
   '₱' + n.toLocaleString('en-PH', exact || !Number.isInteger(n) ? two : undefined);
-export const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+export const count = (n: number, what: 'unit' | 'month' | 'meter' | 'water bill') => tn(n, `{n} ${what}` as Key, `{n} ${what}s` as Key);
 export const sum = <T>(list: T[], of: (x: T) => number) => round2(list.reduce((s, x) => s + of(x), 0));
 
 // Dates are YYYY-MM-DD, or free text in old records, which is shown as it is.
@@ -52,7 +53,7 @@ function addMonth(s: string) {
 /** Deposits are free text; old records start theirs with "Dep". */
 export function depositText(s: string) {
   const amount = s.replace(/^dep(osit)?\b[.:]?\s*/i, '');
-  return amount ? `Security deposit held: ${/^[\d,.]+$/.test(amount) ? '₱' : ''}${amount}` : 'Security deposit held';
+  return amount ? t('Security deposit held: {amount}', { amount: `${/^[\d,.]+$/.test(amount) ? '₱' : ''}${amount}` }) : t('Security deposit held');
 }
 
 export interface MonthDates {
@@ -133,7 +134,7 @@ export const isCurrent = (r: Row, o: OverdueItem) => !r.vacant && o.tenancy_id =
 export function sections(rows: Row[]): [string, Row[]][] {
   const out = new Map<string, Row[]>();
   for (const r of rows) {
-    const name = r.unit.section || 'Other';
+    const name = r.unit.section || t('Other');
     out.set(name, [...(out.get(name) ?? []), r]);
   }
   return [...out];
@@ -164,6 +165,8 @@ export function nextMonth(book: Book): MonthDates | undefined {
   return today() >= next.starts_on ? next : undefined;
 }
 
+export const kindName = (k: Kind) => (k === 'rent' ? t('Rent') : t('Water'));
+
 export interface Owing {
   /** An overdue item's ID, what's owed this month, or the next month's rent. */
   key: Kind | 'next' | string;
@@ -175,10 +178,10 @@ export interface Owing {
 /** All a unit can pay: this month's rent, the next once it has begun, then the rest from the oldest. */
 export function owing(book: Book, r: Row, month: Month): Owing[] {
   const next = nextMonth(book);
-  const rent = (key: Owing['key'], dates: string, left: number): Owing[] => (left > 0 ? [{ key, label: `Rent, ${dates}`, left, kind: 'rent' }] : []);
+  const rent = (key: Owing['key'], dates: string, left: number): Owing[] => (left > 0 ? [{ key, label: `${t('Rent')}, ${dates}`, left, kind: 'rent' }] : []);
   const items = [...r.overdue, ...r.due].map((o) => ({
     key: String(o.id),
-    label: `${o.kind === 'rent' ? 'Rent' : 'Water'}, ${monthText(o.month)}${isCurrent(r, o) ? '' : ', previous tenant'}`,
+    label: `${kindName(o.kind)}, ${monthText(o.month)}${isCurrent(r, o) ? '' : `, ${t('previous tenant')}`}`,
     left: o.left,
     kind: o.kind,
     overdue: o,
@@ -189,7 +192,7 @@ export function owing(book: Book, r: Row, month: Month): Owing[] {
     ...rent('rent', monthLabel(month), r.um.rent_charge.left),
     ...(next && !r.vacant ? rent('next', datesLabel(next), r.um.rent + r.um.extra) : []),
     ...items,
-    ...(water > 0 ? [{ key: 'water', label: `Water, ${monthText(month.name)}`, left: water, kind: 'water' as Kind }] : []),
+    ...(water > 0 ? [{ key: 'water', label: `${t('Water')}, ${monthText(month.name)}`, left: water, kind: 'water' as Kind }] : []),
   ];
 }
 
@@ -206,7 +209,7 @@ export function unfinished(month: Month) {
 /** What's missing from the month, in words; empty when it's finished. */
 export function missing(month: Month) {
   const { unread, bills } = unfinished(month);
-  return [unread && `${count(unread, 'meter')} not read`, bills && `${count(bills, 'water bill')} not entered`].filter(Boolean).join(', ');
+  return [unread && t('{what} not read', { what: count(unread, 'meter') }), bills && t('{what} not entered', { what: count(bills, 'water bill') })].filter(Boolean).join(', ');
 }
 
 /** Water owed by a tenant leaving at this reading: at last month's rate while this month's isn't known. */
@@ -226,32 +229,32 @@ export interface Task {
 /** The next thing to do, in the order a month goes. */
 export function nextTask(book: Book, month: Month, rows: Row[]): Task {
   const latest = book.months.at(-1)!;
-  if (month.id !== latest.id) return { to: 'latest', title: 'Go to the current month', note: monthLabel(latest) };
+  if (month.id !== latest.id) return { to: 'latest', title: t('Go to the current month'), note: monthLabel(latest) };
   const billed = rows.filter(isBilled);
   if (billed.length) {
     const low = rows.find((r) => isLow(r.um));
-    if (low) return { to: 'meters', title: `Check ${low.unit.code}'s reading`, note: 'It is lower than last month' };
+    if (low) return { to: 'meters', title: t("Check {unit}'s reading", { unit: low.unit.code }), note: t('It is lower than last month') };
     const { meters, unread, bills } = unfinished(month);
     // The meters are read once the month is over; until then, last month's water comes in.
     const last = collectingLast(book, month);
     const due = rows.filter((r) => r.due.length).length;
     if (last && due && today() < month.ends_on) {
-      return { to: 'collect', title: 'Collect water payments', note: `${last.name} bill, ${count(due, 'unit')} left` };
+      return { to: 'collect', title: t('Collect water payments'), note: t('{month} bill, {what} left', { month: last.name, what: count(due, 'unit') }) };
     }
-    if (unread) return { to: 'meters', title: 'Read the meters', note: `${unread} of ${meters} left` };
-    if (bills) return { to: 'bills', title: `Enter the ${book.water_provider} bills`, note: `${bills} of ${month.bills.length} left` };
+    if (unread) return { to: 'meters', title: t('Read the meters'), note: t('{n} of {total} left', { n: unread, total: meters }) };
+    if (bills) return { to: 'bills', title: t('Enter the {company} bills', { company: book.water_provider }), note: t('{n} of {total} left', { n: bills, total: month.bills.length }) };
     if (!month.slips_printed) {
-      return { to: 'slips', title: 'Print the slips', note: `All ${billed.length} are ready` };
+      return { to: 'slips', title: t('Print the slips'), note: t('All {n} are ready', { n: billed.length }) };
     }
     const unpaid = billed.filter((r) => r.um.water_charge.left > 0).length;
     if (unpaid && isISO(month.cut_off_on) && today() > month.cut_off_on) {
-      return { to: 'start', title: 'Start the next month', note: 'Unpaid water can still be collected' };
+      return { to: 'start', title: t('Start the next month'), note: t('Unpaid water can still be collected') };
     }
-    if (unpaid) return { to: 'collect', title: 'Collect water payments', note: `${count(unpaid, 'unit')} left` };
+    if (unpaid) return { to: 'collect', title: t('Collect water payments'), note: t('{what} left', { what: count(unpaid, 'unit') }) };
   }
   const unpaid = rows.filter((r) => r.um.rent_charge.left > 0).length;
   if (!billed.length && unpaid && today() <= month.ends_on) {
-    return { to: 'rent', title: 'Collect rent', note: `${count(unpaid, 'unit')} left` };
+    return { to: 'rent', title: t('Collect rent'), note: t('{what} left', { what: count(unpaid, 'unit') }) };
   }
-  return { to: 'start', title: 'Start the next month', note: billed.length ? 'All water payments are in' : datesLabel(nextDates(month)) };
+  return { to: 'start', title: t('Start the next month'), note: billed.length ? t('All water payments are in') : datesLabel(nextDates(month)) };
 }

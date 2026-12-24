@@ -1,9 +1,11 @@
 import type { CSSProperties } from 'react';
+import { t, tn, tx } from '../../i18n';
 import {
   collectingLast,
   count,
   floors,
   isBilled,
+  kindName,
   monthFull,
   monthLabel,
   monthShort,
@@ -71,13 +73,13 @@ export function Home() {
         <section className="standing">
           <h1>
             {!renters.length
-              ? 'No rent to collect yet'
+              ? t('No rent to collect yet')
               : unpaid.length
-                ? `${count(unpaid.length, 'unit')} still ${unpaid.length === 1 ? 'owes' : 'owe'} rent`
-                : 'All rent is in'}
+                ? tn(unpaid.length, '{n} unit still owes rent', '{n} units still owe rent')
+                : t('All rent is in')}
           </h1>
           <p className="muted lead">
-            {unpaid.length ? `${peso(sum(unpaid, (r) => r.um.rent_charge.left))} left to collect` : renters.length ? `${peso(rentGot)} received` : 'Set each unit’s rent in Settings.'}
+            {unpaid.length ? t('{amount} left to collect', { amount: peso(sum(unpaid, (r) => r.um.rent_charge.left)) }) : renters.length ? t('{amount} received', { amount: peso(rentGot) }) : t('Set each unit’s rent in Settings.')}
           </p>
           <div className="buildings">
             <Buildings onProperty={(property) => see({ property })} />
@@ -92,22 +94,22 @@ export function Home() {
             {current && (
               <button type="button" className="btn full" onClick={() => ask(<PaymentDialog />)}>
                 <Icon name="plus" />
-                Record a payment
+                {t('Record a payment')}
               </button>
             )}
           </section>
           <section>
-            <h2>Received</h2>
+            <h2>{t('Received')}</h2>
             <div className="figures">
-              <Figure name="Rent" value={rentGot} of={sum(renters, (r) => r.um.rent_charge.due)} onClick={() => see({ sort: 'rent' })} />
+              <Figure name={t('Rent')} value={rentGot} of={sum(renters, (r) => r.um.rent_charge.due)} onClick={() => see({ sort: 'rent' })} />
               {waterRows.length > 0 && (
-                <Figure name={last ? `Water, ${monthFull(last)} bill` : 'Water'} value={waterGot} of={waterDue} onClick={() => see({ sort: 'water' })} />
+                <Figure name={last ? t('Water, {month} bill', { month: monthFull(last) }) : t('Water')} value={waterGot} of={waterDue} onClick={() => see({ sort: 'water' })} />
               )}
               <button type="button" className="figure" onClick={() => see({ filter: 'overdue', sort: 'overdue' })}>
-                <span>Owed from before</span>
+                <span>{t('Owed from before')}</span>
                 <span>
                   <b className={owing.length ? 'due' : ''}>{peso(sum(owing, (r) => r.owed))}</b>
-                  {owing.length > 0 && ` from ${count(owing.length, 'unit')}`}
+                  {owing.length > 0 && ` ${t('from {what}', { what: count(owing.length, 'unit') })}`}
                 </span>
               </button>
             </div>
@@ -116,14 +118,14 @@ export function Home() {
       </div>
       <div className="two below">
         <section>
-          <h2>Latest payments</h2>
+          <h2>{t('Latest payments')}</h2>
           <ul>
             {latest.map((p) => (
               <li key={p.id}>
                 <button type="button" className="item" onClick={() => open(p.unit_id)}>
                   <span className="date">{shortDate(p.paid_on)}</span>
                   <span>
-                    {code(p.unit_id)} {p.kind}
+                    {code(p.unit_id)} {kindName(p.kind).toLowerCase()}
                     {p.overdue_month && `, ${p.overdue_month}`}
                   </span>
                   <b>{peso(p.amount)}</b>
@@ -131,15 +133,15 @@ export function Home() {
               </li>
             ))}
           </ul>
-          {!latest.length && <p className="muted">No payments recorded yet.</p>}
+          {!latest.length && <p className="muted">{t('No payments recorded yet.')}</p>}
         </section>
         {months.length > 1 && (
           <section>
-            <h2>{book.water_provider} bills</h2>
+            <h2>{t('{company} bills', { company: book.water_provider })}</h2>
             <div className="bars">
               {months.map((m) => (
                 <button key={m.id} type="button" aria-current={m.id === month.id} aria-label={`${monthLabel(m)}, ${peso(m.total_bill)}`} onClick={() => goMonth(m.id)}>
-                  <span>{m.total_bill ? peso(Math.round(m.total_bill)) : 'None'}</span>
+                  <span>{m.total_bill ? peso(Math.round(m.total_bill)) : t('None')}</span>
                   <i style={{ height: (m.total_bill / most) * 96 }} />
                   {monthShort(m)}
                 </button>
@@ -186,7 +188,7 @@ function Buildings({ onProperty }: { onProperty: (id: number) => void }) {
       })}
       {others.length > 0 && (
         <>
-          <h2>Other properties</h2>
+          <h2>{t('Other properties')}</h2>
           <div className="places">
             {others.map((p) => {
               const left = sum(p.rows, (r) => r.um.rent_charge.left);
@@ -194,7 +196,7 @@ function Buildings({ onProperty }: { onProperty: (id: number) => void }) {
               return (
                 <button key={p.id} type="button" className={`tile ${left ? 'owes' : pay ? '' : 'plain'}`} onClick={() => onProperty(p.id)}>
                   <strong>{p.name}</strong>
-                  <span>{left ? `${peso(left)} due` : `${count(p.rows.length, 'unit')}${pay ? ', all paid' : ''}`}</span>
+                  <span>{left ? t('{amount} due', { amount: peso(left) }) : pay ? t('{what}, all paid', { what: count(p.rows.length, 'unit') }) : count(p.rows.length, 'unit')}</span>
                 </button>
               );
             })}
@@ -209,12 +211,12 @@ function UnitTile({ row: r }: { row: Row }) {
   const { open, selected } = useDesk();
   const c = r.um.rent_charge;
   const [kind, text] = r.vacant
-    ? ['vacant', 'Vacant']
+    ? ['vacant', t('Vacant')]
     : c.left
-      ? ['owes', `${peso(c.left)} ${c.paid ? 'left' : 'due'}`]
+      ? ['owes', t(c.paid ? '{amount} left' : '{amount} due', { amount: peso(c.left) })]
       : c.due
-        ? ['', `Paid ${shortDate(c.paid_on)}`]
-        : ['plain', 'No rent set'];
+        ? ['', t('Paid {date}', { date: shortDate(c.paid_on) })]
+        : ['plain', t('No rent set')];
   return (
     <button type="button" className={`tile ${kind}`} data-unit={r.unit.id} aria-pressed={r.unit.id === selected} onClick={() => open(r.unit.id)}>
       <strong>{r.unit.code}</strong>
@@ -234,7 +236,7 @@ function Figure(props: { name: string; value: number; of: number; onClick: () =>
     <button type="button" className="figure" onClick={props.onClick}>
       <span>{props.name}</span>
       <span>
-        <b>{peso(props.value)}</b> of {peso(props.of)}
+        {tx('{amount} of {total}', { amount: <b>{peso(props.value)}</b>, total: peso(props.of) })}
       </span>
       <i>
         <u style={{ transform: `scaleX(${Math.min(1, props.value / (props.of || 1))})` }} />

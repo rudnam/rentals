@@ -6,9 +6,10 @@ import (
 	"strings"
 )
 
-// Language is the language the client prefers, from Accept-Language: "ja"
-// when Japanese ranks highest, otherwise "en". The app sends the language
-// it shows; browsers send the device's.
+// Language is the language the client prefers, from Accept-Language: "fil"
+// or "ja" when Filipino or Japanese ranks highest, otherwise "en". The app
+// sends the language it shows: the web app speaks English and Filipino, and
+// the Android app English and Japanese.
 func Language(r *http.Request) string {
 	best, bestQ := "en", -1.0
 	for _, part := range strings.Split(r.Header.Get("Accept-Language"), ",") {
@@ -24,9 +25,12 @@ func Language(r *http.Request) string {
 			continue
 		}
 		bestQ = q
-		if lang == "ja" {
+		switch lang {
+		case "ja":
 			best = "ja"
-		} else {
+		case "fil", "tl": // Tagalog, as older browsers call it
+			best = "fil"
+		default:
 			best = "en"
 		}
 	}

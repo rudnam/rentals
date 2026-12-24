@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { api, type Access, type Owner } from '../../api';
+import { t } from '../../i18n';
+import { language, languages, setLanguage } from '../../language';
 import { setTheme, theme } from '../../theme';
 import { count, peso } from './book';
 import { useDesk } from './desk';
@@ -24,20 +26,20 @@ export function Settings({ account }: { account: Account }) {
   return (
     <>
       <div className="head">
-        <h1>Settings</h1>
+        <h1>{t('Settings')}</h1>
       </div>
       <div className="two settings">
         <section>
           <div className="section-head">
-            <h2>Units</h2>
+            <h2>{t('Units')}</h2>
             {properties.length > 0 && (
               <button type="button" className="btn" onClick={() => ask(<UnitDialog />)}>
                 <Icon name="plus" />
-                Add unit
+                {t('Add unit')}
               </button>
             )}
           </div>
-          {!properties.length && <p className="muted">Start with a property, such as a building. Its units go inside it.</p>}
+          {!properties.length && <p className="muted">{t('Start with a property, such as a building. Its units go inside it.')}</p>}
           {properties.map((p) => {
             const units = rows.filter((r) => r.unit.property_id === p.id);
             return (
@@ -50,15 +52,15 @@ export function Settings({ account }: { account: Account }) {
                 {units.map((r) => (
                   <button key={r.unit.id} type="button" className="item" onClick={() => ask(<UnitDialog row={r} />)}>
                     <strong>{r.unit.code}</strong>
-                    <b>{r.vacant ? 'Vacant' : r.unit.rent ? peso(r.unit.rent + r.unit.extra) : 'No rent set'}</b>
+                    <b>{r.vacant ? t('Vacant') : r.unit.rent ? peso(r.unit.rent + r.unit.extra) : t('No rent set')}</b>
                   </button>
                 ))}
                 <div className="item">
                   <button type="button" className="text" onClick={() => ask(<UnitDialog propertyId={p.id} />)}>
-                    Add a unit here
+                    {t('Add a unit here')}
                   </button>
                   <button type="button" className="text" onClick={() => ask(<PropertyDialog property={p} />)}>
-                    Edit property
+                    {t('Edit property')}
                   </button>
                 </div>
               </details>
@@ -66,58 +68,64 @@ export function Settings({ account }: { account: Account }) {
           })}
           <button type="button" className="btn quiet add" onClick={() => ask(<PropertyDialog />)}>
             <Icon name="plus" />
-            Add property
+            {t('Add property')}
           </button>
         </section>
         <div className="column">
           <section>
             <div className="section-head">
-              <h2>Appearance</h2>
+              <h2>{t('Language')}</h2>
+            </div>
+            <Choice label={t('Language')} className="wide" options={languages} value={language()} onChange={setLanguage} />
+          </section>
+          <section>
+            <div className="section-head">
+              <h2>{t('Appearance')}</h2>
             </div>
             <Choice
-              label="Appearance"
+              label={t('Appearance')}
               className="wide"
               options={[
-                ['device', 'Same as device'],
-                ['light', 'Light'],
-                ['dark', 'Dark'],
+                ['device', t('Same as device')],
+                ['light', t('Light')],
+                ['dark', t('Dark')],
               ]}
               value={look}
-              onChange={(t) => {
-                setTheme(t);
-                setLook(t);
+              onChange={(l) => {
+                setTheme(l);
+                setLook(l);
               }}
             />
           </section>
           <section>
             <div className="section-head">
-              <h2>{book.water_provider} bills</h2>
+              <h2>{t('{company} bills', { company: book.water_provider })}</h2>
             </div>
-            <p className="muted about">The bills you get each month. Together they set the price of water for every tenant.</p>
+            <p className="muted about">{t('The bills you get each month. Together they set the price of water for every tenant.')}</p>
             {month.bills.map((b) => (
               <button key={b.name} type="button" className="item" onClick={() => ask(<MainMeterDialog name={b.name} />)}>
-                <strong>Bill {b.name}</strong>
-                <b className="edit">Edit</b>
+                <strong>{t('Bill {name}', { name: b.name })}</strong>
+                <b className="edit">{t('Edit')}</b>
               </button>
             ))}
             <button type="button" className="item" onClick={() => ask(<ProviderDialog />)}>
-              <span className="muted">Water company</span>
+              <span className="muted">{t('Water company')}</span>
               <b>{book.water_provider}</b>
             </button>
             <button type="button" className="btn quiet add" onClick={() => ask(<MainMeterDialog />)}>
               <Icon name="plus" />
-              Add a bill
+              {t('Add a bill')}
             </button>
           </section>
           {account.access && !account.owner && <Sharing account={account} access={account.access} />}
           <section>
             <div className="section-head">
-              <h2>Account</h2>
+              <h2>{t('Account')}</h2>
             </div>
             <div className="item">
               <span className="email">{account.email}</span>
               <button type="button" className="btn" onClick={account.onSignOut}>
-                Sign out
+                {t('Sign out')}
               </button>
             </div>
           </section>
@@ -133,26 +141,26 @@ function Sharing({ account, access }: { account: Account; access: Access }) {
   return (
     <section>
       <div className="section-head">
-        <h2>Admins</h2>
+        <h2>{t('Admins')}</h2>
       </div>
-      <p className="muted about">An admin signs in with their own account, and can see and change all your records.</p>
+      <p className="muted about">{t('An admin signs in with their own account, and can see and change all your records.')}</p>
       {access.helpers.map((email) => (
         <div key={email} className="item">
           <span className="email">{email}</span>
-          <button type="button" className="btn" aria-label={`Remove ${email}`} onClick={() => ask(<RemoveHelperDialog email={email} onDone={account.setAccess} />)}>
-            Remove
+          <button type="button" className="btn" aria-label={t('Remove {name}', { name: email })} onClick={() => ask(<RemoveHelperDialog email={email} onDone={account.setAccess} />)}>
+            {t('Remove')}
           </button>
         </div>
       ))}
       <button type="button" className="btn quiet add" onClick={() => ask(<HelperDialog onDone={account.setAccess} />)}>
         <Icon name="plus" />
-        Add an admin
+        {t('Add an admin')}
       </button>
       {access.owners.map((o) => (
         <div key={o.id} className="item">
-          <span className="email">{o.email} made you an admin</span>
+          <span className="email">{t('{email} made you an admin', { email: o.email })}</span>
           <button type="button" className="btn" onClick={() => account.onOpen(o)}>
-            Open
+            {t('Open')}
           </button>
         </div>
       ))}
@@ -162,10 +170,10 @@ function Sharing({ account, access }: { account: Account; access: Access }) {
 
 function HelperDialog({ onDone }: { onDone: (a: Access) => void }) {
   return (
-    <DialogForm title="Add an admin" save="Add admin" onSave={async (v) => onDone(await api.addHelper(v.email))}>
-      <p className="muted">They’ll be able to see and change everything in your records. They can’t change your password, and you can remove them at any time.</p>
+    <DialogForm title={t('Add an admin')} save={t('Add admin')} onSave={async (v) => onDone(await api.addHelper(v.email))}>
+      <p className="muted">{t('They’ll be able to see and change everything in your records. They can’t change your password, and you can remove them at any time.')}</p>
       <div className="fields">
-        <Field wide label="Their email address" name="email" type="email" required maxLength={254} />
+        <Field wide label={t('Their email address')} name="email" type="email" required maxLength={254} />
       </div>
     </DialogForm>
   );
@@ -173,8 +181,8 @@ function HelperDialog({ onDone }: { onDone: (a: Access) => void }) {
 
 function RemoveHelperDialog({ email, onDone }: { email: string; onDone: (a: Access) => void }) {
   return (
-    <DialogForm title="Remove this admin?" save="Remove admin" onSave={async () => onDone(await api.removeHelper(email))}>
-      <p className="muted">{email} won’t be able to open your records any more.</p>
+    <DialogForm title={t('Remove this admin?')} save={t('Remove admin')} onSave={async () => onDone(await api.removeHelper(email))}>
+      <p className="muted">{t('{email} won’t be able to open your records any more.', { email })}</p>
     </DialogForm>
   );
 }

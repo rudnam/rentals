@@ -1,36 +1,25 @@
-// Which language the app and the introduction page speak: the one the
-// person picked (kept in this browser, so / and /app/ share it), or else
-// the device's. English unless the device prefers Japanese.
+// Which language the app speaks: the one picked in Settings, kept in this
+// browser so signing in uses it too, or else English.
 
-export type Language = 'en' | 'ja';
+export type Language = 'en' | 'fil';
 
-/** Each language under its own name, as a picker lists it. */
-export const languages: { code: Language; name: string }[] = [
-  { code: 'en', name: 'English' },
-  { code: 'ja', name: '日本語' },
+/** Each language under its own name, as Settings lists them. */
+export const languages: [Language, string][] = [
+  ['en', 'English'],
+  ['fil', 'Filipino'],
 ];
 
 const storageKey = 'rentals:language';
 
-function saved(): Language | null {
+function saved(): Language {
   try {
-    const v = localStorage.getItem(storageKey);
-    return v === 'en' || v === 'ja' ? v : null;
+    return localStorage.getItem(storageKey) === 'fil' ? 'fil' : 'en';
   } catch {
-    return null; // storage blocked: follow the device
+    return 'en'; // storage blocked
   }
 }
 
-/** The device's language, if it is one the app speaks; English otherwise. */
-export function deviceLanguage(): Language {
-  for (const l of navigator.languages?.length ? navigator.languages : [navigator.language]) {
-    if (/^ja\b/i.test(l)) return 'ja';
-    if (/^en\b/i.test(l)) return 'en';
-  }
-  return 'en';
-}
-
-let current: Language = saved() ?? deviceLanguage();
+let current: Language = saved();
 const listeners = new Set<() => void>();
 document.documentElement.lang = current;
 
@@ -39,23 +28,16 @@ export function language(): Language {
   return current;
 }
 
-/** The language the person picked, or null to follow the device. */
-export function pickedLanguage(): Language | null {
-  return saved();
-}
-
-/** Picks a language (null: follow the device) and redraws everything that uses it. */
-export function setLanguage(l: Language | null) {
+/** Picks a language and redraws everything that uses it. */
+export function setLanguage(l: Language) {
   try {
-    if (l) localStorage.setItem(storageKey, l);
-    else localStorage.removeItem(storageKey);
+    localStorage.setItem(storageKey, l);
   } catch {
     // Not kept, but still used until the page is closed.
   }
-  const next = l ?? deviceLanguage();
-  if (next === current) return;
-  current = next;
-  document.documentElement.lang = next;
+  if (l === current) return;
+  current = l;
+  document.documentElement.lang = l;
   for (const f of listeners) f();
 }
 
@@ -63,13 +45,4 @@ export function setLanguage(l: Language | null) {
 export function onLanguageChange(f: () => void): () => void {
   listeners.add(f);
   return () => listeners.delete(f);
-}
-
-/**
- * The locale dates and numbers are written in. In English it keeps the
- * device's English (en-GB writes 14 Oct), but not another language's.
- */
-export function locale(): string {
-  if (current === 'ja') return 'ja-JP';
-  return (navigator.languages ?? [navigator.language]).find((l) => /^en\b/i.test(l)) ?? 'en';
 }

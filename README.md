@@ -3,7 +3,7 @@
 A web app with a Go API, a React frontend, and SQLite, shipped as one Docker image.
 
 - **Backend:** Go, standard library plus one SQLite driver (`modernc.org/sqlite`, pure Go, so the binary stays static). Queries are plain SQL in each feature's `queries.sql`, turned into typed Go by [sqlc](https://sqlc.dev).
-- **Frontend:** React + TypeScript, bundled by Vite and embedded in the Go binary. An introduction page at `/` and the app at `/app/`, both in English and Japanese. Installable as a PWA.
+- **Frontend:** React + TypeScript, bundled by Vite and embedded in the Go binary. An introduction page at `/` and the app at `/app/`, the app in English and Filipino. Installable as a PWA.
 - **Database:** SQLite, in WAL mode, in the file `/data/app.db` on the app's volume; in production, Litestream on the host streams every change to S3. Migrations are embedded SQL files, applied on startup.
 - **Packaging:** one small, non-root Docker image (under 20 MB) with no shell.
 - **Android:** a native app (Kotlin, Jetpack Compose, Material 3) on the same API, with sign-in and the notes example (see [android/README.md](android/README.md)). The website stays for browsers; nothing of it is inside the app.
@@ -130,8 +130,8 @@ The code is split by **feature**: each one owns its SQL, HTTP handlers and page.
 | `internal/xlsx/` | Reads the cells of an Excel workbook. |
 | `internal/server/` | Wires the features into one handler; serves the web app and the Android app's APK (`download.go`, which reads the APK's version in `apkversion.go`). Its tests run the whole API against a real database (a fresh SQLite file per test). |
 | `internal/testdb/` | Gives each test an empty, migrated database file of its own, so plain `go test ./...` runs every test. |
-| `web/src/` | The React app: `api.ts` (typed API client), `App.tsx` (sign-in gate), `components/`, and `features/<name>/` pages. `i18n.tsx`, `language.ts` and `locales/ja.ts` translate it (below). `theme.ts` and `public/theme.js` keep the choice of light or dark. |
-| `web/landing.html`, `web/src/landing.*` | The introduction page at `/`. Its Japanese is in each element's `data-ja`. |
+| `web/src/` | The React app: `api.ts` (typed API client), `App.tsx` (sign-in gate), `components/`, and `features/<name>/` pages. `i18n.tsx`, `language.ts` and `locales/fil.ts` translate it (below). `theme.ts` and `public/theme.js` keep the choice of light or dark. |
+| `web/landing.html`, `web/src/landing.*` | The introduction page at `/`. |
 | `web/privacy.html` | The privacy policy at `/privacy`, which the Google sign-in screen links to. Keep it true when the app stores something new. |
 | `e2e/` | Playwright browser tests, the throwaway stack that `verify.sh` and `preview.sh` use, and `seed/`, the preview's sample data. |
 | `.claude/` | Claude Code hooks: make Docker work in cloud sessions, and stop this folder's preview when a session ends. |
@@ -166,13 +166,13 @@ Queries stay in the SQL that SQLite and PostgreSQL share, so an app that ever ou
 
 ### Translating
 
-The app is written in English, and the English is the key: `t('Save')` shows "Save", or its entry in `web/src/locales/ja.ts` in Japanese. A key missing from `ja.ts` fails the type check, so nothing ships half-translated. Use `tn()` for counts and `tx()` for text with elements in it. The server's messages stay in English (old clients show them as they are); list each in `jaServer`, and `errorMessage()` shows it in Japanese. The app sends its language as `Accept-Language`, and `httpx.Language(r)` reads it, for anything the server writes, such as emails.
+The app is written in English, and the English is the key: `t('Save')` shows "Save", or its entry in `web/src/locales/fil.ts` in Filipino. A key missing from `fil.ts` fails the type check, so nothing ships half-translated. Use `tn()` for counts and `tx()` for text with elements in it. The server's messages stay in English (old clients show them as they are); list each in `filServer`, and `errorMessage()` shows it in Filipino. The app sends its language as `Accept-Language`, and `httpx.Language(r)` reads it, for anything the server writes, such as emails.
 
-The language follows the device until someone picks one (the picker in the top bar, or the switch on the introduction page); the choice is kept in the browser and shared by both pages.
+The app is in English until someone picks Filipino in Settings; the choice is kept in the browser. The printed slips stay in English.
 
 ### Removing the example
 
-Delete `internal/notes/`, the `notes` table in `internal/db/migrations/001_init.sql`, its entries in `sqlc.yaml` and `tygo.yaml`, `web/src/gen/notes.ts`, `internal/server/notes_test.go`, `web/src/features/notes/` and `e2e/tests/notes.spec.js`, then remove its line in `internal/server/server.go`, the note calls in `web/src/api.ts`, the notes strings in `web/src/locales/ja.ts`, and the `<NotesPage />` in `web/src/App.tsx` (plus the note steps in `e2e/tests/screens.spec.js` and `auth.spec.js`, the sample notes in `e2e/seed/main.go`, and `internal/demo`'s). In the Android app, delete `android/feature/notes` and its line in `android/settings.gradle.kts`, and remove the notes parts of `android/core/*` and the app's navigation. Do this **before the first deploy**; afterwards, add a migration that drops the table instead.
+Delete `internal/notes/`, the `notes` table in `internal/db/migrations/001_init.sql`, its entries in `sqlc.yaml` and `tygo.yaml`, `web/src/gen/notes.ts`, `internal/server/notes_test.go`, `web/src/features/notes/` and `e2e/tests/notes.spec.js`, then remove its line in `internal/server/server.go`, the note calls in `web/src/api.ts`, the notes strings in `web/src/locales/fil.ts`, and the `<NotesPage />` in `web/src/App.tsx` (plus the note steps in `e2e/tests/screens.spec.js` and `auth.spec.js`, the sample notes in `e2e/seed/main.go`, and `internal/demo`'s). In the Android app, delete `android/feature/notes` and its line in `android/settings.gradle.kts`, and remove the notes parts of `android/core/*` and the app's navigation. Do this **before the first deploy**; afterwards, add a migration that drops the table instead.
 
 ## API
 

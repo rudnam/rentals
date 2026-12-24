@@ -135,6 +135,8 @@ func TestLanguage(t *testing.T) {
 		"en-US,en;q=0.9,ja;q=0.8":    "en",
 		"fr-FR, ja;q=0.5":            "en",
 		"en;q=0.4, ja-JP;q=0.7":      "ja",
+		"fil":                        "fil",
+		"tl-PH,en;q=0.8":             "fil",
 		"*":                          "en",
 	} {
 		r := httptest.NewRequest(http.MethodGet, "/", nil)

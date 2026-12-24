@@ -74,10 +74,10 @@ export function App() {
             {owner && (
               <div className="notice row" role="note">
                 <span className="grow">
-                  You’re in <strong>{owner.email}</strong>’s records. What you change here changes for them.
+                  {tx('You’re in {email}’s records. What you change here changes for them.', { email: <strong>{owner.email}</strong> })}
                 </span>
                 <button type="button" className="secondary" onClick={() => open(null)}>
-                  Back to my account
+                  {t('Back to my account')}
                 </button>
               </div>
             )}

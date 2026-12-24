@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react';
 import { errorMessage } from '../../api';
+import { t } from '../../i18n';
 import { useDesk } from './desk';
 
 const icons = {
@@ -15,6 +16,7 @@ const icons = {
   history: 'M5 6.5h14v13H5zM5 10.5h14M9 4v4M15 4v4',
   settings: 'M4.5 7.5h9M17.5 7.500h2M4.5 16.500h2M10.5 16.500h9M13.5 7.500a2 2 0 1 0 4 0a2 2 0 1 0-4 0M6.5 16.500a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
   upload: 'M12 16V4.5M7 9.500l5-5 5 5M4.500 15.500v4h15v-4',
+  help: 'M9 9.2a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1.1-1.5 2.4M12 17.3v.2M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0',
   search: 'M5.5 11a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0M15.2 15.2l4.3 4.3',
 };
 export type IconName = keyof typeof icons;
@@ -126,7 +128,7 @@ export function Field({ label, wide, ...input }: { label: string; wide?: boolean
 }
 /** An amount or reading in a form; read it back with toNumber. */
 export function MoneyField(props: Parameters<typeof Field>[0]) {
-  return <Field inputMode="decimal" pattern="[₱0-9.,\s]*" title="Numbers only" {...props} />;
+  return <Field inputMode="decimal" pattern="[₱0-9.,\s]*" title={t('Numbers only')} {...props} />;
 }
 
 /** The one open dialog. Closing it any way calls onClose. */
@@ -184,7 +186,7 @@ export function DialogForm(props: {
     <form onSubmit={submit}>
       {props.onBack ? (
         <div className="dialog-top">
-          <button type="button" className="round" aria-label="Back" onClick={props.onBack}>
+          <button type="button" className="round" aria-label={t('Back')} onClick={props.onBack}>
             <Icon name="back" />
           </button>
           <h2 id="dialog-title">{props.title}</h2>
@@ -204,7 +206,7 @@ export function DialogForm(props: {
         </button>
         {props.cancel !== null && (
           <button type="button" className="btn" onClick={() => ask(null)}>
-            {props.cancel ?? 'Cancel'}
+            {props.cancel ?? t('Cancel')}
           </button>
         )}
         {props.onRemove && (
