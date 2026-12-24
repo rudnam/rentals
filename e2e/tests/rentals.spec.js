@@ -521,6 +521,55 @@ test('a past month is only to look at, and starting one can be undone', async ({
   await expect(page.getByRole('button', { name: 'Previous month' })).toBeDisabled();
 });
 
+test('a page of slips zooms in on a phone, and Back closes it', async ({ page }) => {
+  await page.setViewportSize({ width: 344, height: 800 });
+  await page.clock.setFixedTime(new Date('2026-12-08T09:00:00'));
+  await openSample(page);
+  await section(page, 'Slips');
+  const dialog = page.getByRole('dialog');
+  const width = () => dialog.locator('.paper').evaluate((e) => e.offsetWidth);
+  const small = page.locator('main .paper').first();
+
+  // It grows out of the page tapped.
+  await small.click({ position: { x: 100, y: 60 } });
+  await expect(dialog.getByRole('heading')).toHaveText('1st floor');
+  await expect(small).toBeVisible();
+  expect(await width()).toBe(344);
+  await page.screenshot({ path: test.info().outputPath('phone-zoom-page.png') });
+
+  // Two taps fit one slip to the screen, and two more the page.
+  const slip = dialog.locator('.slip', { hasText: 'BA-1D' });
+  await slip.dblclick();
+  await expect(slip).toBeInViewport({ ratio: 1 });
+  await expect.poll(async () => (await slip.boundingBox()).width).toBeGreaterThan(300);
+  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+  await page.screenshot({ path: test.info().outputPath('phone-zoom-slip.png') });
+  await slip.dblclick();
+  expect(await width()).toBe(344);
+
+  // Two fingers do too, around where they are.
+  const touch = await page.context().newCDPSession(page);
+  const fingers = (type, apart) =>
+    touch.send('Input.dispatchTouchEvent', { type, touchPoints: apart ? [-1, 1].map((d, id) => ({ x: 170 + d * apart, y: 300, id })) : [] });
+  await fingers('touchStart', 30);
+  await fingers('touchMove', 45);
+  await fingers('touchMove', 60);
+  await fingers('touchEnd');
+  await expect.poll(width).toBe(688);
+  await dialog.getByRole('button', { name: 'Zoom out' }).click();
+  await expect.poll(width).toBe(430);
+
+  // The phone's Back closes it, and stays on the slips.
+  await page.goBack();
+  await expect(dialog).toBeHidden();
+  await expect(small).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Slips' })).toBeVisible();
+  await page.getByRole('button', { name: 'Zoom 2nd floor' }).click();
+  await expect(dialog.getByRole('heading')).toHaveText('2nd floor');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toBeHidden();
+});
+
 test('slips print a page for each floor', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-08T09:00:00'));
   await openSample(page);
