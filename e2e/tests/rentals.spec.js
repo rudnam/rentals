@@ -148,6 +148,14 @@ test('slips print a page for each floor', async ({ page }) => {
   const pdf = await page.pdf({ path: test.info().outputPath('slips.pdf'), preferCSSPageSize: true });
   expect(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)).toHaveLength(4);
   await page.emulateMedia({ media: null });
+  // Smaller slips share pages between floors; larger ones take more. The size is kept.
+  for (const [size, pages] of [['Small', 2], ['Large', 8]]) {
+    await page.getByRole('button', { name: size, exact: true }).click();
+    await page.reload();
+    await expect(page.getByRole('button', { name: size, exact: true })).toHaveAttribute('aria-pressed', 'true');
+    const sized = await page.pdf({ path: test.info().outputPath(`slips-${size}.pdf`), preferCSSPageSize: true });
+    expect(sized.toString('latin1').match(/\/Type\s*\/Page\b/g), size).toHaveLength(pages);
+  }
   await page.evaluate(() => (window.print = () => {}));
   await page.getByRole('button', { name: 'Print all 24' }).click();
   await section(page, 'Home');

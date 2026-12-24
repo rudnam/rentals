@@ -1,16 +1,33 @@
+import { useState } from 'react';
 import { count, isBilled, isCurrent, sections, unfinished, type OverdueItem, type Row } from './book';
 import { useDesk } from './desk';
 import { NoMeters, NoUnits } from './dialogs';
-import { Icon } from './ui';
+import { Choice, Icon } from './ui';
 
-/** The slips to cut out: a page for each floor or section. */
+type Size = 'small' | 'medium' | 'large';
+const key = 'rentals.slips';
+function savedSize(): Size {
+  const v = localStorage.getItem(key);
+  return v === 'small' || v === 'large' ? v : 'medium';
+}
+
+/**
+ * The slips to cut out. Medium is six to an A4 page, large three, and each
+ * floor or section starts a page; small is twelve, with floors one after
+ * another.
+ */
 export function Slips() {
   const { month, rows, current, tap } = useDesk();
+  const [size, setSize] = useState(savedSize);
   const floors = sections(rows.filter(isBilled));
   const slips = floors.reduce((n, [, l]) => n + l.length, 0);
   const { unread, bills } = unfinished(month);
   const missing = [unread && `${count(unread, 'meter')} not read`, bills && `${count(bills, 'water bill')} not entered`].filter(Boolean);
 
+  function resize(to: Size) {
+    setSize(to);
+    localStorage.setItem(key, to);
+  }
   function print() {
     window.print();
     if (current && !month.slips_printed) void tap(['POST', `/months/${month.id}/slips-printed`]);
@@ -26,10 +43,26 @@ export function Slips() {
           </button>
         )}
       </div>
+      {slips > 0 && (
+        <div className="slip-size no-print">
+          <span className="muted">Slip size</span>
+          <Choice
+            label="Slip size"
+            options={[
+              ['small', 'Small'],
+              ['medium', 'Medium'],
+              ['large', 'Large'],
+            ]}
+            value={size}
+            onChange={resize}
+          />
+          <span className="muted">{{ small: 'Up to 12 on a page', medium: 'Up to 6 on a page', large: 'Up to 3 on a page' }[size]}</span>
+        </div>
+      )}
       {!slips && (rows.length ? <NoMeters title="No slips to print" /> : <NoUnits />)}
       {slips > 0 && missing.length > 0 && <p className="error no-print">Not ready to print: {missing.join(', ')}.</p>}
       {floors.map(([name, list]) => (
-        <section key={name} className="sheet">
+        <section key={name} className={`sheet ${size}`}>
           <h2 className="no-print">{name}</h2>
           <div className="paper">
             {list.map((r) => (
