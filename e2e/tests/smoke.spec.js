@@ -29,7 +29,7 @@ test('the introduction links to the privacy policy', async ({ page }) => {
 test('the introduction at / leads to the app at /app/', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  await page.getByRole('link', { name: 'Open App' }).first().click();
+  await page.getByRole('link', { name: 'Open the app' }).first().click();
   await expect(page).toHaveURL(/\/app\/$/);
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 

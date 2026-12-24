@@ -11,20 +11,22 @@
 .landing p { margin: 0; line-height: 1.6; }
 
 .landing-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.eyebrow { font-size: 0.8rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); }
 
 .landing-hero { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: center; padding: 40px 0 72px; }
 .landing-pitch { display: flex; flex-direction: column; gap: 18px; }
 .landing-pitch h1 { font-size: clamp(2.1rem, 5vw, 3.25rem); line-height: 1.08; letter-spacing: -0.02em; }
 .landing-lead { font-size: 1.1rem; color: var(--muted); max-width: 30em; }
-.landing-still { transform: rotate(-1deg); box-shadow: 0 18px 40px rgb(0 0 0 / 0.08); }
-.still-row { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+.landing-still { justify-self: end; width: min(380px, 100%); margin: 0; padding: 22px 24px; border: 1px dashed var(--edge); border-radius: 4px; font-variant-numeric: tabular-nums; }
+.landing-still div { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; }
+.landing-still div + div { border-top: 1px solid var(--border); }
+.landing-still dt { color: var(--muted); }
+.landing-still dd { margin: 0; }
 
 .landing-section { padding: 64px 0; border-top: 1px solid var(--border); }
-.landing-head { display: flex; flex-direction: column; gap: 10px; margin-bottom: 32px; max-width: 36em; }
-.landing-features { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-.landing-features .card { display: flex; flex-direction: column; gap: 8px; }
-.landing-close { padding: 72px 0 88px; border-top: 1px solid var(--border); display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+.landing-steps { list-style: none; counter-reset: step; margin: 32px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; }
+.landing-steps li { counter-increment: step; }
+.landing-steps h3 { margin-bottom: 6px; }
+.landing-steps h3::before { content: counter(step); display: grid; place-items: center; width: 32px; height: 32px; margin-bottom: 14px; border-radius: 50%; background: color-mix(in oklab, var(--bg), var(--accent) 16%); color: var(--accent); font-size: 1rem; }
 
 .landing-foot { padding: 20px; border-top: 1px solid var(--border); text-align: center; font-size: 0.9rem; }
 .landing-foot a { color: var(--muted); }
@@ -42,7 +44,7 @@
 
 @media (max-width: 760px) {
   .landing-hero { grid-template-columns: 1fr; gap: 32px; padding: 20px 0 48px; }
-  .landing-still { transform: none; }
-  .landing-features { grid-template-columns: 1fr; }
+  .landing-still { justify-self: stretch; width: auto; }
+  .landing-steps { grid-template-columns: 1fr; gap: 28px; }
   .landing-section { padding: 48px 0; }
 }

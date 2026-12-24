@@ -182,6 +182,13 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
     tap,
   } satisfies Desk;
 
+  if (!month) {
+    return (
+      <DeskContext value={desk}>
+        <FirstMonth account={account} notices={notices} />
+      </DeskContext>
+    );
+  }
   return (
     <DeskContext value={desk}>
       <div className={row ? 'desk with-pane' : 'desk'} style={sidebar ? ({ '--side': `${sidebar}px` } as CSSProperties) : undefined}>
@@ -215,18 +222,14 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
         <SidebarEdge width={sidebar} onResize={setSidebar} />
         <main ref={main} {...swipe(hop, view !== 'settings')}>
           <div className="notices no-print">{notices}</div>
-          {month ? (
-            <div key={`${view} ${month.id}`} className={`arrive ${slide}`}>
-              {view === 'home' && <Home />}
-              {view === 'units' && <Units />}
-              {view === 'water' && <Water />}
-              {view === 'history' && <History />}
-              {view === 'slips' && <Slips />}
-              {view === 'settings' && <Settings account={account} />}
-            </div>
-          ) : (
-            <FirstMonth account={account} />
-          )}
+          <div key={`${view} ${month.id}`} className={`arrive ${slide}`}>
+            {view === 'home' && <Home />}
+            {view === 'units' && <Units />}
+            {view === 'water' && <Water />}
+            {view === 'history' && <History />}
+            {view === 'slips' && <Slips />}
+            {view === 'settings' && <Settings account={account} />}
+          </div>
         </main>
         <Pane>{row && <UnitPane row={row} />}</Pane>
         {dialog && <Modal onClose={() => setDialog(null)}>{dialog}</Modal>}
@@ -262,18 +265,23 @@ function Pane({ children }: { children: ReactNode }) {
 }
 
 /** A new account: nothing to show until there's a month to put it in. */
-function FirstMonth({ account }: { account: Account }) {
+function FirstMonth({ account, notices }: { account: Account; notices: ReactNode }) {
   const { save } = useDesk();
   return (
-    <div className="first-month">
+    <main className="desk first-month">
+      <div className="notices">{notices}</div>
+      <img src="/icon.svg" alt="" />
       <DialogForm title="Start your first month" save="Start" cancel={null} onSave={(v) => save(['POST', '/months', v])}>
-        <p>The dates your water bill covers, and when payments are due. You’ll add your units next.</p>
+        <p>Use the dates on your water bill. You can change them later, and you’ll add your units next.</p>
         <DateFields dates={nextDates()} />
       </DialogForm>
-      <button type="button" className="text" onClick={account.onSignOut}>
-        {account.demo ? 'End demo' : 'Sign out'}
-      </button>
-    </div>
+      <p className="signed-in">
+        {account.demo ? 'Demo' : account.email}
+        <button type="button" className="text" onClick={account.onSignOut}>
+          {account.demo ? 'End demo' : 'Sign out'}
+        </button>
+      </p>
+    </main>
   );
 }
 

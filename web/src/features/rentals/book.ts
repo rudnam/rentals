@@ -178,7 +178,7 @@ export function finalWater(book: Book, r: Row, reading: number) {
 }
 
 export interface Task {
-  to: 'latest' | 'meters' | 'bills' | 'slips' | 'collect' | 'start' | 'units';
+  to: 'latest' | 'meters' | 'bills' | 'slips' | 'collect' | 'rent' | 'start';
   title: string;
   note: string;
 }
@@ -186,7 +186,6 @@ export interface Task {
 export function nextTask(book: Book, month: Month, rows: Row[]): Task {
   const latest = book.months.at(-1)!;
   if (month.id !== latest.id) return { to: 'latest', title: 'Go to the current month', note: monthLabel(latest) };
-  if (!rows.length) return { to: 'units', title: 'Add your units', note: 'With their rent and water meters' };
   const billed = rows.filter(isBilled);
   if (billed.length) {
     const low = rows.find((r) => isLow(r.um));
@@ -208,6 +207,10 @@ export function nextTask(book: Book, month: Month, rows: Row[]): Task {
       return { to: 'start', title: 'Start the next month', note: 'Unpaid water can still be collected' };
     }
     if (unpaid) return { to: 'collect', title: 'Collect water payments', note: `${count(unpaid, 'unit')} left` };
+  }
+  const unpaid = rows.filter((r) => r.um.rent_charge.left > 0).length;
+  if (!billed.length && unpaid && today() <= month.ends_on) {
+    return { to: 'rent', title: 'Collect rent', note: `${count(unpaid, 'unit')} left` };
   }
   return { to: 'start', title: 'Start the next month', note: billed.length ? 'All water payments are in' : datesLabel(nextDates(month)) };
 }

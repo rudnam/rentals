@@ -97,43 +97,40 @@ export function App() {
   }
 
   return (
-    <>
-      <header className="topbar">
-        <a className="brand" href="/">
-          Rentals
-        </a>
-      </header>
-      <main className="page">
-        {session.status === 'loading' && (
-          <p className="muted">{session.demo ? t('Setting up your demo…') : t('Loading…')}</p>
-        )}
-        {session.status === 'error' && (
-          <p role="alert" className="error">
-            {t('Could not reach the server: {error}', { error: session.message })}
-          </p>
-        )}
-        {resetting && (
-          <ResetPasswordForm
-            token={route.params.get('token') ?? ''}
-            onDone={(me) => {
-              // Off the reset page, without leaving the used link in the history.
-              replaceRoute('home');
-              setSession({ status: 'signed-in', me, notice: { message: t('Your new password is saved.'), ok: true } });
-            }}
-            onCancel={() => replaceRoute('home')}
-          />
-        )}
-        {!resetting && session.status === 'signed-out' && (
-          <AuthForm
-            key={`${session.mode}-${session.notice?.message}`}
-            mode={session.mode}
-            notice={session.notice}
-            onSignedIn={(me) => setSession({ status: 'signed-in', me })}
-            onDemo={startDemo}
-          />
-        )}
-      </main>
-    </>
+    <main className="page signing-in">
+      <a className="brand" href="/">
+        <img src="/icon.svg" alt="" />
+        Rentals
+      </a>
+      {session.status === 'loading' && (
+        <p className="muted">{session.demo ? t('Setting up your demo…') : t('Loading…')}</p>
+      )}
+      {session.status === 'error' && (
+        <p role="alert" className="error">
+          {t('Could not reach the server: {error}', { error: session.message })}
+        </p>
+      )}
+      {resetting && (
+        <ResetPasswordForm
+          token={route.params.get('token') ?? ''}
+          onDone={(me) => {
+            // Off the reset page, without leaving the used link in the history.
+            replaceRoute('home');
+            setSession({ status: 'signed-in', me, notice: { message: t('Your new password is saved.'), ok: true } });
+          }}
+          onCancel={() => replaceRoute('home')}
+        />
+      )}
+      {!resetting && session.status === 'signed-out' && (
+        <AuthForm
+          key={`${session.mode}-${session.notice?.message}`}
+          mode={session.mode}
+          notice={session.notice}
+          onSignedIn={(me) => setSession({ status: 'signed-in', me })}
+          onDemo={startDemo}
+        />
+      )}
+    </main>
   );
 }
 
@@ -143,7 +140,7 @@ function DemoBanner({ onCreateAccount, onEnd }: { onCreateAccount: () => void; o
     <div className="notice row" role="note">
       <span className="grow">
         <strong>{t('This is a demo with sample data.')}</strong>{' '}
-        {t('Change anything you like: nobody else sees it, and it’s deleted within a day.')}
+        {t('Change anything you like. It’s deleted within a day.')}
       </span>
       <button type="button" className="secondary" onClick={onCreateAccount}>
         {t('Create your account')}

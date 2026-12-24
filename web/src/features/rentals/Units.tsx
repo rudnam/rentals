@@ -1,5 +1,6 @@
 import { collectingLast, isBilled, lastWater, paysRent, peso, shortDate, type Row } from './book';
 import { useDesk, type Filter, type Sort } from './desk';
+import { NoUnits, UnitDialog } from './dialogs';
 import { Choice, Icon } from './ui';
 
 const filters: Record<Filter, (r: Row) => boolean> = {
@@ -32,13 +33,29 @@ export function useListed(): Row[] {
 }
 
 export function Units() {
-  const { book, list, setList, selected, open } = useDesk();
+  const { book, rows, current, list, setList, selected, open, ask } = useDesk();
   const shown = useListed();
   const most = Math.max(1, ...shown.map((r) => r.owed));
+  if (!rows.length) {
+    return (
+      <>
+        <div className="head">
+          <h1>Units</h1>
+        </div>
+        <NoUnits />
+      </>
+    );
+  }
   return (
     <>
       <div className="head sticky">
         <h1>Units</h1>
+        {current && (
+          <button type="button" className="btn" onClick={() => ask(<UnitDialog propertyId={list.property || undefined} />)}>
+            <Icon name="plus" />
+            Add unit
+          </button>
+        )}
         <div className="tools">
           <Choice
             label="Show"
@@ -101,11 +118,11 @@ export function Units() {
             <Status row={r} kind="water" />
             <span className={r.owed ? 'owed' : 'owed none'}>
               <i style={{ transform: `scaleX(${r.owed / most})` }} />
-              <b>{peso(r.owed)}</b>
+              <b>{r.owed ? peso(r.owed) : 'None'}</b>
             </span>
           </button>
         ))}
-        {!shown.length && <p className="muted empty">No units match.</p>}
+        {!shown.length && <p className="muted no-match">No units match.</p>}
       </div>
     </>
   );

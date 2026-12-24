@@ -25,6 +25,7 @@ for (const [name, viewport] of [
     const heading = (text) => page.getByRole('heading', { name: text, level: 1 });
     const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     await expect(heading('Home')).toBeVisible();
+    await page.waitForTimeout(300);
     await shot('2-home');
     for (const [i, name] of ['Units', 'Water', 'History', 'Slips'].entries()) {
       await page.getByRole('navigation').getByRole('button', { name }).click();
