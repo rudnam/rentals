@@ -53,14 +53,14 @@ func TestReadSpreadsheet(t *testing.T) {
 	bills := []string{"A5=Total", "A7=Main", "C7=10", "E7=500", "A8=Total"}
 	dec := append([]string{"Nov11Dec10_25",
 		"A1=Sunrise Water computation", "H1=46010",
-		"A3=1A (N5+P.5)", "B3=106", "C3=100", "G3=Mar'24, Apr'24 2k rent", "H3=45990", "I3=5500", "V3=45000",
+		"A3=1A (N5+P.5)", "B3=106", "C3=100", "G3=Mar'24, Apr'24 2k rent", "H3=45990", "I3=5500", "J3=500", "V3=45000",
 		"A4=1B", "B4=54", "C4=50", "H4=45991", "I4=4000",
 		"A10=Dma-A", "H10=45992", "I10=8000",
 	}, bills...)
 	// The year in the name wasn't changed, and neither was the cut-off date.
 	jan := append([]string{"Copy of Dec11Jan10_25",
 		"A1=Sunrise Water computation", "H1=46010",
-		"A3=1A (N5+P.5)", "B3=112", "C3=106", "F3=P100 Dec'25 bal", "G3=Mar'24, Apr'24 2k rent", "H3=46385", "I3=5500", "K3=46020", "U3=200", "V3=45000",
+		"A3=1A (N5+P.5)", "B3=112", "C3=106", "F3=P100 Dec'25 bal", "G3=Mar'24, Apr'24 2k rent", "H3=46385", "I3=5500", "J3=500", "K3=46020", "U3=200", "V3=45000",
 		"A4=1B", "B4=58", "C4=54", "G4=New", "H4=46027", "I4=9000", "V4=46026",
 		"A10=Dma-A", "G10=Jan'26 rent", "H10=45992", "I10=8000", // an old date: not paid again
 	}, bills...)
@@ -116,7 +116,7 @@ func TestReadSpreadsheet(t *testing.T) {
 	if len(left) != 3 || left["water Dec '25"] != 100 || left["rent Mar '24"] != 5500 || left["rent Apr '24"] != 2000 {
 		t.Errorf("overdue: %v", left)
 	}
-	if notes := strings.Join(in.Notes, "\n"); !strings.Contains(notes, "Dma-A") || !strings.Contains(notes, "wrong year") {
+	if notes := strings.Join(in.Notes, "\n"); !strings.Contains(notes, "Dma-A") || !strings.Contains(notes, "extra charge: SR-1A ₱500") || !strings.Contains(notes, "wrong year") {
 		t.Errorf("notes: %s", notes)
 	}
 

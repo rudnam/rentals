@@ -16,6 +16,8 @@ const (
 
 	kindWater = "water"
 	kindRent  = "rent"
+	// A new tenant's security deposit, which only payments are for.
+	kindDeposit = "deposit"
 
 	originMonth   = "month"
 	originMoveOut = "move-out"
@@ -33,6 +35,13 @@ type book struct {
 	overdueRows map[int64]ListOverdueItemsRow
 	monthRows   map[[2]int64]ListUnitMonthsRow // by period and unit
 	paid        map[int64]float64              // by overdue item
+	ahead       map[payer]float64              // paid too much so far, while months are worked out
+}
+
+// payer is a tenant's rent or water.
+type payer struct {
+	tenancy int64
+	kind    string
 }
 
 // loadBook reads everything of one user's and works out usage, rates and
@@ -44,6 +53,7 @@ func loadBook(ctx context.Context, q *Queries, userID int64) (*book, error) {
 		overdueRows: map[int64]ListOverdueItemsRow{},
 		monthRows:   map[[2]int64]ListUnitMonthsRow{},
 		paid:        map[int64]float64{},
+		ahead:       map[payer]float64{},
 	}
 	b.Properties, b.Units, b.Tenancies = []Property{}, []Unit{}, []Tenancy{}
 	b.Months, b.Overdue, b.Payments = []Month{}, []OverdueItem{}, []Payment{}
@@ -83,7 +93,7 @@ func loadBook(ctx context.Context, q *Queries, userID int64) (*book, error) {
 	}
 	for _, r := range tenancies {
 		b.tenancyRows[r.ID] = r
-		b.Tenancies = append(b.Tenancies, Tenancy{ID: r.ID, UnitID: r.UnitID, MovedIn: r.MovedIn, MovedOut: r.MovedOut, Deposit: r.Deposit, LastReading: ptrFloat(r.EndReading)})
+		b.Tenancies = append(b.Tenancies, Tenancy{ID: r.ID, UnitID: r.UnitID, MovedIn: r.MovedIn, MovedOut: r.MovedOut, Deposit: r.Deposit, DepositLeft: r.DepositDue, LastReading: ptrFloat(r.EndReading)})
 	}
 
 	overdue, err := q.ListOverdueItems(ctx, userID)
@@ -100,7 +110,14 @@ func loadBook(ctx context.Context, q *Queries, userID int64) (*book, error) {
 	for _, r := range payments {
 		p := Payment{
 			ID: r.ID, UnitID: r.UnitID, MonthID: r.PeriodID, TenancyID: ptr(r.TenancyID), OverdueID: ptr(r.OverdueID),
-			Kind: r.Kind, Amount: r.Amount, PaidOn: r.PaidOn,
+			Kind: r.Kind, Amount: r.Amount, PaidOn: r.PaidOn, Note: r.Note,
+		}
+		if r.Kind == kindDeposit {
+			for i := range b.Tenancies {
+				if t := &b.Tenancies[i]; t.ID == r.TenancyID.Int64 {
+					t.DepositLeft = remaining(t.DepositLeft, r.Amount)
+				}
+			}
 		}
 		if r.OverdueID.Valid {
 			b.paid[r.OverdueID.Int64] += r.Amount
@@ -210,7 +227,7 @@ func (b *book) charge(m *Month, um *UnitMonth, rate float64) {
 	if um.TenancyID == nil {
 		// Vacant: show what the tenant who left had paid.
 		for _, p := range b.Payments {
-			if p.UnitID == um.UnitID && p.MonthID == m.ID && p.OverdueID == nil {
+			if p.UnitID == um.UnitID && p.MonthID == m.ID && p.OverdueID == nil && p.Kind != kindDeposit {
 				c := &um.RentCharge
 				if p.Kind == kindWater {
 					c = &um.WaterCharge
@@ -242,10 +259,13 @@ func (b *book) charge(m *Month, um *UnitMonth, rate float64) {
 			}
 		}
 		c.Paid = round2(c.Paid)
-		c.Left = round2(math.Max(0, c.Due-c.Paid))
-		// People round what they pay: less than a peso short is paid.
-		if c.Paid > 0 && c.Left < 1 {
-			c.Left = 0
+		of := payer{*um.TenancyID, kind}
+		c.Credit = b.ahead[of]
+		c.Left = remaining(c.Due, c.Paid+c.Credit)
+		// What's over counts toward the next month's, but not the rounding.
+		b.ahead[of] = 0
+		if over := round2(c.Paid + c.Credit - c.Due); over >= 1 {
+			b.ahead[of] = over
 		}
 		// Once carried to the next month, what's left is the overdue item's.
 		if m == b.latest() {
@@ -253,8 +273,7 @@ func (b *book) charge(m *Month, um *UnitMonth, rate float64) {
 		}
 		carried := false
 		for _, o := range b.overdueRows {
-			theirs := o.UnitID == um.UnitID && o.Kind == kind && same(ptr(o.TenancyID), um.TenancyID)
-			if theirs && (o.Origin == originMonth && o.ChargePeriodID.Int64 == m.ID || o.PeriodLabel == m.name()) {
+			if carriedFrom(o, m, um, kind) {
 				if !carried {
 					carried, c.Left = true, 0
 				}
@@ -269,12 +288,29 @@ func (b *book) charge(m *Month, um *UnitMonth, rate float64) {
 	}
 }
 
+// carriedFrom is whether the overdue item is what the unit's tenant left
+// unpaid that month.
+func carriedFrom(o ListOverdueItemsRow, m *Month, um *UnitMonth, kind string) bool {
+	return o.UnitID == um.UnitID && o.Kind == kind && same(ptr(o.TenancyID), um.TenancyID) &&
+		(o.Origin == originMonth && o.ChargePeriodID.Int64 == m.ID || o.PeriodLabel == m.name())
+}
+
+// remaining is what's left of due. People round what they pay, so less than a
+// peso short is paid.
+func remaining(due, paid float64) float64 {
+	left := round2(math.Max(0, due-paid))
+	if paid > 0 && left < 1 {
+		return 0
+	}
+	return left
+}
+
 func (b *book) overdueLeft(id int64) float64 {
 	o := b.overdueRows[id]
 	if o.PaidAt.Valid {
 		return 0
 	}
-	return round2(math.Max(0, o.Amount-b.paid[id]))
+	return remaining(o.Amount, b.paid[id])
 }
 
 // latest is the month being worked on, or nil before the first one.

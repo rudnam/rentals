@@ -120,7 +120,6 @@ func TestMonthlyRound(t *testing.T) {
 	eq(t, "rent now", l.unit(l.month(), a).RentCharge.Due, 6500.0)
 
 	// Paying an overdue item in parts settles the month it came from.
-	l.refused(400, "POST", "/payments", rentals.PaymentInput{UnitID: b, OverdueID: &water.ID, Amount: 51, PaidOn: "2027-01-02"})
 	l.ok("POST", "/payments", rentals.PaymentInput{UnitID: b, OverdueID: &water.ID, Amount: 20, PaidOn: "2027-01-02"})
 	eq(t, "left of it", l.b.Overdue[1].Left, 30.0)
 	l.ok("POST", "/payments", rentals.PaymentInput{UnitID: b, OverdueID: &water.ID, Amount: 30, PaidOn: "2027-01-03"})
@@ -143,6 +142,93 @@ func TestMonthlyRound(t *testing.T) {
 	eq(t, "months", len(l.b.Months), 1)
 	eq(t, "overdue items", len(l.b.Overdue), 0)
 	eq(t, "1B left", l.unit(l.month(), b).WaterCharge.Left, 50.0)
+}
+
+// What people really pay: rounded, for several things at once, or ahead.
+func TestOnePaymentForSeveralThings(t *testing.T) {
+	l := newLandlord(t, newClient(t, newTestServer(t)), "alice@example.com")
+	a := l.addUnit("1A", "billed", 6000, 0)
+	l.read(a, 0, 10)
+	l.bill(441.47)
+	pay := func(amount float64, items ...rentals.PaymentItem) {
+		t.Helper()
+		l.ok("POST", "/payments", rentals.PaymentInput{UnitID: a, Items: items, Amount: amount, PaidOn: "2026-12-20", Note: " gcash "})
+	}
+	rent, water := rentals.PaymentItem{Kind: "rent"}, rentals.PaymentItem{Kind: "water"}
+	charges := func(month int) (rent, water rentals.Charge) {
+		u := l.unit(l.b.Months[month], a)
+		return u.RentCharge, u.WaterCharge
+	}
+
+	// Last month's water, rounded down, with this month's rent and ₱500 more.
+	l.ok("POST", "/months", january)
+	old, bill := l.b.Overdue[0], l.b.Overdue[1]
+	eq(t, "the bill", bill.Left, 441.47)
+	l.ok("POST", "/payments", rentals.PaymentInput{UnitID: a, OverdueID: &bill.ID, Amount: 441, PaidOn: "2026-12-20"})
+	eq(t, "rounded down, items left", len(l.b.Overdue), 1)
+	l.ok("DELETE", fmt.Sprintf("/payments/%d", l.b.Payments[0].ID), nil)
+	l.ok("POST", "/payments", rentals.PaymentInput{UnitID: a, OverdueID: &bill.ID, Amount: 442, PaidOn: "2026-12-20"})
+	eq(t, "rounded up, payments", len(l.b.Payments), 1)
+	eq(t, "rounded up, items left", len(l.b.Overdue), 1)
+	l.ok("DELETE", fmt.Sprintf("/payments/%d", l.b.Payments[0].ID), nil)
+
+	pay(12941, rentals.PaymentItem{OverdueID: &bill.ID}, rentals.PaymentItem{OverdueID: &old.ID}, rent)
+	eq(t, "payments", len(l.b.Payments), 3)
+	eq(t, "note", l.b.Payments[0].Note, "gcash")
+	eq(t, "overdue items", len(l.b.Overdue), 0)
+	r, _ := charges(1)
+	eq(t, "paid with the extra", r.Paid, 6499.53)
+	l.refused(400, "POST", "/payments", rentals.PaymentInput{UnitID: a, Items: []rentals.PaymentItem{rent, rent}, Amount: 1, PaidOn: "2026-12-20"})
+	pay(100, water) // before it's billed
+
+	// The extra counts toward the next month, which paying its rent starts.
+	february := rentals.MonthInput{StartsOn: "2027-01-11", EndsOn: "2027-02-10", CutOffOn: "2027-02-19"}
+	l.read(a, 10, 12)
+	l.bill(300)
+	_, w := charges(1)
+	eq(t, "water left after paying ahead", w.Left, 200.0)
+	l.refused(400, "POST", "/payments", rentals.PaymentInput{UnitID: a, Items: []rentals.PaymentItem{water}, Next: &february, Amount: 200, PaidOn: "2027-01-12"})
+	l.ok("POST", "/payments", rentals.PaymentInput{UnitID: a, Items: []rentals.PaymentItem{water}, Next: &february, Amount: 5700.47, PaidOn: "2027-01-12"})
+	eq(t, "months", len(l.b.Months), 3)
+	eq(t, "nothing carried over", len(l.b.Overdue), 0)
+	r, _ = charges(2)
+	eq(t, "rent credit", r.Credit, 499.53)
+	eq(t, "rent left", r.Left, 0.0)
+
+	// A past month's payment can be corrected: what it was short is owed.
+	var extra rentals.Payment
+	for _, p := range l.b.Payments {
+		if p.Kind == "rent" && p.OverdueID == nil && p.MonthID == l.b.Months[1].ID {
+			extra = p
+		}
+	}
+	path := fmt.Sprintf("/payments/%d", extra.ID)
+	l.ok("PUT", path, rentals.PaymentInput{UnitID: a, Kind: "rent", Amount: 5000, PaidOn: "2026-12-20"})
+	eq(t, "now owed for January", l.b.Overdue[0].Left, 1000.0)
+	r, _ = charges(2)
+	eq(t, "February without the credit", r.Left, 499.53)
+	l.ok("PUT", path, rentals.PaymentInput{UnitID: a, Kind: "rent", Amount: extra.Amount, PaidOn: "2026-12-20"})
+	eq(t, "put back, owed", len(l.b.Overdue), 0)
+	r, _ = charges(2)
+	eq(t, "put back, February", r.Left, 0.0)
+	l.ok("DELETE", path, nil)
+	eq(t, "removed, owed for January", l.b.Overdue[0].Left, 6000.0)
+}
+
+func TestDepositPaidWithTheFirstRent(t *testing.T) {
+	l := newLandlord(t, newClient(t, newTestServer(t)), "alice@example.com")
+	l.ok("POST", "/units", rentals.UnitInput{Code: "2C", PropertyID: l.b.Properties[0].ID, Water: "own", Vacant: true})
+	id := l.b.Units[0].ID
+	l.ok("POST", fmt.Sprintf("/units/%d/move-in", id), rentals.MoveInInput{Date: "2026-12-01", Rent: 7500, Deposit: "7,500"})
+	eq(t, "deposit to pay", l.b.Tenancies[0].DepositLeft, 7500.0)
+	both := []rentals.PaymentItem{{Kind: "rent"}, {Kind: "deposit"}}
+	l.ok("POST", "/payments", rentals.PaymentInput{UnitID: id, Items: both, Amount: 15000, PaidOn: "2026-12-01"})
+	eq(t, "deposit left", l.b.Tenancies[0].DepositLeft, 0.0)
+	c := l.unit(l.month(), id).RentCharge
+	eq(t, "rent paid", c.Paid, 7500.0)
+	l.refused(400, "POST", "/payments", rentals.PaymentInput{UnitID: id, Kind: "deposit", Amount: 100, PaidOn: "2026-12-01"})
+	l.ok("POST", "/months", january)
+	eq(t, "none of it is next month's rent", l.unit(l.month(), id).RentCharge.Left, 7500.0)
 }
 
 func TestMovingOutAndIn(t *testing.T) {

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -73,6 +75,15 @@ func (s *Store) Change(ctx context.Context, userID int64, fn func(c *change) err
 		return nil
 	})
 	return out, err
+}
+
+// reload reads the book again, with what the change has done so far.
+func (c *change) reload() error {
+	b, err := loadBook(c.ctx, c.Queries, c.user)
+	if err == nil {
+		c.book = b
+	}
+	return err
 }
 
 func bad(format string, args ...any) error {
@@ -308,7 +319,11 @@ func editUnit(c *change, id int64, in UnitInput) error {
 		return err
 	}
 	if um.TenancyID != nil {
-		if err := c.UpdateTenancy(c.ctx, UpdateTenancyParams{ID: *um.TenancyID, UserID: c.user, MovedIn: in.MovedIn, Deposit: in.Deposit}); err != nil {
+		t := c.book.tenancyRows[*um.TenancyID]
+		if t.DepositDue > 0 && in.Deposit != t.Deposit {
+			t.DepositDue = depositAmount(in.Deposit)
+		}
+		if err := c.UpdateTenancy(c.ctx, UpdateTenancyParams{ID: t.ID, UserID: c.user, MovedIn: in.MovedIn, Deposit: in.Deposit, DepositDue: t.DepositDue}); err != nil {
 			return err
 		}
 	}
@@ -419,6 +434,8 @@ type MoveInInput struct {
 	// FirstRent is this month's rent, when it isn't a full month's.
 	FirstRent *float64 `json:"first_rent"`
 	Deposit   string   `json:"deposit"`
+	// DepositPaid is set by an import, whose deposits have all been received.
+	DepositPaid bool `json:"-"`
 }
 
 func moveIn(c *change, id int64, in MoveInInput) error {
@@ -464,8 +481,12 @@ func moveIn(c *change, id int64, in MoveInInput) error {
 			}
 		}
 	}
+	var due float64
+	if !in.DepositPaid {
+		due = depositAmount(in.Deposit)
+	}
 	t, err := c.CreateTenancy(c.ctx, CreateTenancyParams{
-		UserID: c.user, UnitID: id, MovedIn: in.Date, Deposit: in.Deposit, StartPeriodID: null(&m.ID),
+		UserID: c.user, UnitID: id, MovedIn: in.Date, Deposit: in.Deposit, DepositDue: due, StartPeriodID: null(&m.ID),
 		StartUsage: before, FirstRent: nullFloat(in.FirstRent),
 	})
 	if err != nil {
@@ -475,6 +496,15 @@ func moveIn(c *change, id int64, in MoveInInput) error {
 		return err
 	}
 	return c.setTenant(m, um, &t, in.Rent, in.Extra)
+}
+
+// depositAmount reads "7,500" or "₱7,500"; other text is 0.
+func depositAmount(text string) float64 {
+	v, err := strconv.ParseFloat(strings.ReplaceAll(strings.TrimPrefix(text, "₱"), ",", ""), 64)
+	if err != nil || !(v > 0) || math.IsInf(v, 0) {
+		return 0
+	}
+	return round2(v)
 }
 
 // undoMove takes back the unit's last move of this month.
@@ -641,7 +671,7 @@ func (c *change) carryOver(m *Month, um *UnitMonth) error {
 			continue
 		}
 		note := ""
-		if o.Paid > 0 {
+		if o.Paid+o.Credit > 0 {
 			note = "bal"
 		}
 		if err := c.CreateOverdueItem(c.ctx, CreateOverdueItemParams{
@@ -776,74 +806,184 @@ func setBills(c *change, id int64, in BillsInput) error {
 
 // ---------- payments and overdue items ----------
 
+// PaymentInput is money a tenant gave, for one thing or several.
 type PaymentInput struct {
 	UnitID int64 `json:"unit_id"`
 	// OverdueID when it pays an overdue item; otherwise Kind says which of
 	// this month's charges.
-	OverdueID *int64  `json:"overdue_id"`
-	Kind      string  `json:"kind"`
-	Amount    float64 `json:"amount"`
-	PaidOn    string  `json:"paid_on"`
+	OverdueID *int64 `json:"overdue_id"`
+	Kind      string `json:"kind"`
+	// Items in place of those two when it pays several, in the order the
+	// amount goes to them.
+	Items []PaymentItem `json:"items"`
+	// Next starts that month, whose rent gets what the items don't take.
+	Next   *MonthInput `json:"next"`
+	Amount float64     `json:"amount"`
+	PaidOn string      `json:"paid_on"`
+	Note   string      `json:"note"`
 }
 
-func (in PaymentInput) check() error {
+type PaymentItem struct {
+	OverdueID *int64 `json:"overdue_id"`
+	Kind      string `json:"kind"`
+}
+
+func (in *PaymentInput) check() error {
 	if err := isDate("date paid", in.PaidOn); err != nil {
+		return err
+	}
+	in.Note = strings.TrimSpace(in.Note)
+	if err := atMost("note", in.Note, 100); err != nil {
 		return err
 	}
 	if !(in.Amount > 0) || math.IsInf(in.Amount, 0) {
 		return bad("Enter the amount.")
 	}
+	in.Amount = round2(in.Amount)
 	return nil
 }
 
+// share is the part of a payment that one item gets.
+type share struct {
+	PaymentItem
+	tenancy *int64
+	amount  float64
+}
+
 func recordPayment(c *change, _ int64, in PaymentInput) error {
-	m, um, err := c.unit(in.UnitID)
-	if err != nil {
-		return err
-	}
 	if err := in.check(); err != nil {
 		return err
 	}
-	tenancy := um.TenancyID
-	if in.OverdueID != nil {
-		o, ok := c.book.overdueRows[*in.OverdueID]
-		if !ok || o.UnitID != in.UnitID {
-			return missing("overdue item")
-		}
-		if left := c.book.overdueLeft(o.ID); in.Amount > left {
-			return bad("That month only owes %s.", peso(left))
-		}
-		in.Kind, tenancy = o.Kind, ptr(o.TenancyID)
-	} else if in.Kind != kindWater && in.Kind != kindRent {
-		return bad("Choose what the payment is for.")
-	} else if tenancy == nil {
-		return bad("This unit is vacant.")
+	items := in.Items
+	if len(items) == 0 && in.Next == nil {
+		items = []PaymentItem{{in.OverdueID, in.Kind}}
 	}
-	if err := c.CreatePayment(c.ctx, CreatePaymentParams{
-		UserID: c.user, UnitID: in.UnitID, PeriodID: m.ID, TenancyID: null(tenancy), OverdueID: null(in.OverdueID),
-		Kind: in.Kind, Amount: round2(in.Amount), PaidOn: in.PaidOn, CreatedAt: db.Now(),
-	}); err != nil {
+	rest := in.Amount
+	if len(items) > 0 {
+		shares, over, err := c.split(in.UnitID, items, rest, in.Next != nil)
+		if err != nil {
+			return err
+		}
+		if err := c.pay(in, shares); err != nil {
+			return err
+		}
+		rest = over
+	}
+	if in.Next == nil {
+		return nil
+	}
+	if rest < 1 {
+		return bad("That isn't enough to also pay the next month's rent.")
+	}
+	if err := c.reload(); err != nil { // so what's now paid isn't carried over
 		return err
 	}
-	if in.OverdueID != nil {
-		return c.settle(*in.OverdueID, c.book.paid[*in.OverdueID]+in.Amount)
+	if err := startMonth(c, 0, *in.Next); err != nil {
+		return err
+	}
+	if err := c.reload(); err != nil {
+		return err
+	}
+	shares, _, err := c.split(in.UnitID, []PaymentItem{{Kind: kindRent}}, rest, false)
+	if err != nil {
+		return err
+	}
+	return c.pay(in, shares)
+}
+
+// split gives each item what it needs, in order. What's over counts toward
+// the tenant's next rent, or water when no rent is being paid, unless it's
+// asked for back.
+func (c *change) split(unitID int64, items []PaymentItem, amount float64, back bool) (shares []share, over float64, err error) {
+	_, um, err := c.unit(unitID)
+	if err != nil {
+		return nil, 0, err
+	}
+	over = amount
+	extra := ""
+	var owed float64
+	for i, item := range items {
+		if slices.ContainsFunc(items[:i], func(x PaymentItem) bool {
+			return same(x.OverdueID, item.OverdueID) && (item.OverdueID != nil || x.Kind == item.Kind)
+		}) {
+			return nil, 0, bad("Choose each item once.")
+		}
+		tenancy, left := um.TenancyID, 0.0
+		switch {
+		case item.OverdueID != nil:
+			o, ok := c.book.overdueRows[*item.OverdueID]
+			if !ok || o.UnitID != unitID {
+				return nil, 0, missing("overdue item")
+			}
+			item.Kind, tenancy, left = o.Kind, ptr(o.TenancyID), c.book.overdueLeft(o.ID)
+		case item.Kind != kindWater && item.Kind != kindRent && item.Kind != kindDeposit:
+			return nil, 0, bad("Choose what the payment is for.")
+		case tenancy == nil:
+			return nil, 0, bad("This unit is vacant.")
+		case item.Kind == kindWater:
+			left = um.WaterCharge.Left
+		case item.Kind == kindRent:
+			left = um.RentCharge.Left
+		default:
+			for _, t := range c.book.Tenancies {
+				if t.ID == *tenancy {
+					left = t.DepositLeft
+				}
+			}
+		}
+		if um.TenancyID != nil && same(tenancy, um.TenancyID) && item.Kind != kindDeposit && extra != kindRent {
+			extra = item.Kind
+		}
+		owed += left
+		if got := round2(min(over, left)); got > 0 {
+			shares = append(shares, share{item, tenancy, got})
+			over = round2(over - got)
+		}
+	}
+	switch {
+	case over == 0 || back:
+		return shares, over, nil
+	case over < 1 && len(shares) > 0: // rounded up
+		shares[len(shares)-1].amount = round2(shares[len(shares)-1].amount + over)
+		return shares, 0, nil
+	case extra == "":
+		return nil, 0, bad("Only %s is owed.", peso(round2(owed)))
+	}
+	for i := range shares {
+		if shares[i].OverdueID == nil && shares[i].Kind == extra {
+			shares[i].amount = round2(shares[i].amount + over)
+			return shares, 0, nil
+		}
+	}
+	return append(shares, share{PaymentItem{Kind: extra}, um.TenancyID, over}), 0, nil
+}
+
+func (c *change) pay(in PaymentInput, shares []share) error {
+	for _, s := range shares {
+		if err := c.CreatePayment(c.ctx, CreatePaymentParams{
+			UserID: c.user, UnitID: in.UnitID, PeriodID: c.book.latest().ID, TenancyID: null(s.tenancy), OverdueID: null(s.OverdueID),
+			Kind: s.Kind, Amount: s.amount, PaidOn: in.PaidOn, Note: in.Note, CreatedAt: db.Now(),
+		}); err != nil {
+			return err
+		}
+		if s.OverdueID != nil {
+			if err := c.settle(*s.OverdueID, c.book.paid[*s.OverdueID]+s.amount); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
 
 // settle marks an overdue item paid once its payments cover it.
 func (c *change) settle(id int64, paid float64) error {
-	at := sql.NullTime{Time: db.Now(), Valid: round2(paid) >= round2(c.book.overdueRows[id].Amount)}
+	at := sql.NullTime{Time: db.Now(), Valid: remaining(c.book.overdueRows[id].Amount, paid) == 0}
 	return c.SetOverduePaidAt(c.ctx, SetOverduePaidAtParams{ID: id, UserID: c.user, PaidAt: at})
 }
 
-// payment finds one that can still change: this month's, or an overdue item's.
 func (c *change) payment(id int64) (Payment, error) {
 	for _, p := range c.book.Payments {
 		if p.ID == id {
-			if p.OverdueID == nil && p.MonthID != c.book.latest().ID {
-				return p, bad("That month is closed. Change its overdue item instead.")
-			}
 			return p, nil
 		}
 	}
@@ -860,14 +1000,17 @@ func editPayment(c *change, id int64, in PaymentInput) error {
 	}
 	if p.OverdueID != nil {
 		others := c.book.paid[*p.OverdueID] - p.Amount
-		if most := round2(c.book.overdueRows[*p.OverdueID].Amount - others); in.Amount > most {
+		if most := round2(c.book.overdueRows[*p.OverdueID].Amount - others); in.Amount >= most+1 {
 			return bad("That month only owes %s.", peso(most))
 		}
 		if err := c.settle(*p.OverdueID, others+in.Amount); err != nil {
 			return err
 		}
 	}
-	return c.UpdatePayment(c.ctx, UpdatePaymentParams{ID: id, UserID: c.user, Amount: round2(in.Amount), PaidOn: in.PaidOn})
+	if err := c.UpdatePayment(c.ctx, UpdatePaymentParams{ID: id, UserID: c.user, Amount: in.Amount, PaidOn: in.PaidOn, Note: in.Note}); err != nil {
+		return err
+	}
+	return c.recarry(p)
 }
 
 func removePayment(c *change, id int64, _ none) error {
@@ -880,7 +1023,76 @@ func removePayment(c *change, id int64, _ none) error {
 			return err
 		}
 	}
-	return c.DeletePayment(c.ctx, DeletePaymentParams{ID: id, UserID: c.user})
+	if err := c.DeletePayment(c.ctx, DeletePaymentParams{ID: id, UserID: c.user}); err != nil {
+		return err
+	}
+	return c.recarry(p)
+}
+
+// recarry corrects what earlier months carried over, after a payment made in
+// one of them has changed.
+func (c *change) recarry(p Payment) error {
+	if p.OverdueID != nil || p.Kind == kindDeposit || p.MonthID == c.book.latest().ID {
+		return nil
+	}
+	short := func() map[int64]float64 { // by month
+		out := map[int64]float64{}
+		for _, m := range c.book.Months {
+			for _, um := range m.Units {
+				if um.UnitID == p.UnitID && um.TenancyID != nil && same(um.TenancyID, p.TenancyID) {
+					due := um.RentCharge
+					if p.Kind == kindWater {
+						due = um.WaterCharge
+					}
+					out[m.ID] = remaining(due.Due, due.Paid+due.Credit)
+				}
+			}
+		}
+		return out
+	}
+	before := short()
+	if err := c.reload(); err != nil {
+		return err
+	}
+	after := short()
+	for i := range c.book.Months[:len(c.book.Months)-1] {
+		m := &c.book.Months[i]
+		more := round2(after[m.ID] - before[m.ID])
+		if more == 0 {
+			continue
+		}
+		if err := c.carryMore(m, p, more); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// carryMore adds to what the month carried over, or takes from it.
+func (c *change) carryMore(m *Month, p Payment, more float64) error {
+	for _, o := range c.book.overdueRows {
+		if !carriedFrom(o, m, &UnitMonth{UnitID: p.UnitID, TenancyID: p.TenancyID}, p.Kind) {
+			continue
+		}
+		paid := c.book.paid[o.ID]
+		if o.Amount = round2(max(o.Amount+more, paid)); o.Amount == 0 {
+			return c.DeleteOverdueItem(c.ctx, DeleteOverdueItemParams{ID: o.ID, UserID: c.user})
+		}
+		c.book.overdueRows[o.ID] = o
+		if err := c.UpdateOverdueItem(c.ctx, UpdateOverdueItemParams{
+			ID: o.ID, UserID: c.user, Kind: o.Kind, PeriodLabel: o.PeriodLabel, Amount: o.Amount, Note: o.Note,
+		}); err != nil {
+			return err
+		}
+		return c.settle(o.ID, paid)
+	}
+	if more < 0 {
+		return nil
+	}
+	return c.CreateOverdueItem(c.ctx, CreateOverdueItemParams{
+		UserID: c.user, UnitID: p.UnitID, TenancyID: null(p.TenancyID), Kind: p.Kind, PeriodLabel: m.name(),
+		Amount: more, ChargePeriodID: null(&m.ID), Origin: originMonth, CreatedAt: db.Now(),
+	})
 }
 
 type OverdueInput struct {

@@ -200,6 +200,7 @@ button.item:hover strong, button.item:hover b { text-decoration: underline; text
 .line > b.muted { font-weight: 400; }
 .paid { display: flex; align-items: center; gap: 8px; min-height: 40px; color: var(--ok); font-weight: 550; }
 .paid .text { margin-left: auto; }
+.paid small { display: block; font-weight: 400; color: var(--muted); }
 .paid .icon-check path { stroke-dasharray: 24; animation: tick 0.3s var(--ease); }
 @keyframes tick { from { stroke-dashoffset: 24; } }
 .overdue-item { display: flex; align-items: center; gap: 12px; min-height: 56px; transition: opacity 0.2s; }
@@ -263,7 +264,7 @@ button.item:hover strong, button.item:hover b { text-decoration: underline; text
 .slip.first { grid-column-start: 1; }
 .slip div { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: calc(3 * var(--mm)); padding: calc(0.9 * var(--mm)) 0; border-bottom: 1px dotted #bbb; }
 .slip dd { text-align: right; overflow-wrap: anywhere; }
-.slip div:is(:first-child, :nth-child(7)) dd { font-weight: 700; }
+.slip div:is(:first-child, .to-pay) dd { font-weight: 700; }
 
 /* The other sizes. */
 .small .paper { --row: 69; grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -332,6 +333,9 @@ button.item:hover strong, button.item:hover b { text-decoration: underline; text
 .picks label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
 .picks input { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--accent); }
 .picks b { margin-left: auto; font-weight: 600; white-space: nowrap; }
+form > .fields + .picks { margin-top: 20px; }
+.picks + .btn.add, .hint + .btn.add, .fields + .btn.add { margin-top: 10px; }
+.btn.add + .dialog-buttons, .hint + label { margin-top: 14px; }
 .hint { margin-top: 14px !important; font-size: 0.9375rem; color: var(--muted); }
 .dialog-buttons { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 20px; }
 .dialog-buttons .btn { padding-block: 8px; line-height: 1.3; white-space: normal; text-align: center; text-wrap: balance; }

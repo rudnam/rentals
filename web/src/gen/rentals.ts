@@ -47,6 +47,10 @@ export interface Tenancy {
   moved_out: string;
   deposit: string;
   /**
+   * DepositLeft is what a new tenant has still to pay of it.
+   */
+  deposit_left: number /* float64 */;
+  /**
    * LastReading is the in-house meter's when they left.
    */
   last_reading: number | null;
@@ -112,6 +116,10 @@ export interface Charge {
   paid: number /* float64 */;
   left: number /* float64 */;
   /**
+   * Credit is what they paid too much for earlier months.
+   */
+  credit: number /* float64 */;
+  /**
    * PaidOn is the date of the last payment.
    */
   paid_on: string;
@@ -141,9 +149,10 @@ export interface Payment {
    */
   overdue_id: number | null;
   overdue_month: string;
-  kind: 'water' | 'rent';
+  kind: 'water' | 'rent' | 'deposit';
   amount: number /* float64 */;
   paid_on: string;
+  note: string;
 }
 /**
  * ImportCheck is what importing a spreadsheet would save.

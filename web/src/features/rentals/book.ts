@@ -51,7 +51,8 @@ function addMonth(s: string) {
 }
 
 /** Deposits are free text; old records start theirs with "Dep". */
-export function depositText(s: string) {
+export function depositText({ deposit: s, deposit_left: left }: Tenancy) {
+  if (left) return t('Security deposit: {amount} still to be paid', { amount: peso(left) });
   const amount = s.replace(/^dep(osit)?\b[.:]?\s*/i, '');
   return amount ? t('Security deposit held: {amount}', { amount: `${/^[\d,.]+$/.test(amount) ? '₱' : ''}${amount}` }) : t('Security deposit held');
 }
@@ -165,7 +166,7 @@ export function nextMonth(book: Book): MonthDates | undefined {
   return today() >= next.starts_on ? next : undefined;
 }
 
-export const kindName = (k: Kind) => (k === 'rent' ? t('Rent') : t('Water'));
+export const kindName = (k: Kind) => (k === 'rent' ? t('Rent') : k === 'water' ? t('Water') : t('Security deposit'));
 
 export interface Owing {
   /** An overdue item's ID, what's owed this month, or the next month's rent. */
@@ -188,12 +189,46 @@ export function owing(book: Book, r: Row, month: Month): Owing[] {
   }));
   items.sort((a, b) => monthOrder(a.overdue.month) - monthOrder(b.overdue.month));
   const water = r.um.water_charge.left;
+  const deposit = book.tenancies.find((x) => x.id === r.um.tenancy_id)?.deposit_left ?? 0;
   return [
     ...rent('rent', monthLabel(month), r.um.rent_charge.left),
     ...(next && !r.vacant ? rent('next', datesLabel(next), r.um.rent + r.um.extra) : []),
     ...items,
     ...(water > 0 ? [{ key: 'water', label: `${t('Water')}, ${monthText(month.name)}`, left: water, kind: 'water' as Kind }] : []),
+    ...(deposit > 0 ? [{ key: 'deposit', label: kindName('deposit'), left: deposit, kind: 'deposit' as Kind }] : []),
   ];
+}
+
+/**
+ * What an amount most likely pays, as people pay: one thing in full, or
+ * everything, or the fewest that add up to it, give or take the rounding.
+ * Otherwise this month's rent and then the oldest water, with the rest ahead.
+ */
+export function guess(list: Owing[], amount: number): string[] {
+  if (!(amount > 0)) return [];
+  const is = (picked: Owing[]) => Math.abs(sum(picked, (o) => o.left) - amount) < 1;
+  // The next month's rent is offered early, so it isn't part of "everything".
+  const now = list.filter((o) => o.key !== 'next');
+  const few = list.slice(0, 14);
+  const groups = [...few.map((o) => [o]), now];
+  for (let bits = 1; bits < 1 << few.length; bits++) groups.push(few.filter((_, i) => bits & (1 << i)));
+  const exact = groups.filter((g, i) => g.length && (i < few.length + 1 || g.length > 1) && is(g));
+  const best = exact.find((g) => g.length === 1) ?? exact.find((g) => g.length === now.length) ?? exact.sort((a, b) => a.length - b.length)[0];
+  if (best) return best.map((o) => o.key);
+  const rent = list.find((o) => o.key === 'rent' || o.key === 'next');
+  const water = list.filter((o) => o.kind === 'water');
+  const picked: Owing[] = [];
+  let rest = amount;
+  if (rent && (amount >= rent.left || (rent.key === 'rent' && amount > sum(water, (o) => o.left)))) {
+    picked.push(rent);
+    rest -= rent.left;
+  }
+  for (const o of water) {
+    if (rest < 1) break;
+    picked.push(o);
+    rest -= o.left;
+  }
+  return (picked.length ? picked : list.slice(0, 1)).map((o) => o.key);
 }
 
 /** What isn't in yet, which makes the month's rate wrong. */
@@ -218,7 +253,7 @@ export function finalWater(book: Book, r: Row, reading: number) {
   const { unread, bills } = unfinished(month);
   const rate = (unread || bills ? book.months.at(-2)?.rate : 0) || month.rate;
   const used = Math.max(0, reading - r.um.previous) + r.um.replaced_usage - r.um.before;
-  return Math.max(0, round2(used * rate - r.um.water_charge.paid));
+  return Math.max(0, round2(used * rate - r.um.water_charge.paid - r.um.water_charge.credit));
 }
 
 export interface Task {

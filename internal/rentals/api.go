@@ -43,6 +43,8 @@ type Tenancy struct {
 	MovedIn  string `json:"moved_in"`
 	MovedOut string `json:"moved_out"`
 	Deposit  string `json:"deposit"`
+	// DepositLeft is what a new tenant has still to pay of it.
+	DepositLeft float64 `json:"deposit_left"`
 	// LastReading is the in-house meter's when they left.
 	LastReading *float64 `json:"last_reading" tstype:"number | null,required"`
 }
@@ -96,6 +98,8 @@ type Charge struct {
 	Due  float64 `json:"due"`
 	Paid float64 `json:"paid"`
 	Left float64 `json:"left"`
+	// Credit is what they paid too much for earlier months.
+	Credit float64 `json:"credit"`
 	// PaidOn is the date of the last payment.
 	PaidOn string `json:"paid_on"`
 }
@@ -122,9 +126,10 @@ type Payment struct {
 	// OverdueID is set when it paid an overdue item, for OverdueMonth.
 	OverdueID    *int64  `json:"overdue_id" tstype:"number | null,required"`
 	OverdueMonth string  `json:"overdue_month"`
-	Kind         string  `json:"kind" tstype:"'water' | 'rent'"`
+	Kind         string  `json:"kind" tstype:"'water' | 'rent' | 'deposit'"`
 	Amount       float64 `json:"amount"`
 	PaidOn       string  `json:"paid_on"`
+	Note         string  `json:"note"`
 }
 
 // ImportCheck is what importing a spreadsheet would save.
