@@ -662,8 +662,7 @@ func (in MonthInput) label() (string, error) {
 }
 
 // startMonth opens the next month: present readings become previous ones, and
-// what's unpaid is carried over: rent as overdue, water as due until the new
-// month's cut-off (dueBy).
+// what's unpaid is carried over, each not late until its cut-off (dueBy).
 func startMonth(c *change, _ int64, in MonthInput) error {
 	label, err := in.label()
 	if err != nil {

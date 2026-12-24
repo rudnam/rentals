@@ -112,25 +112,26 @@ function WaterPart({ row: r }: { row: Row }) {
         <RecordButton row={r} kind="water" />
       </div>
       <Paid row={r} kind="water" />
-      <LastBill row={r} />
+      <LastMonth row={r} kind="water" />
     </section>
   );
 }
 
-/** Earlier bills not late yet, and last month's once it's paid during this month. */
-function LastBill({ row: r }: { row: Row }) {
+/** What earlier months left that isn't late yet, and last month's once it's paid during this month. */
+function LastMonth({ row: r, kind }: { row: Row; kind: 'water' | 'rent' }) {
   const { book, month, current, ask } = useDesk();
   const last = current && !r.vacant ? book.months.at(-2) : undefined;
   if (!last) return null;
+  const items = kind === 'rent' ? r.rentDue : r.due;
   const paidFor = (name: string) =>
-    book.payments.filter((p) => p.unit_id === r.unit.id && p.month_id === month.id && p.kind === 'water' && p.overdue_month === name && p.tenancy_id === r.um.tenancy_id);
-  const names = new Set([...r.due.map((o) => o.month), ...(paidFor(last.name).length ? [last.name] : [])]);
+    book.payments.filter((p) => p.unit_id === r.unit.id && p.month_id === month.id && p.kind === kind && p.overdue_month === name && p.tenancy_id === r.um.tenancy_id);
+  const names = new Set([...items.map((o) => o.month), ...(paidFor(last.name).length ? [last.name] : [])]);
   return [...names].map((name) => {
-    const due = r.due.filter((o) => o.month === name);
+    const due = items.filter((o) => o.month === name);
     return (
       <div key={name} className="last-bill">
         <h4>
-          {t('{month} bill', { month: name })}
+          {t(kind === 'rent' ? '{month} rent' : '{month} bill', { month: name })}
           {due.length > 0 && <span>{t('pay by {date}', { date: shortDate(due[0].due_by) })}</span>}
         </h4>
         <ul>
@@ -171,7 +172,8 @@ function RentPart({ row: r }: { row: Row }) {
             <PaidLine payment={p} onChange={() => ask(<EditPaymentDialog payment={p} code={unit.code} />)} />
           </div>
         ))}
-      {next && !um.rent_charge.left && full > 0 && (
+      <LastMonth row={r} kind="rent" />
+      {next && !r.rentLeft && full > 0 && (
         <button type="button" className="btn full" onClick={() => ask(<PaymentDialog unitId={unit.id} owingKey="next" />)}>
           {t('Record rent for {dates}', { dates: datesLabel(next) })}
         </button>

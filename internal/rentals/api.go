@@ -113,8 +113,9 @@ type OverdueItem struct {
 	Amount    float64 `json:"amount"`
 	Left      float64 `json:"left"`
 	Note      string  `json:"note"`
-	// DueBy is set on last month's water, which tenants pay during the month
-	// after: this month's cut-off, until which it isn't late yet.
+	// DueBy is the last day to pay it, until which it isn't late: the month's
+	// own cut-off for rent, and the next month's for water, which is billed
+	// after the month. Empty for older ones and what a tenant left owing.
 	DueBy string `json:"due_by"`
 }
 

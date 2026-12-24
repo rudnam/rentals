@@ -10,6 +10,7 @@ import {
   nextTask,
   paysRent,
   peso,
+  round2,
   rowsOf,
   shortDate,
   sum,
@@ -29,7 +30,8 @@ export function Home() {
   const got = (list: Row[], of: 'rent_charge' | 'water_charge') => sum(list, (r) => r.um[of].due - r.um[of].left);
   const renters = rows.filter(paysRent);
   const rentGot = got(renters, 'rent_charge');
-  const unpaid = renters.filter((r) => r.um.rent_charge.left);
+  const unpaid = rows.filter((r) => r.rentLeft);
+  const rentLeft = sum(unpaid, (r) => r.rentLeft);
   // Until this month's water is billed, last month's is what's coming in, and
   // both are until last month's is late.
   const last = collectingLast(book, month);
@@ -70,14 +72,14 @@ export function Home() {
       <div className="home">
         <section className="standing">
           <h1>
-            {!renters.length
-              ? t('No rent to collect yet')
-              : unpaid.length
-                ? tn(unpaid.length, '{n} unit still owes rent', '{n} units still owe rent')
-                : t('All rent is in')}
+            {unpaid.length
+              ? tn(unpaid.length, '{n} unit still owes rent', '{n} units still owe rent')
+              : renters.length
+                ? t('All rent is in')
+                : t('No rent to collect yet')}
           </h1>
           <p className="muted lead">
-            {unpaid.length ? t('{amount} left to collect', { amount: peso(sum(unpaid, (r) => r.um.rent_charge.left)) }) : renters.length ? t('{amount} received', { amount: peso(rentGot) }) : t('Set each unit’s rent in Settings.')}
+            {unpaid.length ? t('{amount} left to collect', { amount: peso(rentLeft) }) : renters.length ? t('{amount} received', { amount: peso(rentGot) }) : t('Set each unit’s rent in Settings.')}
           </p>
           <div className="buildings">
             <Buildings onProperty={(property) => see({ property })} />
@@ -111,7 +113,7 @@ export function Home() {
           <section>
             <h2>{t('Received')}</h2>
             <div className="figures">
-              <Figure name={t('Rent')} value={rentGot} of={sum(renters, (r) => r.um.rent_charge.due)} onClick={() => see({ sort: 'rent' })} />
+              <Figure name={t('Rent')} value={rentGot} of={round2(rentGot + rentLeft)} onClick={() => see({ sort: 'rent' })} />
               {waterRows.length > 0 && (
                 <Figure name={last ? t('Water, {month} bill', { month: monthFull(last) }) : t('Water')} value={waterGot} of={waterDue} onClick={() => see({ sort: 'water' })} />
               )}
@@ -187,7 +189,7 @@ function Buildings({ onProperty }: { onProperty: (id: number) => void }) {
           <h2>{t('Other properties')}</h2>
           <div className="places">
             {others.map((p) => {
-              const left = sum(p.rows, (r) => r.um.rent_charge.left);
+              const left = sum(p.rows, (r) => r.rentLeft);
               const pay = p.rows.filter(paysRent).length;
               return (
                 <button key={p.id} type="button" className={`tile ${left ? 'owes' : pay ? '' : 'plain'}`} onClick={() => onProperty(p.id)}>
@@ -208,8 +210,8 @@ function UnitTile({ row: r }: { row: Row }) {
   const c = r.um.rent_charge;
   const [kind, text] = r.vacant
     ? ['vacant', t('Vacant')]
-    : c.left
-      ? ['owes', t(c.paid + c.credit ? '{amount} left' : '{amount} due', { amount: peso(c.left) })]
+    : r.rentLeft
+      ? ['owes', t(c.paid + c.credit ? '{amount} left' : '{amount} due', { amount: peso(r.rentLeft) })]
       : c.due
         ? ['', c.paid_on ? t('Paid {date}', { date: shortDate(c.paid_on) }) : t('Paid')]
         : ['plain', r.um.rent ? t('New tenant') : t('No rent set')];

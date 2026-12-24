@@ -110,7 +110,7 @@ func TestMonthlyRound(t *testing.T) {
 	eq(t, "overdue water", water.Left, 50.0)
 	eq(t, "its note", water.Note, "bal")
 	eq(t, "water isn't late until", water.DueBy, january.CutOffOn)
-	eq(t, "rent is late", rent.DueBy, "")
+	eq(t, "rent isn't late until", rent.DueBy, l.b.Months[0].CutOffOn)
 	eq(t, "previous reading", l.unit(l.month(), a).Previous, 106.0)
 	if l.unit(l.month(), a).Present != nil {
 		t.Error("the new month's meter counts as read")

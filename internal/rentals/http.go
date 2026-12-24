@@ -14,11 +14,12 @@ type Handler struct{ store *Store }
 
 func NewHandler(st *Store) *Handler { return &Handler{store: st} }
 
-// Register adds the routes. Every one answers with the whole book.
+// Register adds the routes. Every one but the export answers with the whole book.
 func (h *Handler) Register(mux *http.ServeMux, requireUser func(http.Handler) http.Handler) {
 	handle := func(pattern string, fn httpx.HandlerFunc) { mux.Handle(pattern, requireUser(fn)) }
 	handle("GET /api/rentals/book", h.book)
 	handle("POST /api/rentals/import", h.importSheet)
+	handle("GET /api/rentals/export", h.exportSheet)
 	handle("PUT /api/rentals/settings", write(h, editSettings))
 	handle("POST /api/rentals/properties", write(h, addProperty))
 	handle("PUT /api/rentals/properties/{id}", write(h, editProperty))

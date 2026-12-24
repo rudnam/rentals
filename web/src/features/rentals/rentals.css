@@ -40,6 +40,7 @@
   border-radius: 8px; background: var(--sunk); font-weight: 550; white-space: nowrap; transition: background 0.15s;
 }
 .btn:hover:enabled { background: color-mix(in oklab, var(--sunk), var(--text) 7%); }
+a.btn { justify-content: center; color: var(--text); text-decoration: none; }
 .btn.main { background: var(--accent); color: var(--accent-text); }
 .btn.main:hover:enabled { background: color-mix(in oklab, var(--accent), var(--text) 14%); }
 .btn.quiet { background: none; color: var(--muted); padding: 0 12px; }

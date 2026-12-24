@@ -745,7 +745,7 @@ export function DateFields({ dates }: { dates: MonthDates }) {
     <div className="fields">
       <Field label={t('From')} name="starts_on" type="date" defaultValue={dates.starts_on} required />
       <Field label={t('To')} name="ends_on" type="date" defaultValue={dates.ends_on} required />
-      <Field wide label={t('Last day to pay water')} name="cut_off_on" type="date" defaultValue={dates.cut_off_on} required />
+      <Field wide label={t('Last day to pay')} name="cut_off_on" type="date" defaultValue={dates.cut_off_on} required />
     </div>
   );
 }
@@ -765,7 +765,7 @@ export function StartMonthDialog() {
         goMonth(after.months.at(-1)!.id);
       }}
     >
-      <p>{t('Present readings become the previous readings, and unpaid rent moves to each unit’s “Older debt”. Unpaid water can still be paid until the new month’s date.')}</p>
+      <p>{t('Present readings become the previous readings, and what’s unpaid moves to each unit’s “Older debt” after its last day to pay.')}</p>
       {before ? (
         <p className="error">
           {t('{dates} isn’t finished: {left}. After this, its water can’t be entered any more.', { dates: monthLabel(before), left: missing(before) })}
