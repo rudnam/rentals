@@ -29,7 +29,7 @@ export const ja = {
   "This server isn't taking new accounts.": 'このサーバーでは新しいアカウントを受け付けていません。',
   "Your Google account's email address isn't verified with Google.": 'Googleアカウントのメールアドレスが、Googleで確認されていません。',
   'Back to sign in': 'ログインに戻る',
-  'Change anything you like: nobody else sees it, and it’s deleted within a day.': '自由に変更できます。ほかの人には見えず、1日以内に削除されます。',
+  'Change anything you like. It’s deleted within a day.': '自由に変更できます。ほかの人には見えず、1日以内に削除されます。',
   'Choose a new password': '新しいパスワードを設定',
   'Confirm your email: open the link we sent to {email}.': 'メールアドレスの確認: {email} にお送りしたリンクを開いてください。',
   'Continue with Google': 'Googleで続ける',

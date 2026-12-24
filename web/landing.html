@@ -24,52 +24,41 @@
 <main>
   <section class="landing-hero">
     <div class="landing-pitch">
-      <h1>Simple water billing &amp; rent tracking for your units.</h1>
-      <p class="landing-lead">
-        Built for Bagong Anyo and your other rental properties. Compute monthly water bills from Manila Water, track rent and unpaid balances, and print clean cut-out slips for tenants.
-      </p>
+      <h1>Water bills and rent, unit by unit</h1>
+      <p class="landing-lead">Enter the meter readings and the Manila Water bill. Rentals works out what each unit owes, prints the slips, and keeps track of who has paid.</p>
       <div class="landing-actions">
-        <a class="button" href="/app/?demo">Try the Demo</a>
-        <a class="button secondary" href="/app/">Open App</a>
-        <a class="button secondary" href="#how">How it works</a>
+        <a class="button" href="/app/?demo">Try the demo</a>
+        <a class="button secondary" href="/app/">Open the app</a>
       </div>
     </div>
 
-    <div class="landing-still card stack" aria-hidden="true">
-      <span class="eyebrow">Nov 11 – Dec 10</span>
-      <span class="still-row">BA-1A &bull; 6 cu.m &bull; &#8369;268.13</span>
-      <span class="still-row">BA-1B &bull; 7 cu.m &bull; &#8369;312.82</span>
-      <span class="still-row">BA-1C &bull; 12 cu.m &bull; &#8369;536.26</span>
-    </div>
+    <dl class="landing-still card" aria-hidden="true">
+      <div><dt>Unit #</dt><dd><b>BA-1A</b></dd></div>
+      <div><dt>Period covered</dt><dd>Nov 11 – Dec 10</dd></div>
+      <div><dt>Present reading</dt><dd>13</dd></div>
+      <div><dt>Previous reading</dt><dd>7</dd></div>
+      <div><dt>Total usage</dt><dd>6 cu.m</dd></div>
+      <div><dt>Rate per cu.m</dt><dd>&#8369;44.69</dd></div>
+      <div><dt>To pay</dt><dd><b>&#8369;268.13</b></dd></div>
+    </dl>
   </section>
 
   <section class="landing-section" id="how" aria-labelledby="how-title">
-    <div class="landing-head reveal">
-      <span class="eyebrow">How it works</span>
-      <h2 id="how-title">Three simple steps every month</h2>
-    </div>
-    <ul class="landing-features">
-      <li class="card reveal">
-        <h3>1. Enter Readings &amp; Bills</h3>
-        <p class="muted">Input the 4 Manila Water bills and sub-meter readings. The rate per cu.m and each unit&apos;s bill compute automatically.</p>
+    <h2 id="how-title" class="reveal">How a month goes</h2>
+    <ol class="landing-steps">
+      <li class="reveal">
+        <h3>Read the meters</h3>
+        <p class="muted">Type each reading and the water bills. The rate and every unit&apos;s share are worked out as you go.</p>
       </li>
-      <li class="card reveal">
-        <h3>2. Print Cut-Out Slips</h3>
-        <p class="muted">Generate all 24 slips for BA-1A to BA-4F with dashed cut lines and clean wrapping for overdue balances.</p>
+      <li class="reveal">
+        <h3>Print the slips</h3>
+        <p class="muted">One for each unit, a page for each floor, with anything overdue listed. Cut along the lines and hand them out.</p>
       </li>
-      <li class="card reveal">
-        <h3>3. Tap When Tenants Pay</h3>
-        <p class="muted">Record rent and water payment dates across all units. Unpaid balances stay listed until marked paid.</p>
+      <li class="reveal">
+        <h3>Mark who has paid</h3>
+        <p class="muted">Rent and water, unit by unit. Whatever is left unpaid is carried into the next month.</p>
       </li>
-    </ul>
-  </section>
-
-  <section class="landing-close reveal">
-    <h2>Ready to try it?</h2>
-    <p class="muted">Open the demo pre-loaded with Bagong Anyo sample data.</p>
-    <div class="landing-actions">
-      <a class="button" href="/app/?demo">Try the Demo</a>
-    </div>
+    </ol>
   </section>
 </main>
 

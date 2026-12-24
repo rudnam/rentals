@@ -25,7 +25,7 @@ import {
   type Unit,
 } from './book';
 import { useDesk } from './desk';
-import { DialogForm, Field, Icon, MoneyField, toNumber, type Values } from './ui';
+import { Empty, DialogForm, Field, Icon, MoneyField, toNumber, type Values } from './ui';
 
 const num = (s: string | undefined) => toNumber(s ?? '') ?? 0;
 /** The change that takes back the last thing added. */
@@ -192,7 +192,8 @@ export function MoveOutDialog({ row, tenancy }: { row: Row; tenancy?: Tenancy })
   const meter = hasMeter(row);
   const [reading, setReading] = useState(String(um.present ?? um.previous));
   const [water, setWater] = useState<string | null>(null); // once typed over
-  const owed = water ?? String(finalWater(book, row, num(reading)));
+  const final = finalWater(book, row, num(reading));
+  const owed = water ?? (Number.isInteger(final) ? String(final) : final.toFixed(2));
   const id = unit.id;
   return (
     <DialogForm
@@ -334,11 +335,45 @@ const unitInput = (u: Unit, t?: Tenancy) => ({
   deposit: t?.deposit ?? '',
 });
 
+/** The way into a book with no units yet, on every screen that needs them. */
+export function NoUnits() {
+  const { book, current, ask, goMonth } = useDesk();
+  if (!current) {
+    return (
+      <Empty icon="units" title="No units this month" action="Go to the current month" onAction={() => goMonth(book.months.at(-1)!.id)}>
+        Units show from the month they were added.
+      </Empty>
+    );
+  }
+  const property = book.properties.at(-1);
+  return property ? (
+    <Empty icon="units" title={`Add the units in ${property.name}`} action="Add unit" onAction={() => ask(<UnitDialog propertyId={property.id} />)}>
+      With each one’s rent, and how its water is billed.
+    </Empty>
+  ) : (
+    <Empty icon="units" title="Add your first property" action="Add property" onAction={() => ask(<PropertyDialog />)}>
+      A building, or any group of units you look after. You’ll add its units next.
+    </Empty>
+  );
+}
+
+/** For what only units with an in-house meter have. */
+export function NoMeters({ title }: { title: string }) {
+  const { go } = useDesk();
+  return (
+    <Empty icon="water" title={title} action="Open settings" onAction={() => go('settings')}>
+      Water is worked out for units on a meter of yours. Choose a unit in Settings and set its water to “In-house meter, billed by you”.
+    </Empty>
+  );
+}
+
 export function UnitDialog({ row, propertyId }: { row?: Row; propertyId?: number }) {
   const { book, rows, save } = useDesk();
   const unit = row?.unit;
+  // Units of one property are mostly alike, so a new one starts from the last.
+  const like = unit ?? rows.findLast((r) => r.unit.property_id === (propertyId ?? book.properties[0]?.id))?.unit;
   const tenancy = book.tenancies.find((t) => t.id === row?.um.tenancy_id);
-  const [water, setWater] = useState<string>(unit?.water ?? 'own');
+  const [water, setWater] = useState<string>(like?.water ?? 'own');
   const [vacant, setVacant] = useState(row?.vacant ?? false);
   const input = (v: Values) => ({
     code: v.code,
@@ -418,7 +453,7 @@ export function UnitDialog({ row, propertyId }: { row?: Row; propertyId?: number
           </label>
           {water !== 'own' && (
             <>
-              <Field label="Floor or section" name="section" defaultValue={unit?.section} list="sections" maxLength={24} wide={!!unit} />
+              <Field label="Floor or section" name="section" defaultValue={like?.section} list="sections" maxLength={24} wide={!!unit} />
               <datalist id="sections">
                 {[...new Set(rows.map((r) => r.unit.section).filter(Boolean))].map((s) => (
                   <option key={s} value={s} />
@@ -513,7 +548,7 @@ export function DateFields({ dates }: { dates: MonthDates }) {
     <div className="fields">
       <Field label="From" name="starts_on" type="date" defaultValue={dates.starts_on} required />
       <Field label="To" name="ends_on" type="date" defaultValue={dates.ends_on} required />
-      <Field label="Cut-off" name="cut_off_on" type="date" defaultValue={dates.cut_off_on} required />
+      <Field wide label="Cut-off, when payments are due" name="cut_off_on" type="date" defaultValue={dates.cut_off_on} required />
     </div>
   );
 }

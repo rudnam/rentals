@@ -161,8 +161,15 @@ test('slips print a page for each floor', async ({ page }) => {
 
 test('a new account is set up from nothing', async ({ page }) => {
   await signUp(page);
+  const shot = (label) => page.screenshot({ path: test.info().outputPath(`desktop-new-${label}.png`) });
+  await shot('1-first-month');
   await page.getByRole('button', { name: 'Start', exact: true }).click();
-  await page.getByRole('button', { name: /Add your units/ }).click();
+  // Every screen leads to the next step, not to a blank page.
+  for (const name of ['Units', 'Water', 'History', 'Slips', 'Home']) {
+    await section(page, name);
+    await expect(page.getByRole('heading', { name: 'Add your first property' })).toBeVisible();
+  }
+  await shot('2-home');
   await page.getByRole('button', { name: 'Add property' }).click();
   await page.getByLabel('Name').fill('Sunrise');
   await page.getByRole('dialog').getByRole('button', { name: 'Add property' }).click();
@@ -170,7 +177,9 @@ test('a new account is set up from nothing', async ({ page }) => {
   await page.getByLabel('Unit name').fill('101');
   await page.getByLabel('Rent (₱)', { exact: true }).fill('5,500');
   await page.getByRole('dialog').getByRole('button', { name: 'Add unit' }).click();
-  await expect(page.locator('main')).toContainText('₱5,500');
+  await expect(page.getByRole('button', { name: /Collect rent/ })).toBeVisible();
+  await section(page, 'Units');
+  await expect(page.locator('main')).toContainText('₱5,500 due');
 
   // The same name again is refused, in the form.
   await page.getByRole('button', { name: 'Add unit' }).click();
@@ -180,6 +189,18 @@ test('a new account is set up from nothing', async ({ page }) => {
   await page.getByRole('button', { name: 'Cancel' }).click();
   await section(page, 'Home');
   await expect(page.locator('main')).toContainText('0 of 1 unit');
+});
+
+test('the app keeps its own look, whichever stylesheet loads first', async ({ page }) => {
+  await openDemo(page);
+  // Not the filled button of the sign-in page.
+  await expect(page.getByRole('navigation').getByRole('button', { name: 'Units' })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await page.evaluate(() => {
+    const sheets = [...document.querySelectorAll('link[rel=stylesheet]')];
+    for (const link of sheets.reverse()) document.head.append(link);
+  });
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByRole('navigation').getByRole('button', { name: 'Units' })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 });
 
 test('the sidebar can be made wider, and stays that way', async ({ page }) => {

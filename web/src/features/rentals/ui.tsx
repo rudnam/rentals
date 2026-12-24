@@ -17,6 +17,22 @@ const icons = {
   search: 'M5.5 11a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0M15.2 15.2l4.3 4.3',
 };
 export type IconName = keyof typeof icons;
+/** What a screen says when it has nothing to show, and the way on. */
+export function Empty(props: { icon: IconName; title: string; children: ReactNode; action?: string; onAction?: () => void }) {
+  return (
+    <div className="empty">
+      <Icon name={props.icon} />
+      <h2>{props.title}</h2>
+      <p>{props.children}</p>
+      {props.action && (
+        <button type="button" className="btn main" onClick={props.onAction}>
+          {props.action}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function Icon({ name }: { name: IconName }) {
   return (
     <svg className={`icon icon-${name}`} viewBox="0 0 24 24" aria-hidden="true">

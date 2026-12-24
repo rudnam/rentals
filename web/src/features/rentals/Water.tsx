@@ -1,7 +1,7 @@
 import type { KeyboardEvent } from 'react';
 import { hasMeter, isLow, peso, sections, type Row } from './book';
 import { useDesk } from './desk';
-import { MeterDialog } from './dialogs';
+import { MeterDialog, NoMeters, NoUnits } from './dialogs';
 import { Choice, NumberInput } from './ui';
 
 export function Water() {
@@ -12,6 +12,16 @@ export function Water() {
       const m = b.months.at(-1)!;
       return ['PUT', `/months/${m.id}/bills`, { bills: m.bills.map((x) => (x.name === name ? { ...x, ...change } : x)) }];
     });
+  if (!meters.length) {
+    return (
+      <>
+        <div className="head">
+          <h1>Water</h1>
+        </div>
+        {rows.length ? <NoMeters title="No in-house meters" /> : <NoUnits />}
+      </>
+    );
+  }
   return (
     <>
       <div className="head">
@@ -37,33 +47,31 @@ export function Water() {
               ))}
             </section>
           ))}
-          {!meters.length && <p className="muted">No unit has an in-house meter. Set one under Settings, in the unit’s water choice.</p>}
         </div>
         <div className="bills">
           <h2>{book.water_provider} bills</h2>
+          <div className="bill titles" aria-hidden="true">
+            <span />
+            <span>Amount (₱)</span>
+            <span>cu.m</span>
+          </div>
           {month.bills.map((b) => (
             <div key={b.name} className="bill">
               <strong>{b.name}</strong>
-              <label>
-                Amount (₱)
-                <NumberInput
-                  aria-label={`${b.name} amount`}
-                  value={b.amount || null}
-                  clearable
-                  disabled={!current}
-                  onSave={(n) => setBill(b.name, { amount: n ?? 0 })}
-                />
-              </label>
-              <label>
-                cu.m
-                <NumberInput
-                  aria-label={`${b.name} cu.m`}
-                  value={b.usage || null}
-                  clearable
-                  disabled={!current}
-                  onSave={(n) => setBill(b.name, { usage: n ?? 0 })}
-                />
-              </label>
+              <NumberInput
+                aria-label={`${b.name} amount`}
+                value={b.amount || null}
+                clearable
+                disabled={!current}
+                onSave={(n) => setBill(b.name, { amount: n ?? 0 })}
+              />
+              <NumberInput
+                aria-label={`${b.name} cu.m`}
+                value={b.usage || null}
+                clearable
+                disabled={!current}
+                onSave={(n) => setBill(b.name, { usage: n ?? 0 })}
+              />
             </div>
           ))}
           <dl className="totals">

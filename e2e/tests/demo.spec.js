@@ -3,7 +3,7 @@ const { test, expect } = require('./fixtures');
 
 test('the introduction page opens a demo with sample data', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('link', { name: 'Try the Demo' }).first().click();
+  await page.getByRole('link', { name: 'Try the demo' }).first().click();
   await expect(page.getByRole('note')).toContainText('This is a demo with sample data.');
   await expect(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible();
   await expect(page).toHaveURL(/\/app\/$/); // ?demo is gone, so a reload doesn't start another

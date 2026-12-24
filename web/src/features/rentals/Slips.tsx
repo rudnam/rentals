@@ -1,5 +1,6 @@
 import { count, isBilled, isCurrent, sections, unfinished, type OverdueItem, type Row } from './book';
 import { useDesk } from './desk';
+import { NoMeters, NoUnits } from './dialogs';
 import { Icon } from './ui';
 
 /** The slips to cut out: a page for each floor or section. */
@@ -25,7 +26,7 @@ export function Slips() {
           </button>
         )}
       </div>
-      {!slips && <p className="muted">Slips are for units with an in-house meter that you bill. None are set up yet.</p>}
+      {!slips && (rows.length ? <NoMeters title="No slips to print" /> : <NoUnits />)}
       {slips > 0 && missing.length > 0 && <p className="error no-print">Not ready to print: {missing.join(', ')}.</p>}
       {floors.map(([name, list]) => (
         <section key={name} className="sheet">

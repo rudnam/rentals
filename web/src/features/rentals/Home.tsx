@@ -13,7 +13,7 @@ import {
   type Payment,
 } from './book';
 import { useDesk, type Filter } from './desk';
-import { PaymentDialog, StartMonthDialog } from './dialogs';
+import { NoUnits, PaymentDialog, StartMonthDialog } from './dialogs';
 import { Icon } from './ui';
 
 export function Home() {
@@ -47,8 +47,8 @@ export function Home() {
         return goMonth(book.months.at(-1)!.id);
       case 'start':
         return ask(<StartMonthDialog />);
-      case 'units':
-        return go('settings');
+      case 'rent':
+        return see('rent');
       case 'collect':
         return see('water');
       case 'slips':
@@ -63,15 +63,17 @@ export function Home() {
     go('units');
   }
 
+  if (!rows.length) {
+    return (
+      <>
+        <Head />
+        <NoUnits />
+      </>
+    );
+  }
   return (
     <>
-      <div className="head">
-        <h1>Home</h1>
-        <button type="button" className="btn phone-only" onClick={() => go('settings')}>
-          <Icon name="settings" />
-          Settings
-        </button>
-      </div>
+      <Head />
       <button type="button" className={current ? 'task' : 'task past'} onClick={start}>
         <span>
           <strong>{task.title}</strong>
@@ -79,95 +81,104 @@ export function Home() {
         </span>
         <Icon name="next" />
       </button>
-      {current && rows.length > 0 && (
+      {current && (
         <button type="button" className="btn record" onClick={() => ask(<PaymentDialog />)}>
           <Icon name="plus" />
           Record a payment
         </button>
       )}
-      {rows.length > 0 && (
-        <div className="figures">
+      <div className="figures">
+        <Figure
+          name="Rent received"
+          value={rentGot}
+          note={`${rentIn} of ${count(renters.length, 'unit')}${vacant ? `, ${vacant} vacant` : ''}`}
+          part={[rentIn, renters.length]}
+          className="rent"
+          onClick={() => see('all')}
+        />
+        {billed.length > 0 && (
           <Figure
-            name="Rent received"
-            value={rentGot}
-            note={`${rentIn} of ${count(renters.length, 'unit')}${vacant ? `, ${vacant} vacant` : ''}`}
-            part={[rentIn, renters.length]}
-            className="rent"
-            onClick={() => see('all')}
+            name={last ? `Water received, ${last.name} bill` : 'Water received'}
+            value={waterGot}
+            note={`${waterIn} of ${count(waterRows.length, 'unit')}`}
+            part={[waterIn, waterRows.length]}
+            className="water"
+            onClick={() => see('all', 'water')}
           />
-          {billed.length > 0 && (
-            <Figure
-              name={last ? `Water received, ${last.name} bill` : 'Water received'}
-              value={waterGot}
-              note={`${waterIn} of ${count(waterRows.length, 'unit')}`}
-              part={[waterIn, waterRows.length]}
-              className="water"
-              onClick={() => see('all', 'water')}
-            />
-          )}
-          <Figure
-            name="Overdue, all months"
-            value={sum(owing, (r) => r.owed)}
-            note={count(owing.length, 'unit')}
-            className="overdue"
-            onClick={() => see('overdue')}
-          />
-        </div>
-      )}
-      {rows.length > 0 && (
-        <div className="two">
+        )}
+        <Figure
+          name="Overdue, all months"
+          value={sum(owing, (r) => r.owed)}
+          note={owing.length ? count(owing.length, 'unit') : 'None'}
+          className={owing.length ? 'overdue' : ''}
+          onClick={() => see('overdue')}
+        />
+      </div>
+      <div className="two">
+        <section>
+          <h2>Largest overdue balances</h2>
+          {owing.slice(0, 8).map((r) => (
+            <button key={r.unit.id} type="button" className="item" data-unit={r.unit.id} onClick={() => open(r.unit.id)}>
+              <strong>{r.unit.code}</strong>
+              <span className="muted">{count(r.overdue.length, 'item')}</span>
+              <b>{peso(r.owed)}</b>
+            </button>
+          ))}
+          {!owing.length && <p className="muted">Nothing overdue.</p>}
+        </section>
+        <div className="column">
           <section>
-            <h2>Largest overdue balances</h2>
-            {owing.slice(0, 8).map((r) => (
-              <button key={r.unit.id} type="button" className="item" data-unit={r.unit.id} onClick={() => open(r.unit.id)}>
-                <strong>{r.unit.code}</strong>
-                <span className="muted">{count(r.overdue.length, 'item')}</span>
-                <b>{peso(r.owed)}</b>
-              </button>
-            ))}
-            {!owing.length && <p className="muted">Nothing overdue.</p>}
+            <h2>Latest payments</h2>
+            <ul>
+              {latest.map((p) => (
+                <li key={p.id} className="item">
+                  <span className="date">{shortDate(p.paid_on)}</span>
+                  <span>
+                    {code(p.unit_id)} {p.kind}
+                    {p.overdue_month && `, ${p.overdue_month}`}
+                  </span>
+                  <b>{peso(p.amount)}</b>
+                </li>
+              ))}
+            </ul>
+            {!latest.length && <p className="muted">No payments recorded yet.</p>}
           </section>
-          <div className="column">
+          {months.length > 1 && (
             <section>
-              <h2>Latest payments</h2>
-              <ul>
-                {latest.map((p) => (
-                  <li key={p.id} className="item">
-                    <span className="date">{shortDate(p.paid_on)}</span>
-                    <span>
-                      {code(p.unit_id)} {p.kind}
-                      {p.overdue_month && `, ${p.overdue_month}`}
-                    </span>
-                    <b>{peso(p.amount)}</b>
-                  </li>
+              <h2>{book.water_provider} bill</h2>
+              <div className="bars">
+                {months.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    aria-current={m.id === month.id}
+                    aria-label={`${monthLabel(m)}, ${peso(m.total_bill)}`}
+                    onClick={() => goMonth(m.id)}
+                  >
+                    <span>{m.total_bill ? peso(Math.round(m.total_bill)) : 'None'}</span>
+                    <i style={{ height: (m.total_bill / most) * 108 }} />
+                    {monthShort(m)}
+                  </button>
                 ))}
-              </ul>
-              {!latest.length && <p className="muted">No payments recorded yet.</p>}
+              </div>
             </section>
-            {months.length > 1 && (
-              <section>
-                <h2>{book.water_provider} bill</h2>
-                <div className="bars">
-                  {months.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      aria-current={m.id === month.id}
-                      aria-label={`${monthLabel(m)}, ${peso(m.total_bill)}`}
-                      onClick={() => goMonth(m.id)}
-                    >
-                      <span>{m.total_bill ? peso(Math.round(m.total_bill)) : 'None'}</span>
-                      <i style={{ height: (m.total_bill / most) * 108 }} />
-                      {monthShort(m)}
-                    </button>
-                  ))}
-                </div>
-              </section>
-            )}
-          </div>
+          )}
         </div>
-      )}
+      </div>
     </>
+  );
+}
+
+function Head() {
+  const { go } = useDesk();
+  return (
+    <div className="head">
+      <h1>Home</h1>
+      <button type="button" className="btn phone-only" onClick={() => go('settings')}>
+        <Icon name="settings" />
+        Settings
+      </button>
+    </div>
   );
 }
 
