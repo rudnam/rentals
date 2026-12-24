@@ -10,11 +10,6 @@ INSERT INTO users (email, password_hash, google_sub, email_verified_at, created_
 VALUES (sqlc.arg(email), '', sqlc.arg(google_sub), sqlc.arg(now), sqlc.arg(now))
 RETURNING id;
 
--- name: CreateDemoUser :one
-INSERT INTO users (email, password_hash, email_verified_at, demo_expires_at, created_at)
-VALUES (sqlc.arg(email), '', sqlc.arg(now), sqlc.arg(expires), sqlc.arg(now))
-RETURNING id;
-
 -- name: UserByEmail :one
 SELECT id, email, password_hash, google_sub, email_verified_at FROM users WHERE email = sqlc.arg(email);
 
@@ -43,9 +38,6 @@ WHERE id = sqlc.arg(id);
 -- name: DeleteUser :exec
 DELETE FROM users WHERE id = sqlc.arg(id);
 
--- name: DeleteExpiredDemos :exec
-DELETE FROM users WHERE demo_expires_at <= sqlc.arg(now);
-
 -- Sessions
 
 -- name: CreateSession :exec
@@ -53,7 +45,7 @@ INSERT INTO sessions (token_hash, user_id, expires_at, created_at)
 VALUES (sqlc.arg(token_hash), sqlc.arg(user_id), sqlc.arg(expires_at), sqlc.arg(now));
 
 -- name: UserBySession :one
-SELECT u.id, u.email, u.password_hash, u.email_verified_at, u.demo_expires_at
+SELECT u.id, u.email, u.password_hash, u.email_verified_at
 FROM sessions s JOIN users u ON u.id = s.user_id
 WHERE s.token_hash = sqlc.arg(token_hash) AND s.expires_at > sqlc.arg(now);
 

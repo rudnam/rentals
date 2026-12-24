@@ -75,25 +75,6 @@ func (q *Queries) CreateAppCode(ctx context.Context, arg CreateAppCodeParams) er
 	return err
 }
 
-const createDemoUser = `-- name: CreateDemoUser :one
-INSERT INTO users (email, password_hash, email_verified_at, demo_expires_at, created_at)
-VALUES (?1, '', ?2, ?3, ?2)
-RETURNING id
-`
-
-type CreateDemoUserParams struct {
-	Email   string
-	Now     sql.NullTime
-	Expires sql.NullTime
-}
-
-func (q *Queries) CreateDemoUser(ctx context.Context, arg CreateDemoUserParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, createDemoUser, arg.Email, arg.Now, arg.Expires)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
-}
-
 const createEmailToken = `-- name: CreateEmailToken :exec
 INSERT INTO email_tokens (token_hash, user_id, email, expires_at, created_at)
 VALUES (?1, ?2, ?3, ?4, ?5)
@@ -225,15 +206,6 @@ DELETE FROM app_codes WHERE expires_at <= ?1
 // Android sign-in codes
 func (q *Queries) DeleteExpiredAppCodes(ctx context.Context, now time.Time) error {
 	_, err := q.db.ExecContext(ctx, deleteExpiredAppCodes, now)
-	return err
-}
-
-const deleteExpiredDemos = `-- name: DeleteExpiredDemos :exec
-DELETE FROM users WHERE demo_expires_at <= ?1
-`
-
-func (q *Queries) DeleteExpiredDemos(ctx context.Context, now sql.NullTime) error {
-	_, err := q.db.ExecContext(ctx, deleteExpiredDemos, now)
 	return err
 }
 
@@ -564,7 +536,7 @@ func (q *Queries) UserByGoogle(ctx context.Context, googleSub sql.NullString) (U
 }
 
 const userBySession = `-- name: UserBySession :one
-SELECT u.id, u.email, u.password_hash, u.email_verified_at, u.demo_expires_at
+SELECT u.id, u.email, u.password_hash, u.email_verified_at
 FROM sessions s JOIN users u ON u.id = s.user_id
 WHERE s.token_hash = ?1 AND s.expires_at > ?2
 `
@@ -579,7 +551,6 @@ type UserBySessionRow struct {
 	Email           string
 	PasswordHash    string
 	EmailVerifiedAt sql.NullTime
-	DemoExpiresAt   sql.NullTime
 }
 
 func (q *Queries) UserBySession(ctx context.Context, arg UserBySessionParams) (UserBySessionRow, error) {
@@ -590,7 +561,6 @@ func (q *Queries) UserBySession(ctx context.Context, arg UserBySessionParams) (U
 		&i.Email,
 		&i.PasswordHash,
 		&i.EmailVerifiedAt,
-		&i.DemoExpiresAt,
 	)
 	return i, err
 }

@@ -51,7 +51,6 @@ export const api = {
   signIn: (email: string, password: string) => request<Me>('POST', '/api/login', { email, password }),
   signOut: () => request<void>('POST', '/api/logout'),
   authOptions: () => request<AuthOptions>('GET', '/api/auth/options'),
-  startDemo: () => request<Me>('POST', '/api/demo', { tz: Intl.DateTimeFormat().resolvedOptions().timeZone }),
   resendConfirmation: () => request<void>('POST', '/api/verify-email'),
   forgotPassword: (email: string) => request<void>('POST', '/api/password/forgot', { email }),
   resetPassword: (token: string, password: string) => request<Me>('POST', '/api/password/reset', { token, password }),

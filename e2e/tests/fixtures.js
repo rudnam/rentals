@@ -72,4 +72,14 @@ function resetLink(request, to) {
   return emailedLink(request, to, /https?:\/\/\S+\/app\/#\/reset\?token=[\w-]+/);
 }
 
-module.exports = { test, expect: base.expect, signUp, uniqueEmail, PASSWORD, confirmationLink, resetLink };
+/**
+ * Signs up and brings in files/building.xlsx, a made-up month (Nov 11 - Dec 10,
+ * 2026) of 24 units with a water meter, BA-1A to BA-4F, and 6 rent-only ones.
+ */
+async function openSample(page) {
+  await signUp(page);
+  await page.locator('input[type=file]').setInputFiles(`${__dirname}/files/building.xlsx`);
+  await base.expect(page.getByRole('heading', { name: '3 units still owe December rent', level: 1 })).toBeVisible();
+}
+
+module.exports = { test, expect: base.expect, signUp, openSample, uniqueEmail, PASSWORD, confirmationLink, resetLink };

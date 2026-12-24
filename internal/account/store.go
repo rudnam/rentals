@@ -17,7 +17,6 @@ type User struct {
 	Email         string
 	EmailVerified bool
 	HasPassword   bool // false for people who only sign in with Google
-	Demo          bool // a throwaway demo account (demo.go)
 }
 
 // Store holds the account SQL. The queries themselves are in queries.sql;
@@ -163,7 +162,7 @@ func (s *Store) userBySession(ctx context.Context, tokenHash []byte) (User, erro
 	}
 	return User{
 		ID: r.ID, Email: r.Email, EmailVerified: r.EmailVerifiedAt.Valid,
-		HasPassword: r.PasswordHash != "", Demo: r.DemoExpiresAt.Valid,
+		HasPassword: r.PasswordHash != "",
 	}, nil
 }
 

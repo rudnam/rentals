@@ -11,7 +11,7 @@ type Me struct {
 	HasPassword bool `json:"has_password"`
 	// The server emailed a link to confirm the address, and it hasn't been opened yet.
 	ConfirmEmail bool `json:"confirm_email"`
-	// A throwaway demo account full of sample data, deleted within a day.
+	// Always false: there was a demo, and installed Android apps still read this.
 	Demo bool `json:"demo"`
 	// The new session's token, for the Android app only.
 	Token string `json:"token,omitempty"`
@@ -20,7 +20,7 @@ type Me struct {
 // AuthOptions tells the sign-in page which ways to sign in exist.
 type AuthOptions struct {
 	Google bool `json:"google"`
-	// Visitors can try a demo without an account (POST /api/demo).
+	// Always false, as in Me: it hides the demo in installed Android apps.
 	Demo bool `json:"demo"`
 	// A forgotten password can be reset by email.
 	Reset bool `json:"reset"`

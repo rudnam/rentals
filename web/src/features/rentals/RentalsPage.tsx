@@ -319,9 +319,9 @@ function FirstMonth({ account, notices }: { account: Account; notices: ReactNode
           </div>
         ))}
       <p className="signed-in">
-        {account.demo ? 'Demo' : account.email}
+        {account.email}
         <button type="button" className="text" onClick={account.onSignOut}>
-          {account.demo ? 'End demo' : 'Sign out'}
+          Sign out
         </button>
       </p>
     </main>

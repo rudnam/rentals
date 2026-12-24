@@ -14,7 +14,6 @@ import (
 
 	"github.com/rudnam/rentals/internal/account"
 	"github.com/rudnam/rentals/internal/config"
-	"github.com/rudnam/rentals/internal/demo"
 	"github.com/rudnam/rentals/internal/httpx"
 	"github.com/rudnam/rentals/internal/mailer"
 	"github.com/rudnam/rentals/internal/rentals"
@@ -56,10 +55,6 @@ func New(cfg config.Config, conn *sql.DB, static fs.FS, version string) http.Han
 			Password: cfg.SMTPPassword, From: cfg.MailFrom}
 	}
 	rentalsStore := rentals.NewStore(conn)
-	var demoFiller account.DemoFiller
-	if cfg.Demo {
-		demoFiller = demo.Filler(rentalsStore)
-	}
 	accounts := account.NewHandler(account.Config{
 		AppName:           appName,
 		SecureCookies:     cfg.SecureCookies,
@@ -70,7 +65,6 @@ func New(cfg config.Config, conn *sql.DB, static fs.FS, version string) http.Han
 		Mail:              sender,
 		PublicOrigin:      cfg.PublicOrigin,
 		AppScheme:         cfg.AndroidPackage,
-		Demo:              demoFiller,
 	}, account.NewStore(conn))
 	accounts.Register(mux)
 	rentals.NewHandler(rentalsStore).Register(mux, accounts.RequireOwner)

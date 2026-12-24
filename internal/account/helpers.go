@@ -58,9 +58,6 @@ type helperInput struct {
 
 func (h *Handler) addHelper(w http.ResponseWriter, r *http.Request) error {
 	u := UserFrom(r)
-	if u.Demo {
-		return httpx.Errorf(http.StatusForbidden, "A demo can't be shared. Create an account first.")
-	}
 	var in helperInput
 	if err := httpx.ReadJSON(w, r, httpx.MaxBody, &in); err != nil {
 		return err
