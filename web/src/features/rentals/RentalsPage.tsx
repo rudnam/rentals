@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type TouchEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type TouchEvent } from 'react';
 import { api, errorMessage, type BookChange } from '../../api';
 import { t, type Key } from '../../i18n';
 import { navigate, useRoute } from '../../router';
-import { datesLabel, monthLabel, nextDates, nextMonth, rowsOf, startsItself, unclosed, type Book } from './book';
+import { datesLabel, monthFor, monthLabel, nextDates, nextMonth, rowsOf, startsItself, unclosed, type Book } from './book';
 import { DeskContext, useDesk, type Desk, type UnitsList, type View } from './desk';
 import { ImportSheet } from './Import';
 import { DateFields, MonthsDialog, StartMonthDialog, undoMonth } from './dialogs';
@@ -106,6 +106,13 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
   }, [toast]);
 
   const view = views.find(([v]) => v === route.page)?.[0] ?? 'home';
+  // Unless a month was chosen, each screen shows the one it's about.
+  const chosen = useRef(false);
+  const showFor = (v: View, b: Book, id = monthFor(b, v).id) => setMonthId(id === b.months.at(-1)!.id ? null : id);
+  const months = book?.months.length;
+  useLayoutEffect(() => {
+    if (book && months && !chosen.current) showFor(view, book);
+  }, [view, months]);
   // Settings are always the latest month's.
   const month = (view !== 'settings' && book?.months.find((m) => m.id === monthId)) || book?.months.at(-1);
   const rows = useMemo(() => (book && month ? rowsOf(book, month) : []), [book, month]);
@@ -171,6 +178,7 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
   };
   const replace: Desk['replace'] = async (request, done) => {
     const after = await enqueue(request);
+    chosen.current = false;
     setMonthId(null);
     setToast({ text: done(after) });
     welcome(after);
@@ -195,6 +203,7 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
   function goMonth(id: number) {
     const to = now.current!.months.findIndex((m) => m.id === id);
     if (to === at) return;
+    chosen.current = to < now.current!.months.length - 1;
     setSlide(to > at ? 'later' : 'earlier');
     setMonthId(to === now.current!.months.length - 1 ? null : id);
   }
@@ -224,12 +233,13 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
     setList: (l) => setList((old) => ({ ...old, ...l })),
     startNext,
     entering,
-    enter: (what) => {
+    enter: (what, id) => {
       entering.current = what;
-      desk.go('water');
+      desk.go('water', id);
     },
-    go: (v) => {
+    go: (v, id) => {
       setSlide('');
+      if (id || !chosen.current) showFor(v, book, id);
       navigate(v);
     },
     goMonth,

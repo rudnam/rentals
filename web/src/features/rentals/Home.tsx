@@ -50,7 +50,6 @@ export function Home() {
     go('units');
   }
   function start({ to, unit, month: at }: Task) {
-    if (at) goMonth(at.id);
     switch (to) {
       case 'latest':
         return goMonth(book.months.at(-1)!.id);
@@ -61,11 +60,11 @@ export function Home() {
       case 'collect':
         return see({ filter: 'water' });
       case 'slips':
-        return go('slips');
+        return go('slips', at?.id);
       case undefined:
         return;
       default:
-        enter({ at: to, unit });
+        enter({ at: to, unit }, at?.id);
     }
   }
 

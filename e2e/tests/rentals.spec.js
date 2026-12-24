@@ -151,17 +151,27 @@ test('the water of a month can be finished after the next one starts', async ({ 
   await expect(reading).toHaveValue('');
   await page.clock.setFixedTime(new Date('2026-12-12T09:00:00'));
   await page.reload();
-  await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
   await section(page, 'Home');
+  await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
   await expect(page.locator('.next')).toContainText('Nov 11 – Dec 10, 1 of');
   await page.waitForTimeout(300);
   await shot('1-home');
   await page.getByRole('button', { name: 'Read the meters' }).click();
   await expect(page.getByText('Past month')).toBeVisible();
   await expect(reading).toBeFocused();
+  // Home is this month's, and Water last month's until it's finished.
+  await section(page, 'Home');
+  await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
+  await section(page, 'Water');
+  await expect(page.getByText('Past month')).toBeVisible();
   await reading.fill(was);
   await reading.blur();
-  await page.getByRole('button', { name: 'Next month' }).click();
+  await expect(page.locator('.meter', { hasText: 'BA-1A' })).toContainText('₱270');
+  await section(page, 'Slips');
+  await expect(page.locator('.slip', { hasText: 'BA-1A' })).toContainText('270.00');
+  await page.screenshot({ path: test.info().outputPath('phone-pay-slip.png') });
+  await section(page, 'Water');
+  await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
   await section(page, 'Home');
   await expect(page.locator('.figure', { hasText: 'Water, December bill' })).toContainText('of ₱6,210');
   await page.locator('.tile', { hasText: 'BA-1A' }).click();
@@ -281,11 +291,12 @@ test('a new month starts by itself, unless that closes one not finished', async 
   await expect(page.locator('.meter', { hasText: 'BA-1A' })).not.toContainText('₱');
   await page.clock.setFixedTime(new Date('2027-01-11T09:00:00'));
   await page.reload();
+  await section(page, 'Home');
   await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
   await page.getByRole('button', { name: 'Start Jan 11 – Feb 10' }).click();
   await expect(page.getByRole('dialog')).toContainText('its water can’t be entered any more');
   await page.getByRole('button', { name: 'Not yet' }).click();
-  await page.getByRole('button', { name: 'Previous month' }).click();
+  await section(page, 'Water');
   await reading.fill(was);
   await reading.blur();
   await expect(message(page)).toContainText('Jan 11 – Feb 10 started');
@@ -359,12 +370,11 @@ test("last month's water is due until the new cut-off, then owed from before", a
   await expect(figure('Owed from before')).toContainText('13 units'); // one more: a rent not paid
   await page.screenshot({ path: test.info().outputPath('new-month.png'), fullPage: true });
 
-  // Last month's slips come first.
+  // Last month's slips come first, and the way back is Home.
   await page.evaluate(() => (window.print = () => {}));
   await page.getByRole('button', { name: 'Print the slips' }).click();
   await expect(page.getByText('Past month')).toBeVisible();
   await page.getByRole('button', { name: 'Print all 24' }).click();
-  await page.getByRole('button', { name: 'Next month' }).click();
   await section(page, 'Home');
   await page.getByRole('button', { name: /Collect water payments/ }).click();
   await expect(page.locator('.unit-list button')).toHaveCount(24);
@@ -382,7 +392,11 @@ test("last month's water is due until the new cut-off, then owed from before", a
 
   // A slip lists all that's owed, late or not.
   await section(page, 'Slips');
-  await expect(page.locator('.slip', { hasText: 'BA-1D' })).toContainText("P90 Dec'26");
+  await expect(page.locator('.slip', { hasText: 'BA-1D' })).toContainText('Nov 11 - Dec 10');
+  const slip = page.locator('.slip', { hasText: 'BA-1B' });
+  await expect(slip.locator('.to-pay')).toContainText('225.00');
+  await expect(slip).toContainText("P210 Sep'26");
+  await expect(slip).not.toContainText("P225"); // its own bill isn't asked for twice
 
   // Once the cut-off has passed, what's left is overdue.
   await page.clock.setFixedTime(new Date('2027-01-20T09:00:00'));
