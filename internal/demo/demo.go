@@ -159,7 +159,6 @@ var sampleUnits = []seedUnit{
 		{kind: "rent", period: "Nov '22", amount: 8000},
 		{kind: "rent", period: "Oct '24", amount: 8000},
 		{kind: "rent", period: "Jan '25", amount: 8000},
-		{kind: "rent", period: "Dec '26", amount: 8000},
 	}},
 	{code: "Dma-C", group: "dma", baseRent: 14000, rentPaidDate: "Nov 21", rentPaidAmt: 14000},
 

@@ -128,7 +128,8 @@ The code is split by **feature**: each one owns its SQL, HTTP handlers and page.
 | `internal/account/` | Feature: sign-up, sign-in, sessions and the `RequireUser` middleware; also Sign in with Google (`google.go`), confirming emails (`verify.go`), password reset (`reset.go`), demo accounts (`demo.go`) and an Android app's bearer-token sign-in (`app.go`). |
 | `internal/mailer/` | Sends the app's emails over SMTP (`SMTP_*`). |
 | `internal/demo/` | Fills a demo account with sample properties, units and one month of readings, bills and payments. |
-| `internal/rentals/` | Feature: the landlord's book. `book.go` reads it all and works out rates and what is owed, `rentals.go` has each change, `http.go` the routes. |
+| `internal/rentals/` | Feature: the landlord's book. `book.go` reads it all and works out rates and what is owed, `rentals.go` has each change, `http.go` the routes. `sheet.go` reads the spreadsheet the app replaces, and `import.go` saves what it says. |
+| `internal/xlsx/` | Reads the cells of an Excel workbook. |
 | `internal/server/` | Wires the features into one handler; serves the web app and the Android app's APK (`download.go`, which reads the APK's version in `apkversion.go`). Its tests run the whole API against a real database (a fresh SQLite file per test). |
 | `internal/testdb/` | Gives each test an empty, migrated database file of its own, so plain `go test ./...` runs every test. |
 | `web/src/` | The React app: `api.ts` (typed API client), `App.tsx` (sign-in gate), `components/`, and `features/<name>/` pages. `i18n.tsx`, `language.ts` and `locales/ja.ts` translate it (below). |
@@ -193,6 +194,7 @@ Delete `internal/notes/`, the `notes` table in `internal/db/migrations/001_init.
 | POST | `/api/auth/app-token` | – | For the Android app: trades the one-time code from Google sign-in in the phone's browser for a session token (`internal/account/app.go`). |
 | GET | `/api/rentals/book` | user | The whole book: `{water_provider, properties, units, tenancies, months, overdue, payments}` (`internal/rentals/api.go`). Months are oldest first, with each unit's reading, usage and what it owes worked out. |
 | … | `/api/rentals/…` | user | Every change below answers `200` with the whole book after it, `404` for anything not the user's, and `400` with the reason when refused. Only the latest month can change. |
+| POST | `…/import` | user | Body: the monthly water computation spreadsheet (`.xlsx`, at most 10 MB; `internal/rentals/sheet.go` says how it must be laid out). Fills an account that has no units yet, all or nothing. With `?check=1` it saves nothing and answers with an `ImportCheck`: what it would save, and notes on what to check. |
 | PUT | `…/settings` | user | Body `{water_provider}` |
 | POST, PUT, DELETE | `…/properties`, `…/properties/{id}` | user | Body `{name}`. Deleting needs it to have no units. |
 | POST, PUT, DELETE | `…/units`, `…/units/{id}` | user | Body `{code, property_id, section, water, rent, extra, extra_label, notes, moved_in, deposit}`, and `{vacant, reading}` when adding. Earlier months keep a deleted unit; `POST …/units/{id}/restore` undoes it within the month. |

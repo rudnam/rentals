@@ -1,0 +1,131 @@
+package rentals_test
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/rudnam/rentals/internal/db"
+	"github.com/rudnam/rentals/internal/rentals"
+	"github.com/rudnam/rentals/internal/testdb"
+)
+
+// workbook makes an .xlsx from sheets of "A1=text" and "B2=12.5" cells.
+func workbook(t *testing.T, sheets ...[]string) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	z := zip.NewWriter(&out)
+	add := func(name, body string) {
+		w, err := z.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprint(w, body)
+	}
+	var names, rels string
+	for i, s := range sheets {
+		names += fmt.Sprintf(`<sheet name="%s" r:id="r%d"/>`, s[0], i)
+		rels += fmt.Sprintf(`<Relationship Id="r%d" Target="worksheets/s%d.xml"/>`, i, i)
+		var cells string
+		for _, c := range s[1:] {
+			ref, v, _ := strings.Cut(c, "=")
+			if v[0] >= '0' && v[0] <= '9' && !strings.ContainsAny(v, "ABCDEF(") {
+				cells += fmt.Sprintf(`<c r="%s"><v>%s</v></c>`, ref, v)
+			} else {
+				cells += fmt.Sprintf(`<c r="%s" t="inlineStr"><is><t>%s</t></is></c>`, ref, v)
+			}
+		}
+		add(fmt.Sprintf("xl/worksheets/s%d.xml", i), `<worksheet><sheetData><row>`+cells+`</row></sheetData></worksheet>`)
+	}
+	add("xl/workbook.xml", `<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>`+names+`</sheets></workbook>`)
+	add("xl/_rels/workbook.xml.rels", `<Relationships>`+rels+`</Relationships>`)
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+// Dates as Excel keeps them: 46000 is 2025-12-09.
+func TestReadSpreadsheet(t *testing.T) {
+	bills := []string{"A5=Total", "A7=Main", "C7=10", "E7=500", "A8=Total"}
+	dec := append([]string{"Nov11Dec10_25",
+		"A1=Sunrise Water computation", "H1=46010",
+		"A3=1A (N5+P.5)", "B3=106", "C3=100", "G3=Mar'24, Apr'24 2k rent", "H3=45990", "I3=5500", "V3=45000",
+		"A4=1B", "B4=54", "C4=50", "H4=45991", "I4=4000",
+		"A10=Dma-A", "H10=45992", "I10=8000",
+	}, bills...)
+	// The year in the name wasn't changed, and neither was the cut-off date.
+	jan := append([]string{"Copy of Dec11Jan10_25",
+		"A1=Sunrise Water computation", "H1=46010",
+		"A3=1A (N5+P.5)", "B3=112", "C3=106", "F3=P100 Dec'25 bal", "G3=Mar'24, Apr'24 2k rent", "H3=46385", "I3=5500", "K3=46020", "U3=200", "V3=45000",
+		"A4=1B", "B4=58", "C4=54", "G4=New", "H4=46027", "I4=9000", "V4=46026",
+		"A10=Dma-A", "G10=Jan'26 rent", "H10=45992", "I10=8000", // an old date: not paid again
+	}, bills...)
+	in, err := rentals.ReadSpreadsheet(workbook(t, dec, jan, []string{"Detail", "B1=SR-1A"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	conn := testdb.Open(t)
+	var user int64
+	if err := conn.QueryRow(`INSERT INTO users (email, password_hash, created_at) VALUES ('a@example.com', '', ?) RETURNING id`, db.Now()).Scan(&user); err != nil {
+		t.Fatal(err)
+	}
+	b, err := rentals.NewStore(conn).Import(context.Background(), user, in, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Months) != 2 || b.Months[1].StartsOn != "2025-12-11" || b.Months[1].EndsOn != "2026-01-10" || b.Months[1].CutOffOn != "2026-01-19" {
+		t.Fatalf("months: %+v", b.Months)
+	}
+	if len(b.Units) != 3 || b.Units[0].Code != "SR-1A" || b.Units[0].Section != "1st floor" || b.Units[0].Rent != 5000 || b.Units[0].Extra != 500 || b.Units[2].Water != "own" {
+		t.Fatalf("units: %+v", b.Units)
+	}
+	if len(b.Properties) != 2 || b.Properties[0].Name != "Sunrise" || b.Properties[1].Name != "Dma" {
+		t.Errorf("properties: %+v", b.Properties)
+	}
+	jan26 := b.Months[1].Units
+	if c := b.Months[0].Units[0].WaterCharge; c.Due != 300 || c.Left != 100 {
+		t.Errorf("SR-1A's December water: %+v", c)
+	}
+	// Its payment was dated a year late.
+	if c := jan26[0].RentCharge; c.Left != 0 || c.PaidOn != "2025-12-29" {
+		t.Errorf("SR-1A's January rent: %+v", c)
+	}
+	// Half of what the new tenant paid is a deposit.
+	if c := jan26[1].RentCharge; c.Due != 4000 || c.Paid != 4000 {
+		t.Errorf("SR-1B's January rent: %+v", c)
+	}
+	if c := jan26[2].RentCharge; c.Due != 8000 || c.Paid != 0 {
+		t.Errorf("Dma-A's January rent: %+v", c)
+	}
+	var moved bool
+	for _, x := range b.Tenancies {
+		moved = moved || (x.MovedIn == "2026-01-04" && x.UnitID == b.Units[1].ID)
+	}
+	if !moved || len(b.Tenancies) != 4 {
+		t.Errorf("tenancies: %+v", b.Tenancies)
+	}
+	left := map[string]float64{}
+	for _, o := range b.Overdue {
+		left[o.Kind+" "+o.Month] = o.Left
+	}
+	if len(left) != 3 || left["water Dec '25"] != 100 || left["rent Mar '24"] != 5500 || left["rent Apr '24"] != 2000 {
+		t.Errorf("overdue: %v", left)
+	}
+	if notes := strings.Join(in.Notes, "\n"); !strings.Contains(notes, "Dma-A") || !strings.Contains(notes, "wrong year") {
+		t.Errorf("notes: %s", notes)
+	}
+
+	for name, data := range map[string][]byte{
+		"text":        []byte("hello"),
+		"other sheet": workbook(t, []string{"Budget", "A1=Food"}),
+	} {
+		if _, err := rentals.ReadSpreadsheet(data); err == nil {
+			t.Errorf("%s was read", name)
+		}
+	}
+}

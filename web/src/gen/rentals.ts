@@ -145,3 +145,23 @@ export interface Payment {
   amount: number /* float64 */;
   paid_on: string;
 }
+/**
+ * ImportCheck is what importing a spreadsheet would save.
+ */
+export interface ImportCheck {
+  from: string;
+  to: string;
+  months: number /* int */;
+  units: number /* int */;
+  vacant: number /* int */;
+  payments: number /* int */;
+  /**
+   * Unpaid includes the last month's rent, and water billed before it.
+   */
+  rent_unpaid: number /* float64 */;
+  water_unpaid: number /* float64 */;
+  /**
+   * Notes are what the owner should check.
+   */
+  notes: string[];
+}
