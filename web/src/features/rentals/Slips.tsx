@@ -12,8 +12,29 @@ function savedSize(): Size {
   return v === 'small' || v === 'large' ? v : 'medium';
 }
 
+/** The A4 pages the slips fill: the floors on each, and its slips. */
+function pages(floors: [string, Row[]][], size: Size): [string[], Row[]][] {
+  const out: [string[], Row[]][] = [];
+  const [across, down] = { small: [3, 4], medium: [2, 3], large: [1, 3] }[size];
+  let free = 0; // rows left on the last page
+  for (const [name, list] of floors) {
+    if (size !== 'small') free = 0;
+    for (let i = 0; i < list.length; i += across) {
+      if (!free) {
+        out.push([[], []]);
+        free = down;
+      }
+      const [names, slips] = out.at(-1)!;
+      if (!names.includes(name)) names.push(name);
+      slips.push(...list.slice(i, i + across));
+      free--;
+    }
+  }
+  return out;
+}
+
 /**
- * The slips to cut out. Medium is six to an A4 page, large three, and each
+ * The slips to cut out, on A4 pages as they'll print. Medium is six to an A4 page, large three, and each
  * floor or section starts a page; small is twelve, with floors one after
  * another.
  */
@@ -61,12 +82,12 @@ export function Slips() {
       )}
       {!slips && (rows.length ? <NoMeters title={t('No slips to print')} /> : <NoUnits />)}
       {slips > 0 && left && <p className="error no-print">{t('Not ready to print: {left}.', { left })}</p>}
-      {floors.map(([name, list]) => (
-        <section key={name} className={`sheet ${size}`}>
-          <h2 className="no-print">{name}</h2>
+      {pages(floors, size).map(([names, list]) => (
+        <section key={list[0].unit.id} className={`sheet ${size}`}>
+          <h2 className="no-print">{names.join(', ')}</h2>
           <div className="paper">
             {list.map((r) => (
-              <Slip key={r.unit.id} row={r} />
+              <Slip key={r.unit.id} row={r} first={list.find((x) => x.unit.section === r.unit.section) === r} />
             ))}
           </div>
         </section>
@@ -75,7 +96,8 @@ export function Slips() {
   );
 }
 
-function Slip({ row: r }: { row: Row }) {
+/** `first` of its floor on the page, so it starts a row. */
+function Slip({ row: r, first }: { row: Row; first: boolean }) {
   const { month } = useDesk();
   const { um, unit } = r;
   const read = um.present !== null;
@@ -93,7 +115,7 @@ function Slip({ row: r }: { row: Row }) {
     ['Rent Overdue', owed('rent').map((o) => `${when(o)}${o.note && ` (${o.note})`}`).join(', ')],
   ];
   return (
-    <dl className="slip">
+    <dl className={first ? 'slip first' : 'slip'}>
       {lines.map(([k, v]) => (
         <div key={k}>
           <dt>{k}</dt>

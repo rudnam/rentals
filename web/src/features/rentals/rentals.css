@@ -256,17 +256,21 @@ button.item:hover strong, button.item:hover b { text-decoration: underline; text
 .slip-size { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 20px; }
 .sheet + .sheet { margin-top: 28px; }
 .sheet h2 { margin-bottom: 10px; }
-.paper { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 800px; padding: 14px; border: 1px solid var(--border); border-radius: 4px; background: #fff; color: #111; }
-.slip { margin: 0 -1px -1px 0 !important; padding: 14px 16px !important; border: 1px dashed #888; font-size: 0.875rem; line-height: 1.35; break-inside: avoid; }
-.slip div { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; min-height: 1.7em; padding: 2px 0; border-bottom: 1px dotted #bbb; }
+.sheet { max-width: 800px; container-type: inline-size; }
+/* An A4 page as it prints, at any width: 1mm is 0.4762cqw. */
+.paper { --mm: 0.4762cqw; --row: 91; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(calc(var(--row) * var(--mm)), auto); align-content: start; aspect-ratio: 210 / 297; padding: calc(8 * var(--mm)); background: #fff; box-shadow: 0 0 0 1px var(--border); color: #111; }
+.slip { margin: 0 -1px -1px 0 !important; padding: calc(4 * var(--mm)) calc(5 * var(--mm)) !important; border: 1px dashed #888; font-size: calc(4.233 * var(--mm)); line-height: 1.3; break-inside: avoid; }
+.slip.first { grid-column-start: 1; }
+.slip div { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: calc(3 * var(--mm)); padding: calc(0.9 * var(--mm)) 0; border-bottom: 1px dotted #bbb; }
 .slip dd { text-align: right; overflow-wrap: anywhere; }
 .slip div:is(:first-child, :nth-child(7)) dd { font-weight: 700; }
 
-/* The other sizes, as they compare on paper. */
-.small .paper { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.small .slip { padding: 10px !important; font-size: 0.6875rem; }
+/* The other sizes. */
+.small .paper { --row: 69; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.small .slip { padding: calc(3 * var(--mm)) !important; font-size: calc(3.175 * var(--mm)); }
+.small .slip div { gap: calc(2 * var(--mm)); padding: calc(0.6 * var(--mm)) 0; }
 .large .paper { grid-template-columns: minmax(0, 1fr); }
-.large .slip { padding: 18px 24px !important; font-size: 1.125rem; }
+.large .slip { padding: calc(5 * var(--mm)) calc(8 * var(--mm)) !important; font-size: calc(5.292 * var(--mm)); }
 
 /* ---- Settings ---- */
 .about { margin-bottom: 8px !important; }
@@ -460,13 +464,6 @@ button.item:hover strong, button.item:hover b { text-decoration: underline; text
   .choice button { padding: 0 2px; font-size: 0.875rem; }
 }
 
-/* Slips are two across on paper, and one below another on a phone. */
-@media screen and (max-width: 599px) {
-  .sheet .paper { grid-template-columns: minmax(0, 1fr); padding: 0; }
-  .sheet .slip { padding: 16px !important; }
-  .medium .slip { font-size: 1rem; }
-  .small .slip { font-size: 0.875rem; }
-}
 @page { size: A4 portrait; margin: 8mm; }
 @media print {
   .no-print, .desk .head { display: none !important; }
@@ -474,13 +471,7 @@ button.item:hover strong, button.item:hover b { text-decoration: underline; text
   .desk main { padding: 0; overflow: visible; }
   .arrive { animation: none; }
   body, .desk, .desk main { background: #fff; }
+  .sheet { max-width: none; container-type: normal; }
   .sheet + .sheet { margin: 0; break-before: page; }
-  .paper { grid-auto-rows: minmax(91mm, auto); max-width: none; padding: 0 1px 1px 0; border: 0; }
-  .slip { padding: 4mm 5mm !important; font-size: 12pt; line-height: 1.3; }
-  .slip div { gap: 3mm; min-height: 0; padding: 0.9mm 0; }
-  .small + .small { break-before: auto; }
-  .small .paper { grid-auto-rows: minmax(69mm, auto); }
-  .small .slip { padding: 3mm !important; font-size: 9pt; }
-  .small .slip div { gap: 2mm; padding: 0.6mm 0; }
-  .large .slip { padding: 5mm 8mm !important; font-size: 15pt; }
+  .paper { --mm: 1mm; aspect-ratio: auto; padding: 0 1px 1px 0; box-shadow: none; }
 }

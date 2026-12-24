@@ -231,6 +231,13 @@ test('slips print a page for each floor', async ({ page }) => {
   await openSample(page);
   await section(page, 'Slips');
   await expect(page.locator('.slip')).toHaveCount(24);
+  // On screen they're on A4 pages too, at any width.
+  await expect(page.locator('.paper')).toHaveCount(4);
+  for (const width of [344, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    const a4 = await page.locator('.paper').first().boundingBox();
+    expect(a4.height / a4.width).toBeCloseTo(297 / 210, 1);
+  }
   await page.emulateMedia({ media: 'print' });
   await expect(page.getByRole('navigation')).toBeHidden();
   const pdf = await page.pdf({ path: test.info().outputPath('slips.pdf'), preferCSSPageSize: true });
