@@ -156,6 +156,8 @@ export function DialogForm(props: {
   onSave: (v: Values) => Promise<unknown>;
   remove?: string;
   onRemove?: () => Promise<unknown>;
+  /** A step back, for a form that is the second of two. */
+  onBack?: () => void;
 }) {
   const { ask } = useDesk();
   const [error, setError] = useState('');
@@ -180,7 +182,16 @@ export function DialogForm(props: {
   }
   return (
     <form onSubmit={submit}>
-      <h2 id="dialog-title">{props.title}</h2>
+      {props.onBack ? (
+        <div className="dialog-top">
+          <button type="button" className="round" aria-label="Back" onClick={props.onBack}>
+            <Icon name="back" />
+          </button>
+          <h2 id="dialog-title">{props.title}</h2>
+        </div>
+      ) : (
+        <h2 id="dialog-title">{props.title}</h2>
+      )}
       {props.children}
       {error && (
         <p className="error" role="alert">

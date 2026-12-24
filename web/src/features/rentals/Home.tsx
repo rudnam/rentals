@@ -18,11 +18,11 @@ import {
   type Task,
 } from './book';
 import { useDesk, type UnitsList } from './desk';
-import { NoUnits, PaymentDialog, StartMonthDialog } from './dialogs';
+import { NoUnits, PaymentDialog } from './dialogs';
 import { Icon } from './ui';
 
 export function Home() {
-  const { book, month, rows, current, ask, go, goMonth, open, setList, setWaterTab } = useDesk();
+  const { book, month, rows, current, ask, go, goMonth, open, setList, enter, startNext } = useDesk();
   const task = nextTask(book, month, rows);
   const paid = book.payments.filter((p) => p.month_id === month.id);
   const rentGot = sum(paid.filter((p) => p.kind === 'rent' && p.overdue_id === null), (p) => p.amount);
@@ -42,7 +42,6 @@ export function Home() {
   const months = book.months.slice(-6);
   const most = Math.max(1, ...months.map((m) => m.total_bill));
   const code = (id: number) => book.units.find((u) => u.id === id)?.code;
-  const name = monthFull(month);
 
   function see(l: Partial<UnitsList>) {
     setList({ filter: 'all', sort: 'unit', up: false, property: 0, find: '', ...l });
@@ -53,7 +52,7 @@ export function Home() {
       case 'latest':
         return goMonth(book.months.at(-1)!.id);
       case 'start':
-        return ask(<StartMonthDialog />);
+        return startNext();
       case 'rent':
         return see({ filter: 'rent' });
       case 'collect':
@@ -61,8 +60,7 @@ export function Home() {
       case 'slips':
         return go('slips');
       default:
-        setWaterTab(to);
-        go('water');
+        enter(to);
     }
   }
 
@@ -75,8 +73,8 @@ export function Home() {
             {!renters.length
               ? 'No rent to collect yet'
               : unpaid.length
-                ? `${count(unpaid.length, 'unit')} still ${unpaid.length === 1 ? 'owes' : 'owe'} ${name} rent`
-                : `All ${name} rent is in`}
+                ? `${count(unpaid.length, 'unit')} still ${unpaid.length === 1 ? 'owes' : 'owe'} rent`
+                : 'All rent is in'}
           </h1>
           <p className="muted lead">
             {unpaid.length ? `${peso(sum(unpaid, (r) => r.um.rent_charge.left))} left to collect` : renters.length ? `${peso(rentGot)} received` : 'Set each unit’s rent in Settings.'}

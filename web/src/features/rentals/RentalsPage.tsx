@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type TouchEvent } from 'react';
 import { api, errorMessage, type BookChange } from '../../api';
 import { navigate, useRoute } from '../../router';
-import { monthLabel, nextDates, rowsOf, shortDate, type Book } from './book';
+import { datesLabel, missing, monthLabel, nextDates, nextMonth, rowsOf, shortDate, type Book } from './book';
 import { DeskContext, useDesk, type Desk, type UnitsList, type View } from './desk';
 import { ImportSheet } from './Import';
-import { DateFields, MonthsDialog } from './dialogs';
+import { DateFields, MonthsDialog, StartMonthDialog, undoMonth } from './dialogs';
 import { History } from './History';
 import { Home } from './Home';
 import './rentals.css';
@@ -40,7 +40,7 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
   const [dialog, setDialog] = useState<ReactNode>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [list, setList] = useState<UnitsList>({ filter: 'all', sort: 'overdue', up: false, property: 0, find: '' });
-  const [waterTab, setWaterTab] = useState<Desk['waterTab']>('meters');
+  const entering: Desk['entering'] = useRef(null);
   const [sidebar, setSidebar] = useSidebar();
   const route = useRoute();
   const main = useRef<HTMLElement>(null);
@@ -102,6 +102,7 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
 
   useEffect(() => {
     main.current?.scrollTo(0, 0);
+    scrollTo(0, 0); // on a phone the page itself scrolls
   }, [view]);
 
   useEffect(() => {
@@ -173,7 +174,20 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
   }
   const hop = (by: number) => book.months[at + by] && goMonth(book.months[at + by].id);
 
-  const desk = {
+  const next = nextMonth(book);
+  /** The arrow after the latest month starts the next one, once it has begun. */
+  function later() {
+    if (at < book!.months.length - 1) hop(1);
+    else if (next) startNext();
+  }
+  /** Asks only when the dates are still ahead or something is missing. */
+  function startNext() {
+    if (!next || missing(month!)) return setDialog(<StartMonthDialog />);
+    setSlide('later');
+    void tap(['POST', '/months', next], `${datesLabel(next)} started`, undoMonth);
+  }
+
+  const desk: Desk = {
     book,
     month: month!,
     current: at === book.months.length - 1,
@@ -181,8 +195,12 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
     selected,
     list,
     setList: (l) => setList((old) => ({ ...old, ...l })),
-    waterTab,
-    setWaterTab,
+    startNext,
+    entering,
+    enter: (what) => {
+      entering.current = what;
+      desk.go('water');
+    },
     go: (v) => {
       setSlide('');
       navigate(v);
@@ -193,7 +211,7 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
     save,
     tap,
     replace,
-  } satisfies Desk;
+  };
 
   if (!month) {
     return (
@@ -227,7 +245,7 @@ export function RentalsPage({ account, notices }: { account: Account; notices: R
                 {monthLabel(month)}
                 <small>{desk.current ? `Pay water by ${shortDate(month.cut_off_on)}` : 'Past month'}</small>
               </button>
-              <button type="button" className="round" aria-label="Next month" disabled={desk.current} onClick={() => hop(1)}>
+              <button type="button" className="round" aria-label={desk.current && next ? `Start ${datesLabel(next)}` : 'Next month'} data-start={desk.current && !!next} disabled={desk.current && !next} onClick={later}>
                 <Icon name="next" />
               </button>
               <button type="button" className="round phone-only" aria-label="Settings" onClick={() => desk.go('settings')}>

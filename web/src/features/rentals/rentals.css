@@ -50,6 +50,7 @@
 .desk .round { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 50%; }
 .desk .round:hover:enabled { background: var(--sunk); }
 .desk .round:disabled { opacity: 0.25; }
+.desk .round[data-start='true'] { background: var(--paid); color: var(--accent); }
 .desk .text {
   min-height: 40px; color: var(--muted); font-weight: 550;
   text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px;
@@ -221,16 +222,18 @@ button.item:hover strong, button.item:hover b { text-decoration: underline; text
 .desk :is(th, td):first-child { padding-left: 0; text-align: left; }
 
 /* ---- Water ---- */
-.water-page { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(250px, 1fr); gap: 44px; align-items: start; }
+.water-page { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); gap: 44px; align-items: start; }
 .meters section + section { margin-top: 24px; }
 .meter { display: grid; grid-template-columns: 78px 116px 1fr auto; align-items: center; gap: 14px; min-height: 60px; border-top: 1px solid var(--border); }
 .meter strong { font-size: 1.0625rem; font-weight: 600; }
 .meter b { font-weight: 600; }
 .meter.low input { border-color: var(--danger); }
-.bills { position: sticky; top: 20px; }
+.bills { position: sticky; top: 20px; order: 1; padding: 14px 18px 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.bills-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.bills-body { margin-top: 12px; }
 .bill { display: grid; grid-template-columns: minmax(34px, auto) 1.3fr 1fr; gap: 10px; align-items: end; margin-bottom: 12px; }
 /* Inputs on the page's own background are white. */
-.water-page input:enabled, .tools :is(input, select) { background: var(--surface); border-color: var(--border); }
+.meters input:enabled, .tools :is(input, select) { background: var(--surface); border-color: var(--border); }
 .bill.titles { min-height: 0; margin-bottom: 4px; border: 0; font-size: 0.875rem; }
 .bill.titles > :last-child { text-align: left; }
 .bill strong { font-size: 1.0625rem; line-height: 48px; font-weight: 600; }
@@ -310,6 +313,20 @@ button.item:hover strong, button.item:hover b { text-decoration: underline; text
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; margin-top: 16px; }
 .fields .wide { grid-column: 1 / -1; }
 .desk form .error { margin-top: 12px; }
+.dialog-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 44px; margin-bottom: 12px; }
+.desk .dialog-top h2 { margin: 0; }
+.dialog-top .round { margin-left: -12px; }
+.dialog-top .round + h2 { margin-right: auto; }
+.who-paid ul { margin-top: 6px; }
+.who-paid .item { justify-content: space-between; min-height: 58px; }
+.picks { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.picks legend { margin-bottom: 8px; padding: 0; font-weight: 600; }
+.picks label { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 14px; border: 1px solid var(--border); border-radius: 12px; font-size: 1rem; color: var(--text); cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.picks label:hover { border-color: var(--edge); }
+.picks label:has(:checked) { border-color: var(--accent); background: var(--paid); box-shadow: 0 0 0 1px var(--accent); }
+.picks label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
+.picks input { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--accent); }
+.picks b { margin-left: auto; font-weight: 600; white-space: nowrap; }
 .hint { margin-top: 14px !important; font-size: 0.9375rem; color: var(--muted); }
 .dialog-buttons { display: grid; gap: 8px; margin-top: 20px; }
 .more summary { min-height: 46px; margin-top: 10px; border: 0; justify-content: space-between; color: var(--muted); font-weight: 550; }
@@ -347,8 +364,13 @@ button.item:hover strong, button.item:hover b { text-decoration: underline; text
   .head { min-height: 68px; padding: 12px 0; }
   .head.sticky { position: static; }
   .two, .water-page, .home, .with-pane .home, .settings.two { grid-template-columns: minmax(0, 1fr); }
-  .bills { position: static; }
-  [data-tab='meters'] .bills, [data-tab='bills'] .meters { display: none; }
+  .water-page { gap: 24px; }
+  .bills { position: static; order: 0; }
+  .bills.folded .bills-body { display: none; }
+  .desk p .phone-only { display: inline !important; }
+  /* A list to choose from gets the whole screen. */
+  .desk dialog:has(.who-paid, .picks) { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 14px 16px 24px; border-radius: 0; }
+  .tile { padding-inline: 8px !important; }
   .home h1 { font-size: 1.5rem; }
   .floor { display: grid; gap: 4px; }
   .floor > span { width: auto; }
@@ -368,7 +390,7 @@ button.item:hover strong, button.item:hover b { text-decoration: underline; text
   .history table { width: 100%; }
   .history th, .history th:first-child { min-width: 88px; }
   .empty { padding-top: 9vh; }
-  .titles { display: none; }
+  .titles:not(.bill) { display: none; }
   .unit-list .unit-row { grid-template-columns: 1fr auto; gap: 1px 12px; min-height: 74px; padding-block: 10px; border-bottom: 1px solid var(--border); border-radius: 0; }
   .unit-row > :nth-child(1) { grid-area: 1 / 1; }
   .unit-row > :nth-child(4) { grid-area: 1 / 2; display: block; justify-self: end; }

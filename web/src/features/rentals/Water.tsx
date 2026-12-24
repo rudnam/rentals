@@ -1,17 +1,23 @@
-import type { KeyboardEvent } from 'react';
-import { hasMeter, isLow, peso, sections, type Row } from './book';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { hasMeter, isLow, monthLabel, peso, sections, type Row } from './book';
 import { useDesk } from './desk';
 import { MeterDialog, NoMeters, NoUnits } from './dialogs';
-import { Choice, NumberInput } from './ui';
+import { NumberInput } from './ui';
 
 export function Water() {
-  const { book, month, rows, current, waterTab, setWaterTab, tap } = useDesk();
+  const { rows, entering } = useDesk();
+  const page = useRef<HTMLDivElement>(null);
   const meters = rows.filter(hasMeter);
-  const setBill = (name: string, change: { usage?: number; amount?: number }) =>
-    tap((b) => {
-      const m = b.months.at(-1)!;
-      return ['PUT', `/months/${m.id}/bills`, { bills: m.bills.map((x) => (x.name === name ? { ...x, ...change } : x)) }];
-    });
+  // From Home's "Read the meters" or "Enter the bills", straight to the first empty one.
+  useEffect(() => {
+    const at = entering.current;
+    entering.current = null;
+    if (!at) return;
+    const frame = requestAnimationFrame(() =>
+      [...page.current!.querySelectorAll<HTMLInputElement>(`.${at} input:enabled`)].find((i) => !i.value)?.focus(),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [entering]);
   if (!meters.length) {
     return (
       <>
@@ -26,18 +32,9 @@ export function Water() {
     <>
       <div className="head">
         <h1>Water</h1>
-        <Choice
-          className="phone-only"
-          label="Show"
-          options={[
-            ['meters', 'Meters'],
-            ['bills', `${book.water_provider} bills`],
-          ]}
-          value={waterTab}
-          onChange={setWaterTab}
-        />
       </div>
-      <div className="water-page" data-tab={waterTab}>
+      <div ref={page} className="water-page">
+        <Bills />
         <div className="meters">
           {sections(meters).map(([name, list]) => (
             <section key={name}>
@@ -48,32 +45,65 @@ export function Water() {
             </section>
           ))}
         </div>
-        <div className="bills">
+      </div>
+    </>
+  );
+}
+
+/** The water company's bills. On a phone they fold to one line once they're in. */
+function Bills() {
+  const { book, month, current, tap } = useDesk();
+  const { bills } = month;
+  const [open, setOpen] = useState(() => bills.some((b) => !b.amount));
+  const setBill = (name: string, change: { usage?: number; amount?: number }) =>
+    tap((b) => {
+      const m = b.months.at(-1)!;
+      return ['PUT', `/months/${m.id}/bills`, { bills: m.bills.map((x) => (x.name === name ? { ...x, ...change } : x)) }];
+    });
+  return (
+    <section className={open ? 'bills' : 'bills folded'}>
+      <div className="bills-head">
+        <div>
           <h2>{book.water_provider} bills</h2>
-          <div className="bill titles" aria-hidden="true">
-            <span />
-            <span>Amount (₱)</span>
-            <span>cu.m</span>
+          <p className="muted">
+            {monthLabel(month)}
+            {month.total_bill > 0 && <span className="phone-only">, {peso(month.total_bill)}</span>}
+          </p>
+        </div>
+        {(!open || bills.every((b) => b.amount)) && (
+          <button type="button" className="btn phone-only" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? 'Done' : current ? 'Edit' : 'Show'}
+          </button>
+        )}
+      </div>
+      <div className="bills-body">
+        <div className="bill titles" aria-hidden="true">
+          <span />
+          <span>Amount (₱)</span>
+          <span>cu.m</span>
+        </div>
+        {bills.map((b) => (
+          <div key={b.name} className="bill">
+            <strong>{b.name}</strong>
+            <NumberInput
+              aria-label={`${b.name} amount`}
+              placeholder={current ? 'Enter' : 'None'}
+              value={b.amount || null}
+              clearable
+              disabled={!current}
+              onSave={(n) => setBill(b.name, { amount: n ?? 0 })}
+            />
+            <NumberInput
+              aria-label={`${b.name} cu.m`}
+              placeholder={current ? 'Enter' : 'None'}
+              value={b.usage || null}
+              clearable
+              disabled={!current}
+              onSave={(n) => setBill(b.name, { usage: n ?? 0 })}
+            />
           </div>
-          {month.bills.map((b) => (
-            <div key={b.name} className="bill">
-              <strong>{b.name}</strong>
-              <NumberInput
-                aria-label={`${b.name} amount`}
-                value={b.amount || null}
-                clearable
-                disabled={!current}
-                onSave={(n) => setBill(b.name, { amount: n ?? 0 })}
-              />
-              <NumberInput
-                aria-label={`${b.name} cu.m`}
-                value={b.usage || null}
-                clearable
-                disabled={!current}
-                onSave={(n) => setBill(b.name, { usage: n ?? 0 })}
-              />
-            </div>
-          ))}
+        ))}
+        {month.total_bill > 0 && (
           <dl className="totals">
             <div>
               <dt>Total bill</dt>
@@ -88,9 +118,9 @@ export function Water() {
               <dd>{peso(month.rate, true)}</dd>
             </div>
           </dl>
-        </div>
+        )}
       </div>
-    </>
+    </section>
   );
 }
 

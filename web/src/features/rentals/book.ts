@@ -145,30 +145,51 @@ export function floors(rows: Row[]) {
   return sections(rows).sort((a, b) => level(b) - level(a));
 }
 
+/** "Aug '26" as "August 2026". Old records' free text stays as it is. */
+function monthText(s: string) {
+  const [, m, y] = /^([A-Z][a-z]{2}) '(\d\d)$/.exec(s) ?? [];
+  return y && months.includes(m) ? `${full[months.indexOf(m)]} 20${y}` : s;
+}
+/** For sorting "Aug '26"; what has no year comes first. */
+function monthOrder(s: string) {
+  const [, m, y] = /^([A-Z][a-z]{2})\w* ?'?(\d\d)?/.exec(s) ?? [];
+  return y ? Number(y) * 12 + months.indexOf(m) : -1;
+}
+
+/** The month after the latest, once its first day has come. */
+export function nextMonth(book: Book): MonthDates | undefined {
+  const last = book.months.at(-1);
+  if (!last || !isISO(last.starts_on)) return undefined;
+  const next = nextDates(last);
+  return today() >= next.starts_on ? next : undefined;
+}
+
 export interface Owing {
-  key: string;
+  /** An overdue item's ID, what's owed this month, or the next month's rent. */
+  key: Kind | 'next' | string;
   label: string;
   left: number;
   kind: Kind;
   overdue?: OverdueItem;
 }
-/** All a unit owes, what's due before what's overdue. */
-export function owing(r: Row, month: Month): Owing[] {
-  const now = (kind: Kind, name: string, left: number): Owing[] =>
-    left > 0 ? [{ key: kind, label: `${name}, ${month.name}`, left, kind }] : [];
-  const items = (list: OverdueItem[]): Owing[] =>
-    list.map((o) => ({
-      key: String(o.id),
-      label: `${o.kind === 'rent' ? 'Rent' : 'Water'}, ${o.month}${isCurrent(r, o) ? '' : ', previous tenant'}`,
-      left: o.left,
-      kind: o.kind,
-      overdue: o,
-    }));
+/** All a unit can pay: this month's rent, the next once it has begun, then the rest from the oldest. */
+export function owing(book: Book, r: Row, month: Month): Owing[] {
+  const next = nextMonth(book);
+  const rent = (key: Owing['key'], dates: string, left: number): Owing[] => (left > 0 ? [{ key, label: `Rent, ${dates}`, left, kind: 'rent' }] : []);
+  const items = [...r.overdue, ...r.due].map((o) => ({
+    key: String(o.id),
+    label: `${o.kind === 'rent' ? 'Rent' : 'Water'}, ${monthText(o.month)}${isCurrent(r, o) ? '' : ', previous tenant'}`,
+    left: o.left,
+    kind: o.kind,
+    overdue: o,
+  }));
+  items.sort((a, b) => monthOrder(a.overdue.month) - monthOrder(b.overdue.month));
+  const water = r.um.water_charge.left;
   return [
-    ...now('rent', 'Rent', r.um.rent_charge.left),
-    ...items(r.due),
-    ...now('water', 'Water', r.um.water_charge.left),
-    ...items(r.overdue),
+    ...rent('rent', monthLabel(month), r.um.rent_charge.left),
+    ...(next && !r.vacant ? rent('next', datesLabel(next), r.um.rent + r.um.extra) : []),
+    ...items,
+    ...(water > 0 ? [{ key: 'water', label: `Water, ${monthText(month.name)}`, left: water, kind: 'water' as Kind }] : []),
   ];
 }
 
@@ -180,6 +201,12 @@ export function unfinished(month: Month) {
     unread: meters.filter((u) => u.present === null).length,
     bills: month.bills.filter((b) => !b.amount).length,
   };
+}
+
+/** What's missing from the month, in words; empty when it's finished. */
+export function missing(month: Month) {
+  const { unread, bills } = unfinished(month);
+  return [unread && `${count(unread, 'meter')} not read`, bills && `${count(bills, 'water bill')} not entered`].filter(Boolean).join(', ');
 }
 
 /** Water owed by a tenant leaving at this reading: at last month's rate while this month's isn't known. */

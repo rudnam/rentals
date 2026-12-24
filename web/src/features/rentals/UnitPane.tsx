@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import {
+  datesLabel,
   depositText,
   hasMeter,
   isBilled,
   isCurrent,
   isLow,
   monthShort,
+  nextMonth,
   peso,
   rowsOf,
   shortDate,
@@ -142,6 +144,8 @@ function LastBill({ row: r }: { row: Row }) {
 }
 
 function RentPart({ row: r }: { row: Row }) {
+  const { book, current, ask } = useDesk();
+  const next = current ? nextMonth(book) : undefined;
   const { um, unit } = r;
   const { due } = um.rent_charge;
   const full = um.rent + um.extra;
@@ -156,6 +160,11 @@ function RentPart({ row: r }: { row: Row }) {
         <RecordButton row={r} kind="rent" />
       </div>
       <Paid row={r} kind="rent" />
+      {next && !um.rent_charge.left && full > 0 && (
+        <button type="button" className="btn full" onClick={() => ask(<PaymentDialog unitId={unit.id} owingKey="next" />)}>
+          Record rent for {datesLabel(next)}
+        </button>
+      )}
     </section>
   );
 }

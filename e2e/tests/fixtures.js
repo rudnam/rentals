@@ -79,7 +79,7 @@ function resetLink(request, to) {
 async function openSample(page) {
   await signUp(page);
   await page.locator('input[type=file]').setInputFiles(`${__dirname}/files/building.xlsx`);
-  await base.expect(page.getByRole('heading', { name: '3 units still owe December rent', level: 1 })).toBeVisible();
+  await base.expect(page.getByRole('heading', { name: '3 units still owe rent', level: 1 })).toBeVisible();
 }
 
 module.exports = { test, expect: base.expect, signUp, openSample, uniqueEmail, PASSWORD, confirmationLink, resetLink };

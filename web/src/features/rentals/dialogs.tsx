@@ -2,19 +2,22 @@
 import { useState } from 'react';
 import type { BookChange } from '../../api';
 import {
-  count,
   datesLabel,
   depositText,
   finalWater,
   hasMeter,
   inputDate,
+  missing,
   monthChoices,
   monthLabel,
   nextDates,
+  nextMonth,
   owing,
+  paysRent,
   peso,
+  shortDate,
+  sum,
   today,
-  unfinished,
   type Book,
   type Month,
   type MonthDates,
@@ -35,69 +38,120 @@ const removeLast =
   (path: string, list: (b: Book) => { id: number }[]) =>
   (_: Book, after: Book): BookChange[] => [['DELETE', `${path}/${Math.max(...list(after).map((x) => x.id))}`]];
 export const undoPayment = removeLast('/payments', (b) => b.payments);
+export const undoMonth = removeLast('/months', (b) => b.months);
 
 // ---------- money ----------
 
-/** For one unit from its details, or any unit from Home. */
+/** For one unit from its details, or any unit from Home: first who paid, then for what. */
 export function PaymentDialog({ unitId, owingKey }: { unitId?: number; owingKey?: string }) {
-  const { rows, month, save } = useDesk();
-  const owe = rows.filter((r) => owing(r, month).length);
-  const [unit, setUnit] = useState(unitId ?? 0);
+  const { rows } = useDesk();
+  const [unit, setUnit] = useState(unitId);
   const row = rows.find((r) => r.unit.id === unit);
-  const list = row ? owing(row, month) : [];
+  if (!row) return <WhoPaid onPick={setUnit} />;
+  return <PaymentForm row={row} owingKey={owingKey} onBack={unitId ? undefined : () => setUnit(undefined)} />;
+}
+
+function WhoPaid({ onPick }: { onPick: (unitId: number) => void }) {
+  const { book, month, rows, ask } = useDesk();
+  const [find, setFind] = useState('');
+  const text = find.trim().toLowerCase();
+  const list = rows
+    .map((r) => ({ r, unpaid: sum(owing(book, r, month).filter((o) => o.key !== 'next'), (o) => o.left) }))
+    .filter(({ r, unpaid }) => unpaid || paysRent(r))
+    .filter(({ r }) => r.unit.code.toLowerCase().includes(text));
+  return (
+    <div className="who-paid">
+      <div className="dialog-top">
+        <h2 id="dialog-title">Who paid?</h2>
+        <button type="button" className="text" onClick={() => ask(null)}>
+          Cancel
+        </button>
+      </div>
+      <input type="search" aria-label="Find a unit" placeholder="Find a unit" autoComplete="off" value={find} onChange={(e) => setFind(e.target.value)} />
+      <ul>
+        {list.map(({ r, unpaid }) => (
+          <li key={r.unit.id}>
+            <button type="button" className="item" onClick={() => onPick(r.unit.id)}>
+              <strong>{r.unit.code}</strong>
+              {unpaid ? (
+                <b className="due">{peso(unpaid)} unpaid</b>
+              ) : (
+                <span className="muted">{r.um.rent_charge.paid_on ? `Rent paid ${shortDate(r.um.rent_charge.paid_on)}` : 'Rent paid'}</span>
+              )}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {!list.length && <p className="muted">{text ? 'No unit has that name.' : 'No unit has rent or water to pay yet.'}</p>}
+    </div>
+  );
+}
+
+function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; onBack?: () => void }) {
+  const { book, month, save, ask } = useDesk();
+  const list = owing(book, row, month);
   const [key, setKey] = useState(owingKey ?? list[0]?.key ?? '');
   const item = list.find((o) => o.key === key);
   const [amount, setAmount] = useState(item ? String(item.left) : '');
+  const [warned, setWarned] = useState(false);
+  const { code } = row.unit;
+  const next = item?.key === 'next' ? nextMonth(book) : undefined;
+  const unfinishedMonth = missing(month);
 
-  function pick(id: number, k?: string) {
-    const r = rows.find((x) => x.unit.id === id);
-    const l = r ? owing(r, month) : [];
-    const o = l.find((x) => x.key === k) ?? l[0];
-    setUnit(id);
-    setKey(o?.key ?? '');
-    setAmount(o ? String(o.left) : '');
+  if (!list.length) {
+    const from = nextDates(month);
+    return (
+      <>
+        <h2 id="dialog-title">{code} payment</h2>
+        <p>
+          Nothing is owed now. You can record rent for {datesLabel(from)} from {shortDate(from.starts_on)}.
+        </p>
+        <div className="dialog-buttons">
+          <button type="button" className="btn" onClick={onBack ?? (() => ask(null))}>
+            {onBack ? 'Back' : 'Close'}
+          </button>
+        </div>
+      </>
+    );
   }
-  const input = (v: Values) => ({
-    unit_id: unit,
-    overdue_id: item?.overdue?.id ?? null,
-    kind: item?.kind ?? '',
-    amount: num(v.amount),
-    paid_on: v.paid_on,
-  });
+
+  async function record(v: Values) {
+    const input = { unit_id: row.unit.id, overdue_id: item?.overdue?.id ?? null, kind: item?.kind ?? '', amount: num(v.amount), paid_on: v.paid_on };
+    const done = `${code} ${peso(input.amount)} recorded`;
+    if (!next) return save(['POST', '/payments', input], done, undoPayment);
+    if (unfinishedMonth && !warned) {
+      setWarned(true);
+      throw new Error(`${monthLabel(month)} isn’t finished: ${unfinishedMonth}. Its water bills would be wrong.`);
+    }
+    await save(['POST', '/months', next]);
+    setKey('rent'); // what it is from here on, if the payment is refused
+    return save(['POST', '/payments', input], `${done}, ${datesLabel(next)} started`, (b, after) => [...undoPayment(b, after), ...undoMonth(b, after)]);
+  }
   return (
-    <DialogForm
-      title={unitId && row ? `${row.unit.code} payment` : 'Record a payment'}
-      save="Save payment"
-      onSave={(v) => save(['POST', '/payments', input(v)], `${row?.unit.code} ${peso(num(v.amount))} recorded`, undoPayment)}
-    >
-      <div className="fields">
-        {!unitId && (
-          <label className="wide">
-            Unit
-            <select value={unit || ''} required onChange={(e) => pick(Number(e.target.value))}>
-              <option value="">Choose a unit</option>
-              {owe.map((r) => (
-                <option key={r.unit.id} value={r.unit.id}>
-                  {r.unit.code}
-                </option>
-              ))}
-            </select>
+    <DialogForm title={`${code} payment`} save={next && warned ? 'Save anyway' : 'Save payment'} onSave={record} onBack={onBack}>
+      <fieldset className="picks">
+        <legend>Which was paid?</legend>
+        {list.map((o) => (
+          <label key={o.key}>
+            <input
+              type="radio"
+              name="for"
+              checked={o.key === key}
+              onChange={() => {
+                setKey(o.key);
+                setAmount(String(o.left));
+              }}
+            />
+            <span>{o.label}</span>
+            <b>{peso(o.left)}</b>
           </label>
-        )}
-        <label className="wide">
-          Payment for
-          <select value={key} required disabled={!row} onChange={(e) => pick(unit, e.target.value)}>
-            {!row && <option value="">Choose a unit first</option>}
-            {list.map((o) => (
-              <option key={o.key} value={o.key}>
-                {o.label}, {peso(o.left)}
-              </option>
-            ))}
-          </select>
-        </label>
+        ))}
+      </fieldset>
+      <div className="fields">
         <Field label="Date paid" name="paid_on" type="date" defaultValue={today()} required />
         <MoneyField label="Amount (₱)" name="amount" value={amount} onChange={(e) => setAmount(e.target.value)} required />
       </div>
+      {next && <p className="hint">This also starts {datesLabel(next)}.</p>}
     </DialogForm>
   );
 }
@@ -566,22 +620,21 @@ export function DateFields({ dates }: { dates: MonthDates }) {
 export function StartMonthDialog() {
   const { book, save, goMonth } = useDesk();
   const last = book.months.at(-1)!;
-  const { unread, bills } = unfinished(last);
-  const missing = [unread && `${count(unread, 'meter')} not read`, bills && `${count(bills, 'water bill')} not entered`].filter(Boolean);
+  const left = missing(last);
   return (
     <DialogForm
       title="Start a new month"
       save="Start month"
       cancel="Not yet"
       onSave={async (v) => {
-        const after = await save(['POST', '/months', v], 'New month started', removeLast('/months', (b) => b.months));
+        const after = await save(['POST', '/months', v], 'New month started', undoMonth);
         goMonth(after.months.at(-1)!.id);
       }}
     >
       <p>Present readings become the previous readings, and unpaid rent moves to each unit’s “Owed from before”. Unpaid water can still be paid until the new month’s date.</p>
-      {missing.length > 0 && (
+      {left && (
         <p className="error">
-          {monthLabel(last)} isn’t finished: {missing.join(', ')}. Its water bills would be wrong.
+          {monthLabel(last)} isn’t finished: {left}. Its water bills would be wrong.
         </p>
       )}
       <DateFields dates={nextDates(last)} />
@@ -601,8 +654,15 @@ function DatesDialog({ month: m }: { month: Month }) {
 }
 
 export function MonthsDialog() {
-  const { book, month, ask, goMonth } = useDesk();
+  const { book, month, ask, goMonth, tap } = useDesk();
   const latest = book.months.at(-1)!;
+  // A month started by mistake can go while nothing has been put in it.
+  const untouched =
+    book.months.length > 1 &&
+    !book.payments.some((p) => p.month_id === latest.id) &&
+    latest.bills.every((b) => !b.amount && !b.usage) &&
+    latest.units.every((u) => u.present === null);
+  const dates = { starts_on: latest.starts_on, ends_on: latest.ends_on, cut_off_on: latest.cut_off_on };
   return (
     <>
       <h2 id="dialog-title">Months</h2>
@@ -629,6 +689,18 @@ export function MonthsDialog() {
         <button type="button" className="btn" onClick={() => ask(<DatesDialog key="dates" month={latest} />)}>
           Change dates of {monthLabel(latest)}
         </button>
+        {untouched && (
+          <button
+            type="button"
+            className="btn remove"
+            onClick={() => {
+              void tap(['DELETE', `/months/${latest.id}`], `${monthLabel(latest)} removed`, () => [['POST', '/months', dates]]);
+              ask(null);
+            }}
+          >
+            Remove {monthLabel(latest)}
+          </button>
+        )}
         <button type="button" className="btn" onClick={() => ask(null)}>
           Close
         </button>

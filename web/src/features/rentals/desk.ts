@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, type MutableRefObject, type ReactNode } from 'react';
 import type { BookChange } from '../../api';
 import type { Book, Month, Row } from './book';
 
@@ -24,8 +24,10 @@ export interface Desk {
   selected: number | null;
   list: UnitsList;
   setList: (l: Partial<UnitsList>) => void;
-  waterTab: 'meters' | 'bills';
-  setWaterTab: (t: 'meters' | 'bills') => void;
+  startNext: () => void;
+  /** Opens Water at the first reading or bill still to enter. */
+  enter: (what: 'meters' | 'bills') => void;
+  entering: MutableRefObject<'meters' | 'bills' | null>;
   go: (view: View) => void;
   goMonth: (id: number) => void;
   open: (unitId: number | null) => void;
