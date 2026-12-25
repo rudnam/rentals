@@ -122,6 +122,7 @@ export const fil = {
   'Check “{label}”.': 'Tingnan ang “{label}”.',
   'Enter the amount.': 'Ilagay ang halaga.',
   'Choose what this pays.': 'Piliin kung para saan ito.',
+  'Nothing is left for the deposit.': 'Walang natira para sa deposit.',
   '{amount} unpaid': '{amount} di pa bayad',
   '{amount} of {total}': '{amount} sa {total}',
   '{n} of {total} left': '{n} pa sa {total}',
@@ -192,6 +193,7 @@ export const fil = {
   'Record rent for {dates}': 'Ilista ang rent para sa {dates}',
   'Paid {amount} on {date}': 'Nagbayad ng {amount} noong {date}',
   'Change this rent payment': 'Baguhin ang bayad na ito sa rent',
+  'Change this deposit payment': 'Baguhin ang bayad na ito sa deposit',
   'Change this water payment': 'Baguhin ang bayad na ito sa tubig',
   'Settled later': 'Nabayaran kalaunan',
   // The export

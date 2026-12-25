@@ -338,6 +338,9 @@ func editUnit(c *change, id int64, in UnitInput) error {
 	}
 	if um.TenancyID != nil {
 		t := c.book.tenancyRows[*um.TenancyID]
+		if in.Deposit == c.book.tenancy(t.ID).Deposit { // left as shown, which can come from payments
+			in.Deposit = t.Deposit
+		}
 		if t.DepositDue > 0 && in.Deposit != t.Deposit {
 			t.DepositDue = depositAmount(in.Deposit)
 		}
@@ -947,6 +950,14 @@ func recordPayment(c *change, _ int64, in PaymentInput) error {
 		items = []PaymentItem{{in.OverdueID, in.Kind}}
 	}
 	rest := in.Amount
+	last := []PaymentItem{{Kind: kindRent}}
+	if um := c.book.unitMonth(in.UnitID); in.Next != nil && um != nil && um.TenancyID != nil && c.book.depositOpen(*um.TenancyID) {
+		// A deposit of any amount gets what the next month's rent leaves.
+		if i := slices.IndexFunc(items, isDeposit); i >= 0 {
+			last = append(last, items[i])
+			items = slices.Delete(slices.Clone(items), i, i+1)
+		}
+	}
 	if len(items) > 0 {
 		shares, over, err := c.split(in.UnitID, items, rest, in.Next != nil)
 		if err != nil {
@@ -972,7 +983,7 @@ func recordPayment(c *change, _ int64, in PaymentInput) error {
 	if err := c.reload(); err != nil {
 		return err
 	}
-	shares, _, err := c.split(in.UnitID, []PaymentItem{{Kind: kindRent}}, rest, false)
+	shares, _, err := c.split(in.UnitID, last, rest, false)
 	if err != nil {
 		return err
 	}
@@ -990,7 +1001,10 @@ func (c *change) stayMonth(unitID int64, paidOn string) int64 {
 	return c.book.latest().ID
 }
 
-// split gives each item what it needs, in order. What's over counts toward
+func isDeposit(x PaymentItem) bool { return x.OverdueID == nil && x.Kind == kindDeposit }
+
+// split gives each item what it needs, in order, and a deposit of any amount
+// what the others leave. What's over otherwise counts toward
 // the tenant's next rent, or water when no rent is being paid, unless it's
 // asked for back.
 func (c *change) split(unitID int64, items []PaymentItem, amount float64, back bool) (shares []share, over float64, err error) {
@@ -1000,6 +1014,13 @@ func (c *change) split(unitID int64, items []PaymentItem, amount float64, back b
 	}
 	over = amount
 	extra := ""
+	open := um.TenancyID != nil && slices.ContainsFunc(items, isDeposit) && c.book.depositOpen(*um.TenancyID)
+	if open {
+		items = slices.Clone(items)
+		slices.SortStableFunc(items, func(a, b PaymentItem) int {
+			return int(flag(isDeposit(a)) - flag(isDeposit(b)))
+		})
+	}
 	var owed float64
 	for i, item := range items {
 		if slices.ContainsFunc(items[:i], func(x PaymentItem) bool {
@@ -1023,12 +1044,12 @@ func (c *change) split(unitID int64, items []PaymentItem, amount float64, back b
 			left = um.WaterCharge.Left
 		case item.Kind == kindRent:
 			left = um.RentCharge.Left
-		default:
-			for _, t := range c.book.Tenancies {
-				if t.ID == *tenancy {
-					left = t.DepositLeft
-				}
+		case open:
+			if left = over; left == 0 {
+				return nil, 0, bad("Nothing is left for the deposit.")
 			}
+		default:
+			left = c.book.tenancy(*tenancy).DepositLeft
 		}
 		if um.TenancyID != nil && same(tenancy, um.TenancyID) && item.Kind != kindDeposit && extra != kindRent {
 			extra = item.Kind

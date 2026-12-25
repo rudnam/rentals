@@ -280,6 +280,65 @@ func TestDepositPaidWithTheFirstRent(t *testing.T) {
 	eq(t, "none of it is next month's rent", l.unit(l.month(), id).RentCharge.Left, 7500.0)
 }
 
+func TestDepositPaidAfterMovingIn(t *testing.T) {
+	l := newLandlord(t, newClient(t, newTestServer(t)), "alice@example.com")
+	id := l.addUnit("3D", "own", 7500, 0)
+	pay := func(amount float64, next *rentals.MonthInput, kinds ...string) rentals.PaymentInput {
+		in := rentals.PaymentInput{UnitID: id, Amount: amount, PaidOn: "2026-12-13", Next: next}
+		for _, k := range kinds {
+			in.Items = append(in.Items, rentals.PaymentItem{Kind: k})
+		}
+		return in
+	}
+	held := func(want string) {
+		t.Helper()
+		eq(t, "deposit held", l.b.Tenancies[0].Deposit, want)
+		eq(t, "deposit left", l.b.Tenancies[0].DepositLeft, 0.0)
+	}
+	undo := func() {
+		t.Helper()
+		l.ok("DELETE", fmt.Sprintf("/payments/%d", l.b.Payments[len(l.b.Payments)-1].ID), nil)
+	}
+	edit := func(deposit string) {
+		t.Helper()
+		u := l.b.Units[0]
+		l.ok("PUT", fmt.Sprintf("/units/%d", id), rentals.UnitInput{Code: u.Code, PropertyID: u.PropertyID, Water: u.Water, Rent: u.Rent, Deposit: deposit})
+	}
+
+	// On its own, it's none of the rent, and undoing it leaves nothing behind,
+	// even once the unit was saved with it.
+	l.ok("POST", "/payments", pay(7500, nil, "deposit"))
+	held("7,500")
+	eq(t, "rent left", l.unit(l.month(), id).RentCharge.Left, 7500.0)
+	l.refused(400, "POST", "/payments", pay(100, nil, "deposit"))
+	edit("7,500")
+	undo()
+	held("")
+
+	// With the rent, it gets what that leaves, whichever comes first.
+	l.refused(400, "POST", "/payments", pay(7500, nil, "deposit", "rent"))
+	l.ok("POST", "/payments", pay(12500, nil, "deposit", "rent"))
+	held("5,000")
+	eq(t, "rent left", l.unit(l.month(), id).RentCharge.Left, 0.0)
+	undo()
+
+	// One typed in isn't counted twice, unless more was paid.
+	edit("7,500")
+	l.ok("POST", "/payments", pay(5000, nil, "deposit"))
+	held("7,500")
+	undo()
+	l.ok("POST", "/payments", pay(8000, nil, "deposit"))
+	held("8,000")
+	undo()
+	held("7,500")
+
+	// With the next month's rent, that comes first too.
+	l.ok("POST", "/payments", pay(15500, &january, "deposit"))
+	held("8,000")
+	eq(t, "January's rent left", l.unit(l.month(), id).RentCharge.Left, 0.0)
+	eq(t, "nothing carried over", len(l.b.Overdue), 0)
+}
+
 func TestMovingOutAndIn(t *testing.T) {
 	l := newLandlord(t, newClient(t, newTestServer(t)), "alice@example.com")
 	a, b := l.addUnit("1A", "billed", 6000, 100), l.addUnit("1B", "billed", 7000, 0)

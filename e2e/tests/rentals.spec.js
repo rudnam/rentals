@@ -361,6 +361,46 @@ test('water bills come first on a phone, and fold away once entered', async ({ p
   await shot('water-3-entered');
 });
 
+test('a deposit is recorded as a payment, apart from the rent', async ({ page }) => {
+  await page.setViewportSize({ width: 344, height: 882 });
+  await page.clock.setFixedTime(new Date('2026-12-13T09:00:00'));
+  await openSample(page);
+  const dialog = page.getByRole('dialog');
+  const shot = async (label) => {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: test.info().outputPath(`phone-deposit-${label}.png`) });
+  };
+  const amount = dialog.getByLabel('Amount (₱)');
+  const rent = dialog.getByRole('checkbox', { name: /^Rent, Dec 11 – Jan 10/ });
+  const deposit = dialog.getByRole('checkbox', { name: /^Security deposit/ });
+  await page.getByRole('button', { name: 'Record a payment' }).click();
+  await dialog.getByRole('button', { name: /^BA-2A/ }).click();
+  await amount.fill('5000');
+  await expect(rent).toBeChecked(); // the same as the rent, so that's the guess
+  await expect(deposit).not.toBeChecked();
+  await deposit.check();
+  await expect(rent).not.toBeChecked();
+  await shot('1-alone');
+  await rent.check();
+  await dialog.getByRole('button', { name: 'Save payment' }).click();
+  await expect(dialog).toContainText('Nothing is left for the deposit.');
+  await amount.fill('10000');
+  await expect(dialog.locator('label:has(:checked)').last()).toHaveText('Security deposit₱5,000');
+  await shot('2-with-rent');
+  await dialog.getByRole('button', { name: 'Save payment' }).click();
+  await expect(message(page)).toContainText('BA-2A ₱10,000 recorded');
+  await page.locator('.tile', { hasText: 'BA-2A' }).click();
+  await expect(details(page)).toContainText('Security deposit held: ₱5,000');
+  const part = details(page).locator('.part', { hasText: 'Security deposit' });
+  await expect(part).toContainText('Paid ₱5,000 on Dec 13');
+  await shot('3-unit');
+  await part.getByRole('button', { name: 'Change this deposit payment' }).click();
+  await dialog.getByRole('button', { name: 'Remove payment' }).click();
+  await expect(part).toHaveCount(0);
+  await message(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(part).toContainText('Paid ₱5,000 on Dec 13');
+});
+
 test('a tenant leaves and another moves in', async ({ page }) => {
   await openSample(page);
   await section(page, 'Units');

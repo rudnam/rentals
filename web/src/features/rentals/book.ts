@@ -236,6 +236,8 @@ export interface Owing {
   left: number;
   kind: Kind;
   overdue?: OverdueItem;
+  /** A deposit of any amount: it gets what the others leave. */
+  open?: boolean;
 }
 /** All a unit can pay: the rent due now, the next month's once it has begun, then the rest from the oldest. */
 export function owing(book: Book, r: Row, month: Month): Owing[] {
@@ -251,14 +253,16 @@ export function owing(book: Book, r: Row, month: Month): Owing[] {
   const items = [...r.overdue, ...r.due].map(item);
   items.sort((a, b) => monthOrder(a.overdue.month) - monthOrder(b.overdue.month));
   const water = r.um.water_charge.left;
-  const deposit = book.tenancies.find((x) => x.id === r.um.tenancy_id)?.deposit_left ?? 0;
+  const tenancy = book.tenancies.find((x) => x.id === r.um.tenancy_id);
+  const deposit = tenancy?.deposit_left ?? 0;
+  const open = tenancy !== undefined && !book.payments.some((p) => p.kind === 'deposit' && p.tenancy_id === tenancy.id);
   return [
     ...r.rentDue.map(item),
     ...rent('rent', monthLabel(month), r.um.rent_charge.left),
     ...(next && !r.vacant ? rent('next', datesLabel(next), r.unit.rent + r.unit.extra) : []),
     ...items,
     ...(water > 0 ? [{ key: 'water', label: `${t('Water')}, ${monthText(month.name)}`, left: water, kind: 'water' as Kind }] : []),
-    ...(deposit > 0 ? [{ key: 'deposit', label: kindName('deposit'), left: deposit, kind: 'deposit' as Kind }] : []),
+    ...(deposit > 0 || open ? [{ key: 'deposit', label: kindName('deposit'), left: deposit, kind: 'deposit' as Kind, open: !deposit }] : []),
   ];
 }
 
@@ -266,8 +270,10 @@ export function owing(book: Book, r: Row, month: Month): Owing[] {
  * What an amount most likely pays, as people pay: one thing in full, or
  * everything, or the fewest that add up to it, give or take the rounding.
  * Otherwise the rent due first, the oldest water, then other rent, with the rest ahead.
+ * A deposit of any amount is never guessed: it can be the same as the rent.
  */
-export function guess(list: Owing[], amount: number): string[] {
+export function guess(all: Owing[], amount: number): string[] {
+  const list = all.filter((o) => !o.open);
   if (!(amount > 0)) return [];
   const is = (picked: Owing[]) => Math.abs(sum(picked, (o) => o.left) - amount) < 1;
   // The next month's rent is offered early, so it isn't part of "everything".

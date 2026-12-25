@@ -118,29 +118,28 @@ function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; o
   const { code } = row.unit;
   const total = num(amount);
   const keys = picked ?? guess(list, total);
-  // The next month's rent gets what the others leave.
+  // The next month's rent gets what the others leave, and a deposit of any amount what that leaves.
   const items = list.filter((o) => keys.includes(o.key));
   const paying = [...items.filter((o) => o.overdue), ...items.filter((o) => !o.overdue && o.key !== 'next')];
   const next = keys.includes('next') ? nextMonth(book) : undefined;
   const closes = next && unclosed(book);
   const gets = new Map<string, number>();
   let over = total;
-  for (const o of [...paying, ...items.filter((o) => o.key === 'next')]) {
-    const got = round2(Math.min(over, o.left));
+  for (const o of [...paying.filter((o) => !o.open), ...items.filter((o) => o.key === 'next'), ...paying.filter((o) => o.open)]) {
+    const got = o.open ? over : round2(Math.min(over, o.left));
     gets.set(o.key, got);
     over = round2(over - got);
   }
   // What's over is for whoever lives there now.
   const ahead = items.filter((o) => o.kind !== 'deposit' && (!o.overdue || isCurrent(row, o.overdue)));
 
+  const from = nextDates(month);
+  const nothing = t('Nothing is owed now. You can record rent for {dates} from {date}.', { dates: datesLabel(from), date: shortDate(from.starts_on) });
   if (!list.length) {
-    const from = nextDates(month);
     return (
       <>
         <h2 id="dialog-title">{t('{unit} payment', { unit: code })}</h2>
-        <p>
-          {t('Nothing is owed now. You can record rent for {dates} from {date}.', { dates: datesLabel(from), date: shortDate(from.starts_on) })}
-        </p>
+        <p>{nothing}</p>
         <div className="dialog-buttons">
           <button type="button" className="btn" onClick={onBack ?? (() => ask(null))}>
             {onBack ? t('Back') : t('Close')}
@@ -151,13 +150,17 @@ function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; o
   }
 
   function pick(key: string) {
-    const now = keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key];
+    const adding = !keys.includes(key);
+    // Choosing the deposit corrects a guess that left nothing for it.
+    const instead = adding && !picked && !over && list.some((o) => o.key === key && o.open);
+    const now = instead ? [key] : adding ? [...keys, key] : keys.filter((k) => k !== key);
     setPicked(now);
-    if (!typed) setAmount(now.length ? String(sum(list.filter((o) => now.includes(o.key)), (o) => o.left)) : '');
+    if (!typed) setAmount(String(sum(list.filter((o) => now.includes(o.key)), (o) => o.left) || ''));
   }
   async function record(v: Values) {
     if (!total) throw new Error(t('Enter the amount.'));
     if (!items.length) throw new Error(t('Choose what this pays.'));
+    if (items.some((o) => o.open && !gets.get(o.key))) throw new Error(t('Nothing is left for the deposit.'));
     const input = {
       unit_id: row.unit.id,
       items: paying.map((o) => ({ overdue_id: o.overdue?.id ?? null, kind: o.kind })),
@@ -185,6 +188,7 @@ function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; o
         />
         <Field label={t('Date paid')} name="paid_on" type="date" defaultValue={today()} required />
       </div>
+      {list.every((o) => o.open) && <p className="hint">{nothing}</p>}
       <fieldset className="picks">
         <legend>{t('Pays for')}</legend>
         {list.map((o) => {
@@ -193,7 +197,7 @@ function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; o
             <label key={o.key}>
               <input type="checkbox" checked={keys.includes(o.key)} onChange={() => pick(o.key)} />
               <span>{o.label}</span>
-              <b>{got && o.left - got >= 1 ? t('{amount} of {total}', { amount: peso(got), total: peso(o.left) }) : peso(o.left)}</b>
+              <b>{o.open ? got > 0 && peso(got) : got && o.left - got >= 1 ? t('{amount} of {total}', { amount: peso(got), total: peso(o.left) }) : peso(o.left)}</b>
             </label>
           );
         })}
