@@ -78,7 +78,7 @@ type ImportOverdue struct {
 // Import fills an account that has no units yet, through the same changes the
 // owner makes. It is all or nothing; with check, it is nothing, and the book is
 // what would have been saved.
-func (s *Store) Import(ctx context.Context, userID int64, in Import, check bool) (Book, error) {
+func (s *Store) Import(ctx context.Context, userID int64, by string, in Import, check bool) (Book, error) {
 	var out Book
 	err := s.inTx(ctx, func(q *Queries) error {
 		im := importer{q: q, ctx: ctx, user: userID, in: in, ids: map[string]int64{}, owed: map[debt]ImportOverdue{}}
@@ -93,7 +93,7 @@ func (s *Store) Import(ctx context.Context, userID int64, in Import, check bool)
 		if check {
 			return errCheck
 		}
-		return nil
+		return q.logOne(ctx, CreateChangeParams{UserID: userID, MadeAt: db.Now(), MadeBy: by, What: "import", Action: "added"}, []ChangeField{})
 	})
 	if errors.Is(err, errCheck) {
 		err = nil

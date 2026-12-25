@@ -2,17 +2,18 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { t } from '../../i18n';
 import { hasMeter, monthShort, rowsOf } from './book';
 import { useDesk } from './desk';
+import { Changes } from './Changes';
 import { NoUnits } from './dialogs';
 import { Choice } from './ui';
 import { When } from './UnitPane';
 
-type What = 'rent' | 'water' | 'use';
+type What = 'rent' | 'water' | 'use' | 'changes';
 
-export function History() {
+export function History({ email }: { email: string }) {
   const { book, month, rows, open } = useDesk();
   const [what, setWhat] = useState<What>('rent');
-  // The newest months are the ones to see; older ones are a swipe away.
   const table = useRef<HTMLDivElement>(null);
+  // The newest months are the ones to see; older ones are a swipe away.
   useLayoutEffect(() => {
     table.current?.scrollTo({ left: table.current.scrollWidth });
   }, [what]);
@@ -24,11 +25,13 @@ export function History() {
         <h1>{t('History')}</h1>
         {rows.length > 0 && (
           <Choice
+            className="four"
             label={t('Show')}
             options={[
               ['rent', t('Rent paid')],
               ['water', t('Water paid')],
               ['use', t('Water use')],
+              ['changes', t('Changes')],
             ]}
             value={what}
             onChange={setWhat}
@@ -36,8 +39,9 @@ export function History() {
         )}
       </div>
       {!rows.length && <NoUnits />}
-      {rows.length > 0 && !units.length && <p className="muted">{t('No unit has an in-house meter.')}</p>}
-      {units.length > 0 && (
+      {what === 'changes' && <Changes email={email} />}
+      {what !== 'changes' && rows.length > 0 && !units.length && <p className="muted">{t('No unit has an in-house meter.')}</p>}
+      {what !== 'changes' && units.length > 0 && (
         <div ref={table} className="history">
           <table>
             <thead>

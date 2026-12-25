@@ -5,7 +5,7 @@ import { language } from './language';
 // The JSON types come from the Go server (each feature's api.go), generated
 // by scripts/gen.sh into gen/, so they can't drift from it.
 import type { Access, AuthOptions, Me, Owner } from './gen/account';
-import type { Book } from './gen/rentals';
+import type { Book, Changes } from './gen/rentals';
 
 export type { Access, AuthOptions, Me, Owner };
 
@@ -82,6 +82,8 @@ export const api = {
   },
   /** Every change to the book answers with the whole book after it. */
   changeBook: ([method, path, input]: BookChange) => request<Book>(method, `/api/rentals${path}`, input),
+  /** The history of changes: older than an entry, and for units whose name has the text. */
+  changes: (before = 0, unit = '') => request<Changes>('GET', `/api/rentals/changes?before=${before}&unit=${encodeURIComponent(unit)}`),
   exportLink: () => `/api/rentals/export${owner === null ? '' : `?account=${owner}`}`,
   importSheet: (file: File) => request<Book>('POST', '/api/rentals/import', file),
 };

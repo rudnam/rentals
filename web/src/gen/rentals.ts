@@ -186,3 +186,48 @@ export interface ImportCheck {
    */
   notes: string[];
 }
+/**
+ * Changes is a part of the history of changes, the latest first.
+ */
+export interface Changes {
+  changes: Change[];
+  /**
+   * More is whether there are older ones.
+   */
+  more: boolean;
+}
+/**
+ * Change is one thing an edit changed.
+ */
+export interface Change {
+  id: number /* int64 */;
+  at: string;
+  /**
+   * By is the email address of who made it.
+   */
+  by: string;
+  what: 'provider' | 'property' | 'unit' | 'tenant' | 'month' | 'bill' | 'reading' | 'debt' | 'payment' | 'import';
+  action: 'added' | 'changed' | 'removed' | 'restored';
+  /**
+   * Unit is the unit's name then, if it's about one.
+   */
+  unit: string;
+  /**
+   * Name is a bill's, property's or month's; a payment's or debt's kind; or
+   * a reading's month.
+   */
+  name: string;
+  /**
+   * Fields are those that changed, or all of what was added or removed.
+   */
+  fields: ChangeField[];
+}
+/**
+ * ChangeField is a value before and after, as text: a plain number, a date, or
+ * what was typed. Empty when there was none.
+ */
+export interface ChangeField {
+  field: string;
+  from: string;
+  to: string;
+}

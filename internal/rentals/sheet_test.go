@@ -76,7 +76,7 @@ func TestReadSpreadsheet(t *testing.T) {
 	if err := conn.QueryRow(`INSERT INTO users (email, password_hash, created_at) VALUES ('a@example.com', '', ?) RETURNING id`, db.Now()).Scan(&user); err != nil {
 		t.Fatal(err)
 	}
-	b, err := rentals.NewStore(conn).Import(context.Background(), user, in, false)
+	b, err := rentals.NewStore(conn).Import(context.Background(), user, "owner@example.com", in, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestWriteSpreadsheet(t *testing.T) {
 		if err := conn.QueryRow(`INSERT INTO users (email, password_hash, created_at) VALUES (?, '', ?) RETURNING id`, email, db.Now()).Scan(&user); err != nil {
 			t.Fatal(err)
 		}
-		b, err := rentals.NewStore(conn).Import(context.Background(), user, in, false)
+		b, err := rentals.NewStore(conn).Import(context.Background(), user, "owner@example.com", in, false)
 		if err != nil {
 			t.Fatal(err)
 		}

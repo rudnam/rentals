@@ -401,6 +401,55 @@ test('a deposit is recorded as a payment, apart from the rent', async ({ page })
   await expect(part).toContainText('Paid ₱5,000 on Dec 13');
 });
 
+test('History lists every change, also what was removed', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openSample(page);
+  const dialog = page.getByRole('dialog');
+  const changes = page.locator('.change');
+  await section(page, 'Water');
+  for (const code of ['BA-1A', 'BA-1B']) {
+    const reading = page.getByLabel(`Present reading for ${code}`);
+    const saved = page.waitForResponse(/\/reading$/);
+    await reading.fill(String(Number(await reading.inputValue()) + 1));
+    await reading.blur();
+    await saved;
+  }
+  await section(page, 'Home');
+  await page.getByRole('button', { name: 'Record a payment' }).click();
+  await dialog.getByRole('button', { name: /^BA-2A/ }).click();
+  await dialog.getByLabel('Amount (₱)').fill('5000');
+  await dialog.locator('label:has(:checked)').click();
+  await dialog.getByRole('checkbox', { name: /^Security deposit/ }).check();
+  await dialog.getByRole('button', { name: 'Save payment' }).click();
+  await expect(message(page)).toContainText('BA-2A ₱5,000 recorded');
+  await section(page, 'History');
+  await page.getByRole('button', { name: 'Changes', exact: true }).click();
+  await expect(changes.first()).toContainText('BA-2A deposit recorded');
+  await expect(changes.first()).toContainText('₱5,000, paid');
+  // An undo is a change too, and shows at once.
+  await message(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(changes.first()).toContainText('BA-2A payment removed');
+  await expect(changes.first()).toContainText('Security deposit, ₱5,000, paid');
+  await expect(changes.nth(1)).toContainText('BA-2A deposit recorded');
+  await expect(changes.last()).toContainText('Spreadsheet imported');
+  await page.getByRole('button', { name: /^2 water readings/ }).click();
+  await expect(page.locator('.change-list li')).toHaveCount(2);
+  await expect(page.locator('.change-list')).toContainText('→');
+  await expect(page.locator('.changes')).not.toContainText('@'); // all by this account
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: test.info().outputPath('phone-changes.png') });
+  await page.getByLabel('Find a unit').fill('ba-1b');
+  await expect(changes).toHaveCount(1);
+  await expect(changes).toContainText('BA-1B reading');
+  await page.getByLabel('Find a unit').fill('zz');
+  await expect(page.getByText('No changes to a unit with that name.')).toBeVisible();
+  await page.getByLabel('Find a unit').fill('');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(changes.first()).toBeVisible();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: test.info().outputPath('desktop-changes.png') });
+});
+
 test('a tenant leaves and another moves in', async ({ page }) => {
   await openSample(page);
   await section(page, 'Units');

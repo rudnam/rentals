@@ -189,3 +189,19 @@ UPDATE payments SET period_id = sqlc.arg(period_id), amount = sqlc.arg(amount), 
 
 -- name: DeletePayment :exec
 DELETE FROM payments WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
+
+-- The history of changes.
+
+-- name: CreateChange :exec
+INSERT INTO changes (user_id, made_at, made_by, what, action, unit, name, fields)
+VALUES (
+    sqlc.arg(user_id), sqlc.arg(made_at), sqlc.arg(made_by), sqlc.arg(what), sqlc.arg(action),
+    sqlc.arg(unit), sqlc.arg(name), sqlc.arg(fields)
+);
+
+-- name: ListChanges :many
+SELECT id, made_at, made_by, what, action, unit, name, fields
+FROM changes
+WHERE user_id = sqlc.arg(user_id) AND id < sqlc.arg(before) AND LOWER(unit) LIKE sqlc.arg(unit)
+ORDER BY id DESC
+LIMIT sqlc.arg(most);

@@ -167,6 +167,20 @@ button.item:hover strong, button.item:hover b { text-decoration: underline; text
 @keyframes fill { from { transform: scaleX(0); } }
 .below { margin-top: 40px; }
 
+/* ---- the history of changes ---- */
+.changes { max-width: 640px; }
+.changes .find { display: block; max-width: none; }
+.changes h2 { margin: 24px 0 2px; font-size: 1rem; }
+.change { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; width: 100%; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.change strong { font-weight: 600; overflow-wrap: anywhere; }
+.change time { font-size: 0.875rem; line-height: 1.65; color: var(--muted); }
+.change span { grid-column: 1 / -1; font-size: 0.9375rem; color: var(--muted); overflow-wrap: anywhere; }
+.change-list { padding: 4px 0 10px 16px; border-bottom: 1px solid var(--border); }
+.change-list li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 0.9375rem; }
+.change-list b { font-weight: 600; white-space: nowrap; }
+.change-list span { color: var(--muted); text-align: right; }
+.changes > .btn, .changes > p { margin-top: 16px; }
+
 /* ---- Units ---- */
 .head.sticky { position: sticky; top: 0; z-index: 2; }
 .tools { display: flex; flex-wrap: wrap; gap: 10px; width: 100%; }
@@ -472,6 +486,7 @@ form > :is(.fields, .hint) + .picks { margin-top: 20px; }
   .soon-choice { width: 100%; }
   .desk .round.phone-only { display: grid !important; }
   .choice button { flex: 1; padding: 0 4px; font-size: 0.9375rem; }
+  .choice.four button { font-size: 0.875rem; line-height: 1.25; white-space: normal; }
   .tools select, .find { flex: 1 1 40%; min-width: 0; max-width: none; }
   .history { scroll-snap-type: x proximity; scroll-padding-left: 88px; }
   .history th:not(:first-child) { scroll-snap-align: start; }
