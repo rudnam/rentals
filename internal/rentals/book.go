@@ -16,7 +16,7 @@ const (
 
 	kindWater = "water"
 	kindRent  = "rent"
-	// A new tenant's security deposit, which only payments are for.
+	// A tenant's security deposit, which only payments are for.
 	kindDeposit = "deposit"
 
 	originMonth   = "month"
@@ -35,6 +35,7 @@ type book struct {
 	overdueRows map[int64]ListOverdueItemsRow
 	monthRows   map[[2]int64]ListUnitMonthsRow // by period and unit
 	paid        map[int64]float64              // by overdue item
+	deposits    map[int64]float64              // paid, by tenancy
 	ahead       map[payer]float64              // paid too much so far, while months are worked out
 
 	// The same payments and overdue items by where each month looks for them.
@@ -58,6 +59,7 @@ func loadBook(ctx context.Context, q *Queries, userID int64) (*book, error) {
 		overdueRows: map[int64]ListOverdueItemsRow{},
 		monthRows:   map[[2]int64]ListUnitMonthsRow{},
 		paid:        map[int64]float64{},
+		deposits:    map[int64]float64{},
 		ahead:       map[payer]float64{},
 
 		monthPayments: map[[2]int64][]Payment{},
@@ -123,6 +125,7 @@ func loadBook(ctx context.Context, q *Queries, userID int64) (*book, error) {
 			Kind: r.Kind, Amount: r.Amount, PaidOn: r.PaidOn, Note: r.Note,
 		}
 		if r.Kind == kindDeposit {
+			b.deposits[r.TenancyID.Int64] = round2(b.deposits[r.TenancyID.Int64] + r.Amount)
 			for i := range b.Tenancies {
 				if t := &b.Tenancies[i]; t.ID == r.TenancyID.Int64 {
 					t.DepositLeft = remaining(t.DepositLeft, r.Amount)
@@ -138,6 +141,14 @@ func loadBook(ctx context.Context, q *Queries, userID int64) (*book, error) {
 			b.monthPayments[at] = append(b.monthPayments[at], p)
 		}
 		b.Payments = append(b.Payments, p)
+	}
+	for i := range b.Tenancies {
+		// The deposit held is what was typed in or what was paid, if that's more.
+		t := &b.Tenancies[i]
+		typed := depositAmount(t.Deposit)
+		if paid := b.deposits[t.ID]; paid > typed && (typed > 0 || t.Deposit == "") {
+			t.Deposit = strings.TrimPrefix(pesos(paid), "₱")
+		}
 	}
 	for _, r := range overdue {
 		if left := b.overdueLeft(r.ID); left > 0 {
@@ -332,6 +343,21 @@ func (b *book) overdueLeft(id int64) float64 {
 		return 0
 	}
 	return remaining(o.Amount, b.paid[id])
+}
+
+func (b *book) tenancy(id int64) Tenancy {
+	for _, t := range b.Tenancies {
+		if t.ID == id {
+			return t
+		}
+	}
+	return Tenancy{}
+}
+
+// depositOpen is whether a deposit of any amount can be paid: none has been,
+// and what's owed isn't known.
+func (b *book) depositOpen(tenancyID int64) bool {
+	return b.tenancyRows[tenancyID].DepositDue == 0 && b.deposits[tenancyID] == 0
 }
 
 // latest is the month being worked on, or nil before the first one.

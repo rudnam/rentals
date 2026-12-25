@@ -66,6 +66,7 @@ export function UnitPane({ row: r }: { row: Row }) {
       </div>
       <div key={unit.id} className="arrive">
         {r.vacant ? <VacantPart row={r} /> : r.short ? <StaysPart row={r} /> : <RentPart row={r} />}
+        {!r.vacant && !r.short && <DepositPart row={r} />}
         {hasMeter(r) && <WaterPart row={r} />}
         <OverduePart row={r} />
         {current && !r.vacant && !r.short && (
@@ -150,7 +151,7 @@ function LastMonth({ row: r, kind }: { row: Row; kind: 'water' | 'rent' }) {
 }
 
 function RentPart({ row: r }: { row: Row }) {
-  const { book, month, current, ask } = useDesk();
+  const { book, current, ask } = useDesk();
   const next = current ? nextMonth(book) : undefined;
   const { um, unit } = r;
   const { due } = um.rent_charge;
@@ -166,20 +167,26 @@ function RentPart({ row: r }: { row: Row }) {
         <RecordButton row={r} kind="rent" />
       </div>
       <Paid row={r} kind="rent" />
-      {book.payments
-        .filter((p) => p.kind === 'deposit' && p.tenancy_id === um.tenancy_id && p.month_id === month.id)
-        .map((p) => (
-          <div key={p.id}>
-            <h4>{kindName(p.kind)}</h4>
-            <PaidLine payment={p} onChange={() => ask(<EditPaymentDialog payment={p} code={unit.code} />)} />
-          </div>
-        ))}
       <LastMonth row={r} kind="rent" />
       {next && !r.rentLeft && full > 0 && (
         <button type="button" className="btn full" onClick={() => ask(<PaymentDialog unitId={unit.id} owingKey="next" />)}>
           {t('Record rent for {dates}', { dates: datesLabel(next) })}
         </button>
       )}
+    </section>
+  );
+}
+
+function DepositPart({ row: r }: { row: Row }) {
+  const { book, month, ask } = useDesk();
+  const list = book.payments.filter((p) => p.kind === 'deposit' && p.tenancy_id === r.um.tenancy_id && p.month_id === month.id);
+  if (!list.length) return null;
+  return (
+    <section className="part">
+      <h3>{kindName('deposit')}</h3>
+      {list.map((p) => (
+        <PaidLine key={p.id} payment={p} onChange={() => ask(<EditPaymentDialog payment={p} code={r.unit.code} />)} />
+      ))}
     </section>
   );
 }
@@ -228,7 +235,7 @@ function PaidLine({ payment: p, brief, onChange }: { payment: Payment; brief?: b
         {p.note && <small>{p.note}</small>}
       </span>
       {onChange && (
-        <button type="button" className="text" aria-label={p.kind === 'water' ? t('Change this water payment') : t('Change this rent payment')} onClick={onChange}>
+        <button type="button" className="text" aria-label={p.kind === 'water' ? t('Change this water payment') : p.kind === 'deposit' ? t('Change this deposit payment') : t('Change this rent payment')} onClick={onChange}>
           {t('Change')}
         </button>
       )}

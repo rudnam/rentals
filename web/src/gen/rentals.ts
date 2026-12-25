@@ -49,6 +49,9 @@ export interface Tenancy {
   unit_id: number /* int64 */;
   moved_in: string;
   moved_out: string;
+  /**
+   * Deposit is what is held: as typed in, or what was paid if that's more.
+   */
   deposit: string;
   /**
    * DepositLeft is what a new tenant has still to pay of it.
