@@ -84,6 +84,11 @@ for (const [name, viewport] of [
       for (const [i, view] of ['home', 'units', 'water', 'history', 'slips'].entries()) {
         await nav.nth(i).click();
         await check(view);
+        if (view === 'history') {
+          await page.locator('.choice button').last().click();
+          await expect(page.locator('.change').first()).toBeVisible();
+          await check('changes');
+        }
       }
       await page.locator('nav button').first().click();
       await page.locator('.next .btn').last().click();

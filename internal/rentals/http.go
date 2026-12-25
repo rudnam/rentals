@@ -14,10 +14,11 @@ type Handler struct{ store *Store }
 
 func NewHandler(st *Store) *Handler { return &Handler{store: st} }
 
-// Register adds the routes. Every one but the export answers with the whole book.
+// Register adds the routes. Every one but the export and the changes answers with the whole book.
 func (h *Handler) Register(mux *http.ServeMux, requireUser func(http.Handler) http.Handler) {
 	handle := func(pattern string, fn httpx.HandlerFunc) { mux.Handle(pattern, requireUser(fn)) }
 	handle("GET /api/rentals/book", h.book)
+	handle("GET /api/rentals/changes", h.changes)
 	handle("POST /api/rentals/import", h.importSheet)
 	handle("GET /api/rentals/export", h.exportSheet)
 	handle("PUT /api/rentals/settings", write(h, editSettings))
@@ -54,6 +55,19 @@ func (h *Handler) book(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// changes lists the history: ?before=<id> for older ones, and ?unit= for units
+// whose name has that text.
+func (h *Handler) changes(w http.ResponseWriter, r *http.Request) error {
+	q := r.URL.Query()
+	before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
+	list, err := h.store.Changes(r.Context(), account.UserFrom(r).ID, before, q.Get("unit"))
+	if err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, list)
+	return nil
+}
+
 // maxSheet is the size limit for an imported spreadsheet.
 const maxSheet = 10 << 20
 
@@ -73,7 +87,7 @@ func (h *Handler) importSheet(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	check := r.URL.Query().Get("check") == "1"
-	b, err := h.store.Import(r.Context(), account.UserFrom(r).ID, in, check)
+	b, err := h.store.Import(r.Context(), account.UserFrom(r).ID, account.SignedIn(r).Email, in, check)
 	if err != nil {
 		return err
 	}
@@ -127,7 +141,7 @@ func write[T any](h *Handler, fn func(c *change, id int64, in T) error) httpx.Ha
 				return err
 			}
 		}
-		b, err := h.store.Change(r.Context(), account.UserFrom(r).ID, func(c *change) error { return fn(c, id, in) })
+		b, err := h.store.Change(r.Context(), account.UserFrom(r).ID, account.SignedIn(r).Email, func(c *change) error { return fn(c, id, in) })
 		if err != nil {
 			return err
 		}

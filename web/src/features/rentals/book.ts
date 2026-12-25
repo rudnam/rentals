@@ -37,9 +37,9 @@ export const sum = <T>(list: T[], of: (x: T) => number) => round2(list.reduce((s
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const isISO = (s: string) => /^\d{4}-\d\d-\d\d$/.test(s);
 const parse = (s: string) => new Date(s + 'T12:00');
-const iso = (d: Date) =>
+export const dateOf = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-export const today = () => iso(new Date());
+export const today = () => dateOf(new Date());
 export function shortDate(s: string, year = false) {
   if (!isISO(s)) return s;
   const d = parse(s);
@@ -53,7 +53,7 @@ function addMonth(s: string) {
   d.setDate(1);
   d.setMonth(d.getMonth() + 1);
   d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
-  return iso(d);
+  return dateOf(d);
 }
 
 /** Deposits are free text; old records start theirs with "Dep". */
@@ -74,7 +74,7 @@ export function nextDates(last?: Month): MonthDates {
   }
   // The bills run from the 11th to the 10th, due on the 20th.
   const d = new Date();
-  const at = (month: number, day: number) => iso(new Date(d.getFullYear(), d.getMonth() + month, day));
+  const at = (month: number, day: number) => dateOf(new Date(d.getFullYear(), d.getMonth() + month, day));
   const n = d.getDate() > 10 ? 1 : 0;
   return { starts_on: at(n - 1, 11), ends_on: at(n, 10), cut_off_on: at(n, 20) };
 }

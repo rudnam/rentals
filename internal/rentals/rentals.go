@@ -57,22 +57,25 @@ type change struct {
 	book *book
 }
 
-// Change makes one change in a transaction and returns the book after it.
-func (s *Store) Change(ctx context.Context, userID int64, fn func(c *change) error) (Book, error) {
+// Change makes one change in a transaction, saves what it changed and who made
+// it (an email address) in the history, and returns the book after it.
+func (s *Store) Change(ctx context.Context, userID int64, by string, fn func(c *change) error) (Book, error) {
 	var out Book
 	err := s.inTx(ctx, func(q *Queries) error {
 		b, err := loadBook(ctx, q, userID)
 		if err != nil {
 			return err
 		}
+		was := b.records() // a change may write to the book
 		if err := fn(&change{Queries: q, ctx: ctx, user: userID, book: b}); err != nil {
 			return err
 		}
-		if b, err = loadBook(ctx, q, userID); err != nil {
+		after, err := loadBook(ctx, q, userID)
+		if err != nil {
 			return err
 		}
-		out = b.Book
-		return nil
+		out = after.Book
+		return q.log(ctx, userID, by, b, was, after)
 	})
 	return out, err
 }

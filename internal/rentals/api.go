@@ -1,5 +1,7 @@
 package rentals
 
+import "time"
+
 // The JSON types this feature sends; scripts/gen.sh turns them into TypeScript
 // (web/src/gen/rentals.ts).
 //
@@ -151,4 +153,36 @@ type ImportCheck struct {
 	WaterUnpaid float64 `json:"water_unpaid"`
 	// Notes are what the owner should check.
 	Notes []string `json:"notes"`
+}
+
+// Changes is a part of the history of changes, the latest first.
+type Changes struct {
+	Changes []Change `json:"changes"`
+	// More is whether there are older ones.
+	More bool `json:"more"`
+}
+
+// Change is one thing an edit changed.
+type Change struct {
+	ID int64     `json:"id"`
+	At time.Time `json:"at"`
+	// By is the email address of who made it.
+	By     string `json:"by"`
+	What   string `json:"what" tstype:"'provider' | 'property' | 'unit' | 'tenant' | 'month' | 'bill' | 'reading' | 'debt' | 'payment' | 'import'"`
+	Action string `json:"action" tstype:"'added' | 'changed' | 'removed' | 'restored'"`
+	// Unit is the unit's name then, if it's about one.
+	Unit string `json:"unit"`
+	// Name is a bill's, property's or month's; a payment's or debt's kind; or
+	// a reading's month.
+	Name string `json:"name"`
+	// Fields are those that changed, or all of what was added or removed.
+	Fields []ChangeField `json:"fields"`
+}
+
+// ChangeField is a value before and after, as text: a plain number, a date, or
+// what was typed. Empty when there was none.
+type ChangeField struct {
+	Field string `json:"field"`
+	From  string `json:"from"`
+	To    string `json:"to"`
 }

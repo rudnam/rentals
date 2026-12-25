@@ -294,7 +294,7 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
             {view === 'home' && <Home />}
             {view === 'units' && <Units />}
             {view === 'water' && <Water />}
-            {view === 'history' && <History />}
+            {view === 'history' && <History email={account.email} />}
             {view === 'slips' && <Slips />}
             {view === 'settings' && <Settings account={account} />}
           </div>

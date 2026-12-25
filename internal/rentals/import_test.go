@@ -66,7 +66,7 @@ func TestImport(t *testing.T) {
 	// A mistake anywhere leaves the account as it was.
 	wrong := records()
 	wrong.Months[2].Units[0].Code = "103"
-	if _, err := st.Import(ctx, user, wrong, false); err == nil {
+	if _, err := st.Import(ctx, user, "owner@example.com", wrong, false); err == nil {
 		t.Fatal("imported an unknown unit")
 	}
 	if b, _ := st.Book(ctx, user); len(b.Months) != 0 || len(b.Properties) != 0 {
@@ -74,14 +74,14 @@ func TestImport(t *testing.T) {
 	}
 
 	// Only checking answers with the book, and saves nothing.
-	if b, err := st.Import(ctx, user, records(), true); err != nil || len(b.Units) != 2 {
+	if b, err := st.Import(ctx, user, "owner@example.com", records(), true); err != nil || len(b.Units) != 2 {
 		t.Fatalf("check: %d units, %v", len(b.Units), err)
 	}
 	if b, _ := st.Book(ctx, user); len(b.Units) != 0 {
 		t.Fatal("checking saved something")
 	}
 
-	b, err := st.Import(ctx, user, records(), false)
+	b, err := st.Import(ctx, user, "owner@example.com", records(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestImport(t *testing.T) {
 		t.Errorf("overdue: %+v", b.Overdue)
 	}
 
-	if _, err := st.Import(ctx, user, records(), false); err == nil {
+	if _, err := st.Import(ctx, user, "owner@example.com", records(), false); err == nil {
 		t.Error("imported over existing records")
 	}
 }

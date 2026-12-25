@@ -11,6 +11,41 @@ import (
 	"time"
 )
 
+const createChange = `-- name: CreateChange :exec
+
+INSERT INTO changes (user_id, made_at, made_by, what, action, unit, name, fields)
+VALUES (
+    ?1, ?2, ?3, ?4, ?5,
+    ?6, ?7, ?8
+)
+`
+
+type CreateChangeParams struct {
+	UserID int64
+	MadeAt time.Time
+	MadeBy string
+	What   string
+	Action string
+	Unit   string
+	Name   string
+	Fields string
+}
+
+// The history of changes.
+func (q *Queries) CreateChange(ctx context.Context, arg CreateChangeParams) error {
+	_, err := q.db.ExecContext(ctx, createChange,
+		arg.UserID,
+		arg.MadeAt,
+		arg.MadeBy,
+		arg.What,
+		arg.Action,
+		arg.Unit,
+		arg.Name,
+		arg.Fields,
+	)
+	return err
+}
+
 const createOverdueItem = `-- name: CreateOverdueItem :exec
 
 INSERT INTO overdue_items (user_id, unit_id, tenancy_id, kind, period_label, amount, note, charge_period_id, origin, created_at)
@@ -376,6 +411,69 @@ func (q *Queries) GetWaterProvider(ctx context.Context, userID int64) (string, e
 	var water_provider string
 	err := row.Scan(&water_provider)
 	return water_provider, err
+}
+
+const listChanges = `-- name: ListChanges :many
+SELECT id, made_at, made_by, what, action, unit, name, fields
+FROM changes
+WHERE user_id = ?1 AND id < ?2 AND LOWER(unit) LIKE ?3
+ORDER BY id DESC
+LIMIT ?4
+`
+
+type ListChangesParams struct {
+	UserID int64
+	Before int64
+	Unit   string
+	Most   int64
+}
+
+type ListChangesRow struct {
+	ID     int64
+	MadeAt time.Time
+	MadeBy string
+	What   string
+	Action string
+	Unit   string
+	Name   string
+	Fields string
+}
+
+func (q *Queries) ListChanges(ctx context.Context, arg ListChangesParams) ([]ListChangesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listChanges,
+		arg.UserID,
+		arg.Before,
+		arg.Unit,
+		arg.Most,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListChangesRow{}
+	for rows.Next() {
+		var i ListChangesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MadeAt,
+			&i.MadeBy,
+			&i.What,
+			&i.Action,
+			&i.Unit,
+			&i.Name,
+			&i.Fields,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listOverdueItems = `-- name: ListOverdueItems :many

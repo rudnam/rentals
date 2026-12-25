@@ -42,9 +42,21 @@ func (h *Handler) RequireOwner(next http.Handler) http.Handler {
 		if err != nil {
 			return err
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, owner)))
+		ctx := context.WithValue(r.Context(), signedInKey{}, UserFrom(r))
+		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, ctxKey{}, owner)))
 		return nil
 	}))
+}
+
+type signedInKey struct{}
+
+// SignedIn is who made the request: UserFrom, or the helper when that is the
+// owner they help.
+func SignedIn(r *http.Request) User {
+	if u, ok := r.Context().Value(signedInKey{}).(User); ok {
+		return u
+	}
+	return UserFrom(r)
 }
 
 func errNoAccess() error {
