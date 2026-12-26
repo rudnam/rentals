@@ -313,6 +313,7 @@ test('a move-out can still be undone from the unit, and a part-paid debt removed
   await details(page).getByRole('button', { name: 'Move tenant out' }).click();
   await dialog.getByRole('button', { name: 'Mark as vacant' }).click();
   await expect(details(page)).toContainText('Vacant since');
+  await expect.poll(() => page.evaluate(() => history.state)).toBeNull(); // the dialog's step has gone
   await page.reload();
   await page.waitForTimeout(400);
   await page.screenshot({ path: test.info().outputPath('phone-vacant.png') });
