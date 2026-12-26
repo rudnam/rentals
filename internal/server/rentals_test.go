@@ -672,6 +672,99 @@ INSERT INTO overdue_items (user_id, unit_id, kind, period_label, amount, paid_at
 	eq(t, "Lh-A rent now", l.unit(l.month(), 3).RentCharge.Left, 0.0)
 	eq(t, "overdue", len(b.Overdue), 1)
 	eq(t, "its tenant", *b.Overdue[0].TenancyID, *l.unit(l.month(), 1).TenancyID)
+	var settled string
+	if err := conn.QueryRowContext(ctx, `SELECT GROUP_CONCAT(period_label) FROM overdue_items WHERE settled = 1`).Scan(&settled); err != nil {
+		t.Fatal(err)
+	}
+	eq(t, "paid without a record", settled, "Jun '26")
+}
+
+// A month a spreadsheet says is paid, but not when, can be given the date.
+func TestDateForAPaidMonth(t *testing.T) {
+	ts, conn := newTestServerDB(t)
+	c := newClient(t, ts)
+	c.signup("alice@example.com")
+	in := rentals.Import{Units: []rentals.ImportUnit{{Code: "1C", Property: "Building", Water: "own"}, {Code: "1D", Property: "Building", Water: "own"}}}
+	for i, m := range []rentals.MonthInput{
+		{StartsOn: "2026-09-11", EndsOn: "2026-10-10", CutOffOn: "2026-10-19"},
+		{StartsOn: "2026-10-11", EndsOn: "2026-11-10", CutOffOn: "2026-11-19"},
+		{StartsOn: "2026-11-11", EndsOn: "2026-12-10", CutOffOn: "2026-12-19"},
+	} {
+		paid := []rentals.ImportPayment{{Kind: "rent", Amount: 6000, PaidOn: m.EndsOn}}
+		month := rentals.ImportMonth{MonthInput: m, Bills: []rentals.WaterBill{{Name: "Main"}}, Units: []rentals.ImportUnitMonth{{Code: "1C", Rent: 6000, Payments: paid}, {Code: "1D", Rent: 6000, Payments: paid}}}
+		if i == 1 {
+			month.Units[0].Payments = nil
+		}
+		in.Months = append(in.Months, month)
+	}
+	var user int64
+	if err := conn.QueryRow(`SELECT id FROM users`).Scan(&user); err != nil {
+		t.Fatal(err)
+	}
+	b, err := rentals.NewStore(conn).Import(context.Background(), user, "alice@example.com", in, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &landlord{client: c, b: b}
+	id, other := b.Units[0].ID, b.Units[1].ID
+	november := func() rentals.Charge { return l.unit(l.b.Months[1], id).RentCharge }
+	undated := func(when string) {
+		t.Helper()
+		if got := november(); got.UndatedID == nil || got.PaidOn != "" || got.Left != 0 {
+			t.Fatalf("%s: %+v", when, got)
+		}
+		eq(t, when+", debts", len(l.b.Overdue), 0)
+	}
+	undated("imported")
+	if got := l.unit(b.Months[1], other).RentCharge; got.UndatedID != nil {
+		t.Errorf("one with a date: %+v", got)
+	}
+
+	pay := rentals.PaymentInput{UnitID: id, OverdueID: november().UndatedID, Amount: 6000, PaidOn: "2026-10-05"}
+	more, wrong := pay, pay
+	more.Amount, wrong.UnitID = 6001, other
+	l.refused(400, "POST", "/payments", more)
+	l.refused(404, "POST", "/payments", wrong)
+
+	// It was received in the month of its date, for the one it paid.
+	l.ok("POST", "/payments", pay)
+	p := l.b.Payments[len(l.b.Payments)-1]
+	eq(t, "received in", p.MonthID, l.b.Months[0].ID)
+	eq(t, "for", p.OverdueMonth, "Nov '26")
+	eq(t, "paid on", november().PaidOn, "2026-10-05")
+	if november().UndatedID != nil {
+		t.Error("it can be given a date twice")
+	}
+
+	// Correcting or deleting it never makes a debt of a month that was paid.
+	path := fmt.Sprintf("/payments/%d", p.ID)
+	l.ok("PUT", path, rentals.PaymentInput{Amount: 5000, PaidOn: "2026-10-20"})
+	eq(t, "corrected", november().PaidOn, "2026-10-20")
+	eq(t, "debts", len(l.b.Overdue), 0)
+	l.ok("DELETE", path, nil)
+	undated("deleted")
+
+	// Deleted, it can be put back.
+	l.ok("POST", "/payments", rentals.PaymentInput{UnitID: id, PaidOn: "2026-10-20", Parts: []rentals.PaymentPart{{
+		Amount: 5000, MonthID: p.MonthID, TenancyID: p.TenancyID, PaymentItem: rentals.PaymentItem{OverdueID: p.OverdueID, Kind: "rent"},
+	}}})
+	eq(t, "put back", november().PaidOn, "2026-10-20")
+	eq(t, "debts", len(l.b.Overdue), 0)
+}
+
+// Rent paid for several months at once has that date in each.
+func TestPaidAheadHasItsDate(t *testing.T) {
+	l := newLandlord(t, newClient(t, newTestServer(t)), "alice@example.com")
+	a := l.addUnit("1A", "own", 6000, 0)
+	l.ok("POST", "/payments", rentals.PaymentInput{UnitID: a, Kind: "rent", Amount: 20000, PaidOn: "2026-12-04"})
+	l.ok("POST", "/months", january)
+	l.ok("POST", "/months", rentals.MonthInput{StartsOn: "2027-01-11", EndsOn: "2027-02-10", CutOffOn: "2027-02-19"})
+	eq(t, "February", l.unit(l.month(), a).RentCharge.PaidOn, "2026-12-04")
+	l.ok("POST", "/months", rentals.MonthInput{StartsOn: "2027-02-11", EndsOn: "2027-03-10", CutOffOn: "2027-03-19"})
+	march := l.unit(l.month(), a).RentCharge
+	eq(t, "January", l.unit(l.b.Months[1], a).RentCharge.PaidOn, "2026-12-04")
+	eq(t, "March left", march.Left, 4000.0)
+	eq(t, "March, part paid", march.PaidOn, "")
 }
 
 func TestImportRefusesOtherFiles(t *testing.T) {

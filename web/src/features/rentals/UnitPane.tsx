@@ -284,7 +284,8 @@ function Paid({ row: r, kind }: { row: Row; kind: Kind }) {
       {!current && c.due > 0 && c.left === 0 && c.paid + c.credit < c.due - 1 && (
         <p className="paid">
           <Icon name="check" />
-          {t('Settled later')}{c.paid_on && `, ${shortDate(c.paid_on)}`}
+          {c.paid_on && c.paid_on <= month.ends_on ? t('Paid {date}', { date: shortDate(c.paid_on) }) : t('Settled later')}
+          {c.paid_on > month.ends_on && `, ${shortDate(c.paid_on)}`}
         </p>
       )}
       {!current && c.left > 0 && !list.length && <p className="due">{t('Not paid')}</p>}

@@ -37,6 +37,7 @@ type book struct {
 	paid        map[int64]float64              // by overdue item
 	deposits    map[int64]float64              // paid, by tenancy
 	ahead       map[payer]float64              // paid too much so far, while months are worked out
+	aheadOn     map[payer]string               // and when
 
 	// The same payments and overdue items by where each month looks for them.
 	monthPayments map[[2]int64][]Payment // by period and unit, not those for overdue items
@@ -61,6 +62,7 @@ func loadBook(ctx context.Context, q *Queries, userID int64) (*book, error) {
 		paid:        map[int64]float64{},
 		deposits:    map[int64]float64{},
 		ahead:       map[payer]float64{},
+		aheadOn:     map[payer]string{},
 
 		monthPayments: map[[2]int64][]Payment{},
 		unitOverdue:   map[int64][]ListOverdueItemsRow{},
@@ -296,10 +298,13 @@ func (b *book) charge(m *Month, um *UnitMonth, rate float64) {
 		of := payer{*um.TenancyID, kind}
 		c.Credit = b.ahead[of]
 		c.Left = remaining(c.Due, c.Paid+c.Credit)
+		if c.PaidOn == "" && c.Credit > 0 && c.Left == 0 {
+			c.PaidOn = b.aheadOn[of]
+		}
 		// What's over counts toward the next month's, but not the rounding.
 		b.ahead[of] = 0
 		if over := round2(c.Paid + c.Credit - c.Due); over >= 1 {
-			b.ahead[of] = over
+			b.ahead[of], b.aheadOn[of] = over, c.PaidOn
 		}
 		// Once carried to the next month, what's left is the overdue item's.
 		if m == b.latest() {
@@ -314,8 +319,13 @@ func (b *book) charge(m *Month, um *UnitMonth, rate float64) {
 				c.Left = round2(c.Left + b.overdueLeft(o.ID))
 				if on, ok := b.overduePaidOn[o.ID]; ok {
 					c.PaidOn = on
+				} else if o.Settled != 0 {
+					c.UndatedID = &o.ID
 				}
 			}
+		}
+		if c.PaidOn != "" || c.Left > 0 {
+			c.UndatedID = nil
 		}
 	}
 }

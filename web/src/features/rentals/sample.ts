@@ -41,7 +41,7 @@ export function sample(): Sample {
       slips_printed: true, bills: [{ name: '1F', usage: 0, amount: 0 }], total_bill: 0, usage: 0, rate: 0,
     };
   };
-  const charge = { due: 0, paid: 0, left: 0, credit: 0, paid_on: '' };
+  const charge = { due: 0, paid: 0, left: 0, credit: 0, paid_on: '', undated_id: null };
   const units = (latest: boolean) =>
     codes.map((code, i): UnitMonth => {
       const previous = 120 + 37 * i;
@@ -96,7 +96,7 @@ function figure(s: Sample): Sample {
       const charge = (kind: 'rent' | 'water', due: number) => {
         const own = book.payments.filter((p) => p.unit_id === um.unit_id && p.kind === kind && p.month_id === m.id && !p.overdue_id && p.tenancy_id === um.tenancy_id);
         const paid = sum(own, (p) => p.amount);
-        const c = { due, paid, left: round2(Math.max(0, due - paid)), credit: 0, paid_on: own.at(-1)?.paid_on ?? '' };
+        const c = { due, paid, left: round2(Math.max(0, due - paid)), credit: 0, paid_on: own.at(-1)?.paid_on ?? '', undated_id: null };
         if (m.id === now || !c.left) return c;
         // What last month left is owed from before.
         const id = debtId(kind, um.unit_id);

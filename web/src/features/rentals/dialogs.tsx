@@ -317,6 +317,32 @@ export function EditPaymentDialog({ payment, code }: { payment: Payment; code: s
   );
 }
 
+/** Records the payment of a month known to be paid, but not when. */
+export function DatePaidDialog({ row: { unit, um }, month, kind }: { row: Row; month: Month; kind: 'rent' | 'water' }) {
+  const { save } = useDesk();
+  const c = kind === 'rent' ? um.rent_charge : um.water_charge;
+  return (
+    <DialogForm
+      title={t('{unit} payment', { unit: unit.code })}
+      save={t('Save payment')}
+      onSave={(v) =>
+        save(
+          ['POST', '/payments', { unit_id: unit.id, overdue_id: c.undated_id, amount: num(v.amount), paid_on: v.paid_on, note: v.note ?? '' }],
+          t('Payment saved'),
+          undoPayment,
+        )
+      }
+    >
+      <p className="muted">{`${kindName(kind)}, ${month.name}`}</p>
+      <div className="fields">
+        <MoneyField label={t('Amount (₱)')} name="amount" defaultValue={round2(c.due - c.paid - c.credit)} required />
+        <Field label={t('Date paid')} name="paid_on" type="date" required autoFocus />
+      </div>
+      <NoteField />
+    </DialogForm>
+  );
+}
+
 export function OverdueDialog({ row, item }: { row: Row; item?: OverdueItem }) {
   const { month, save } = useDesk();
   const [kind, setKind] = useState<string>(item?.kind ?? 'rent');

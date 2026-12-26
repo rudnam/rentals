@@ -37,7 +37,7 @@ WHERE user_id = sqlc.arg(user_id)
 ORDER BY id;
 
 -- name: ListOverdueItems :many
-SELECT id, unit_id, tenancy_id, kind, period_label, amount, note, charge_period_id, origin, paid_at
+SELECT id, unit_id, tenancy_id, kind, period_label, amount, note, charge_period_id, origin, paid_at, settled
 FROM overdue_items
 WHERE user_id = sqlc.arg(user_id)
 ORDER BY id;
@@ -170,11 +170,14 @@ VALUES (
 
 -- name: UpdateOverdueItem :exec
 UPDATE overdue_items
-SET kind = sqlc.arg(kind), period_label = sqlc.arg(period_label), amount = sqlc.arg(amount), note = sqlc.arg(note)
+SET kind = sqlc.arg(kind), period_label = sqlc.arg(period_label), amount = sqlc.arg(amount), note = sqlc.arg(note), settled = 0
 WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
 
 -- name: SetOverduePaidAt :exec
 UPDATE overdue_items SET paid_at = sqlc.arg(paid_at) WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
+
+-- name: SettleOverdueItem :exec
+UPDATE overdue_items SET paid_at = sqlc.arg(paid_at), settled = 1 WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
 
 -- name: DeleteOverdueItem :exec
 DELETE FROM overdue_items WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);

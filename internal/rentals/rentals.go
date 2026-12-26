@@ -1003,6 +1003,11 @@ func recordPayment(c *change, _ int64, in PaymentInput) error {
 	if len(in.Parts) > 0 {
 		return putBackPayment(c, in)
 	}
+	if in.OverdueID != nil {
+		if o := c.book.overdueRows[*in.OverdueID]; o.Settled != 0 && c.book.paid[o.ID] == 0 {
+			return datePayment(c, o, in)
+		}
+	}
 	if um := c.book.unitMonth(in.UnitID); um != nil && um.ShortStays && in.OverdueID == nil &&
 		!slices.ContainsFunc(in.Items, func(x PaymentItem) bool { return x.OverdueID != nil }) {
 		return c.addPayment(in, c.stayMonth(in.UnitID, in.PaidOn), share{PaymentItem{Kind: kindRent}, nil, in.Amount})
@@ -1050,6 +1055,24 @@ func recordPayment(c *change, _ int64, in PaymentInput) error {
 		return err
 	}
 	return c.pay(in, shares)
+}
+
+// datePayment records what the overdue item says was paid, now that it's known
+// when. It was received in the month with that date.
+func datePayment(c *change, o ListOverdueItemsRow, in PaymentInput) error {
+	if o.UnitID != in.UnitID {
+		return missing("overdue item")
+	}
+	if in.Amount >= o.Amount+1 {
+		return bad("That month only owes %s.", peso(o.Amount))
+	}
+	month := c.book.Months[0].ID
+	for _, m := range c.book.Months {
+		if m.StartsOn <= in.PaidOn {
+			month = m.ID
+		}
+	}
+	return c.addPayment(in, month, share{PaymentItem{&o.ID, o.Kind}, ptr(o.TenancyID), in.Amount})
 }
 
 // putBackPayment undoes removePayment, also in an earlier month.
@@ -1194,9 +1217,11 @@ func (c *change) addPayment(in PaymentInput, month int64, s share) error {
 	return c.settle(*s.OverdueID, c.book.paid[*s.OverdueID]+s.amount)
 }
 
-// settle marks an overdue item paid once its payments cover it.
+// settle marks an overdue item paid once its payments cover it, or when it was
+// paid without a record of it.
 func (c *change) settle(id int64, paid float64) error {
-	at := sql.NullTime{Time: db.Now(), Valid: remaining(c.book.overdueRows[id].Amount, paid) == 0}
+	o := c.book.overdueRows[id]
+	at := sql.NullTime{Time: db.Now(), Valid: o.Settled != 0 || remaining(o.Amount, paid) == 0}
 	return c.SetOverduePaidAt(c.ctx, SetOverduePaidAtParams{ID: id, UserID: c.user, PaidAt: at})
 }
 
@@ -1334,6 +1359,7 @@ func (c *change) carryMore(m *Month, um *UnitMonth, kind string, more float64) e
 		if o.Amount = round2(max(o.Amount+more, paid)); o.Amount == 0 {
 			return c.DeleteOverdueItem(c.ctx, DeleteOverdueItemParams{ID: o.ID, UserID: c.user})
 		}
+		o.Settled = 0
 		c.book.overdueRows[o.ID] = o
 		if err := c.UpdateOverdueItem(c.ctx, UpdateOverdueItemParams{
 			ID: o.ID, UserID: c.user, Kind: o.Kind, PeriodLabel: o.PeriodLabel, Amount: o.Amount, Note: o.Note,
@@ -1411,7 +1437,7 @@ func editOverdue(c *change, id int64, in OverdueInput) error {
 // setOverdue changes the item, and whether it's paid.
 func (c *change) setOverdue(id int64, in OverdueInput, amount float64) error {
 	o := c.book.overdueRows[id]
-	o.Amount = round2(amount)
+	o.Amount, o.Settled = round2(amount), 0
 	c.book.overdueRows[id] = o
 	if err := c.UpdateOverdueItem(c.ctx, UpdateOverdueItemParams{
 		ID: id, UserID: c.user, Kind: in.Kind, PeriodLabel: in.Month, Amount: o.Amount, Note: in.Note,
