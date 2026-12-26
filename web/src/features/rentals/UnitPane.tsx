@@ -14,6 +14,7 @@ import {
   rowsOf,
   shortDate,
   sum,
+  today,
   type Kind,
   type OverdueItem,
   type Payment,
@@ -32,8 +33,10 @@ export function UnitPane({ row: r }: { row: Row }) {
   const { unit } = r;
   const tenancy = book.tenancies.find((t) => t.id === r.um.tenancy_id);
   const property = book.properties.find((p) => p.id === unit.property_id)?.name;
+  const leaving = tenancy && !tenancy.moved_out && tenancy.leaving_on;
   const facts = [
     tenancy?.moved_in && t('Tenant since {date}', { date: shortDate(tenancy.moved_in, true) }),
+    leaving && <span className={leaving < today() ? 'due' : undefined}>{t('Moving out {date}', { date: shortDate(leaving, true) })}</span>,
     tenancy?.deposit && depositText(tenancy),
     unit.notes,
     [property, unit.section].filter(Boolean).join(', '),
@@ -62,7 +65,7 @@ export function UnitPane({ row: r }: { row: Row }) {
         </button>
       </header>
       <div className="facts">
-        {facts.map((f) => f && <span key={f}>{f}</span>)}
+        {facts.map((f, i) => f && <div key={i}>{f}</div>)}
       </div>
       <div key={unit.id} className="arrive">
         {r.vacant ? <VacantPart row={r} /> : r.short ? <StaysPart row={r} /> : <RentPart row={r} />}

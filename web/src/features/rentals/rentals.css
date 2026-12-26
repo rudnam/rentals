@@ -526,6 +526,8 @@ form > :is(.fields, .hint) + .picks { margin-top: 20px; }
 @media (max-width: 380px) {
   .choice button { padding: 0 2px; font-size: 0.875rem; }
   .desk dialog { padding: 18px 16px; }
+  /* Half of it cuts off a date. */
+  .fields:has([name='leaving_on']) label:has([type='date']) { grid-column: 1 / -1; }
   .history th, .history th:first-child { min-width: 76px; }
   .meter > span { white-space: normal; text-align: right; }
   .pane-body :is(th, td) { font-size: 0.875rem; }

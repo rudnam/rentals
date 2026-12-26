@@ -20,6 +20,7 @@ import {
   paysRent,
   peso,
   round2,
+  rowsOf,
   setSure,
   shortDate,
   sum,
@@ -352,7 +353,8 @@ export function OverdueDialog({ row, item }: { row: Row; item?: OverdueItem }) {
 
 // ---------- tenants ----------
 
-export function MoveOutDialog({ row, tenancy }: { row: Row; tenancy?: Tenancy }) {
+/** From the unit's form it is the second step, with the date chosen there. */
+export function MoveOutDialog({ row, tenancy, date, onBack }: { row: Row; tenancy?: Tenancy; date?: string; onBack?: () => void }) {
   const { book, save } = useDesk();
   const { unit, um } = row;
   const meter = hasMeter(row);
@@ -367,6 +369,7 @@ export function MoveOutDialog({ row, tenancy }: { row: Row; tenancy?: Tenancy })
     <DialogForm
       title={t('Move out of {unit}', { unit: unit.code })}
       save={t('Mark as vacant')}
+      onBack={onBack}
       onSave={(v) =>
         save(
           ['POST', `/units/${id}/move-out`, { date: v.date, reading: num(reading), water_owed: num(v.water), rent_owed: num(v.rent) }],
@@ -379,7 +382,7 @@ export function MoveOutDialog({ row, tenancy }: { row: Row; tenancy?: Tenancy })
       }
     >
       <div className="fields">
-        <Field label={t('Move-out date')} name="date" type="date" defaultValue={today()} required wide />
+        <Field label={t('Move-out date')} name="date" type="date" defaultValue={date || tenancy?.leaving_on || today()} required wide />
         {meter && <MoneyField label={t('Last meter reading')} value={reading} onChange={(e) => setReading(e.target.value)} required />}
         <MoneyField label={t('Rent still owed (₱)')} name="rent" defaultValue={um.rent_charge.left} />
         {um.water === 'billed' && <MoneyField label={t('Water still owed (₱)')} name="water" value={owed} onChange={(e) => setWater(e.target.value)} />}
@@ -548,6 +551,7 @@ const unitInput = (u: Unit, t?: Tenancy) => ({
   notes: u.notes,
   short_stays: u.short_stays,
   moved_in: t?.moved_in ?? '',
+  leaving_on: t?.leaving_on ?? '',
   deposit: t?.deposit ?? '',
 });
 
@@ -591,8 +595,8 @@ export function NoMeters({ title }: { title: string }) {
   );
 }
 
-export function UnitDialog({ row, propertyId }: { row?: Row; propertyId?: number }) {
-  const { book, rows, save } = useDesk();
+export function UnitDialog({ row, propertyId, leavingOn }: { row?: Row; propertyId?: number; leavingOn?: string }) {
+  const { book, rows, save, ask } = useDesk();
   const unit = row?.unit;
   // Units of one property are mostly alike, so a new one starts from the last.
   const like = unit ?? rows.findLast((r) => r.unit.property_id === (propertyId ?? book.properties[0]?.id))?.unit;
@@ -601,6 +605,10 @@ export function UnitDialog({ row, propertyId }: { row?: Row; propertyId?: number
   const [vacant, setVacant] = useState(row?.vacant ?? false);
   const [short, setShort] = useState(unit?.short_stays ?? false);
   const tenant = !!tenancy && short; // who has to leave first
+  const [since, setSince] = useState(tenancy?.moved_in ?? '');
+  const [leaving, setLeaving] = useState(leavingOn ?? tenancy?.leaving_on ?? '');
+  // A day that has come means they left, which takes a last reading and what they owe.
+  const left = !!tenancy && !short && leaving !== '' && leaving <= today() && leaving !== tenancy.leaving_on;
   const input = (v: Values) => ({
     code: v.code,
     property_id: Number(v.property_id),
@@ -612,6 +620,7 @@ export function UnitDialog({ row, propertyId }: { row?: Row; propertyId?: number
     extra_label: v.extra_label ?? '',
     notes: v.notes,
     moved_in: v.moved_in ?? '',
+    leaving_on: left ? tenancy.leaving_on : leaving,
     deposit: v.deposit ?? '',
     vacant,
     reading: num(v.reading),
@@ -624,13 +633,32 @@ export function UnitDialog({ row, propertyId }: { row?: Row; propertyId?: number
     const covered = charge.paid + charge.credit;
     return covered > 0 && !charge.left && (rent < charge.due || rent - covered >= 1);
   };
+  async function edit(unit: Unit, v: Values) {
+    const was = unitInput(unit, tenancy);
+    const now: Partial<Record<string, unknown>> = input(v);
+    let after = book;
+    if (!left || Object.entries(was).some(([k, value]) => now[k] !== value)) {
+      const done = keepsRent(v) ? t('{name} saved. The new rent starts next month.', { name: v.code }) : t('{name} saved', { name: v.code });
+      after = await save(['PUT', `/units/${unit.id}`, now], done, () => [['PUT', `/units/${unit.id}`, was]]);
+    }
+    const saved = left && rowsOf(after, after.months.at(-1)!).find((r) => r.unit.id === unit.id);
+    if (!saved) return;
+    return (
+      <MoveOutDialog
+        row={saved}
+        tenancy={after.tenancies.find((x) => x.id === saved.um.tenancy_id)}
+        date={leaving}
+        onBack={() => ask(<UnitDialog row={saved} leavingOn={leaving} />)}
+      />
+    );
+  }
   return (
     <DialogForm
       title={unit ? t('Edit {name}', { name: unit.code }) : t('Add unit')}
-      save={unit ? t('Save unit') : t('Add unit')}
+      save={left ? t('Next') : unit ? t('Save unit') : t('Add unit')}
       onSave={(v) =>
         unit
-          ? save(['PUT', `/units/${unit.id}`, input(v)], keepsRent(v) ? t('{name} saved. The new rent starts next month.', { name: v.code }) : t('{name} saved', { name: v.code }), () => [['PUT', `/units/${unit.id}`, unitInput(unit, tenancy)]])
+          ? edit(unit, v)
           : save(['POST', '/units', input(v)], t('{name} added', { name: v.code }), removeLast('/units', (b) => b.units))
       }
       remove={t('Remove unit')}
@@ -686,11 +714,15 @@ export function UnitDialog({ row, propertyId }: { row?: Row; propertyId?: number
           <Field
             label={t('Moved in')}
             name="moved_in"
-            defaultValue={tenancy?.moved_in}
+            value={since}
+            onChange={(e) => setSince(e.target.value)}
             maxLength={30}
             type={inputDate(tenancy?.moved_in ?? '') || !tenancy?.moved_in ? 'date' : 'text'}
-            wide={!!unit}
+            wide={!!unit && !tenancy}
           />
+        )}
+        {tenancy && !short && (
+          <Field label={t('Move-out date')} name="leaving_on" type="date" value={leaving} min={inputDate(since)} onChange={(e) => setLeaving(e.target.value)} />
         )}
       </div>
       <details className="more" open={!unit && !short}>

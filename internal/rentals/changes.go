@@ -72,7 +72,7 @@ func (b *book) records() []record {
 			last = number(*t.LastReading)
 		}
 		add(record{what: "tenant", unit: t.UnitID, tenancy: t.ID}, t.ID,
-			"moved_in", t.MovedIn, "moved_out", t.MovedOut, "deposit", b.tenancyRows[t.ID].Deposit, "last_reading", last)
+			"moved_in", t.MovedIn, "leaving_on", t.LeavingOn, "moved_out", t.MovedOut, "deposit", b.tenancyRows[t.ID].Deposit, "last_reading", last)
 	}
 	ends := map[int64]float64{} // each unit's last reading so far
 	for i := range b.Months {
