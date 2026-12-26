@@ -32,7 +32,7 @@ import { useListed } from './Units';
 
 /** Everything about one unit, beside the list, or over it on a phone. */
 export function UnitPane({ row: r }: { row: Row }) {
-  const { book, rows, current, open, ask } = useDesk();
+  const { book, rows, current, open, ask, help } = useDesk();
   const listed = useListed();
   const { unit } = r;
   const tenancy = book.tenancies.find((t) => t.id === r.um.tenancy_id);
@@ -63,6 +63,9 @@ export function UnitPane({ row: r }: { row: Row }) {
         </button>
         <button type="button" className="round" aria-label={t('Next unit')} onClick={() => step(1)}>
           <Icon name="next" />
+        </button>
+        <button type="button" className="round phone-only" aria-label={t('How to use')} aria-haspopup="dialog" onClick={help}>
+          <Icon name="help" />
         </button>
         <button type="button" className="round" aria-label={t('Close details')} onClick={() => open(null)}>
           <Icon name="close" />

@@ -50,6 +50,8 @@ export interface Desk {
   goMonth: (id: number) => void;
   open: (unitId: number | null) => void;
   ask: (dialog: ReactNode) => void;
+  /** Opens the help, with what's on screen first. */
+  help: () => void;
   /**
    * Saves one change, after those already under way, and rejects if it's
    * refused. With done, says so and offers undo when given.

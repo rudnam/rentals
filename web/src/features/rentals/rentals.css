@@ -417,41 +417,29 @@ form > :is(.fields, .hint) + .picks { margin-top: 20px; }
 .month-list button:hover, .month-list [aria-current='true'] { background: var(--sunk); }
 .month-list small { font-size: 0.9375rem; font-weight: 450; color: var(--muted); }
 
-/* ---- how to use it: a picture that plays, and what to do ---- */
-.desk dialog:has(.how-to) { width: min(430px, calc(100vw - 32px)); padding: 8px 0 20px; }
-.how-to { display: flex; flex-direction: column; height: 100%; }
-.how-to .skip { align-self: end; min-height: 44px; margin: 0 20px; text-decoration: none; color: var(--accent); }
-.how-to .track { display: flex; flex: 1; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
-.how-to .track::-webkit-scrollbar { display: none; }
-.how-to section { flex: 0 0 100%; padding: 0 20px; scroll-snap-align: center; scroll-snap-stop: always; }
-.desk .how-to h2 { margin: 22px 0 6px; font-size: 1.5rem; line-height: 1.25; }
-.how-to p { min-height: 4.5em; font-size: 1.0625rem; }
-.how-to .dots { display: flex; justify-content: center; gap: 8px; margin: 12px 0 16px; }
-.how-to .dots i { width: 8px; height: 8px; border-radius: 4px; background: var(--edge); transition: width 0.25s, background 0.25s; }
-.how-to .dots .on { width: 24px; background: var(--accent); }
-.how-to > .btn { width: auto; min-height: 50px; margin: 0 20px; }
-.picture { position: relative; height: 300px; border-radius: 20px; background: var(--paid); overflow: hidden; }
-.picture > :is(.btn, .bit) { position: absolute; left: 20px; right: 20px; }
-.picture > .btn { z-index: 1; min-height: 50px; transition: scale 0.15s; }
-.picture .tap { scale: 0.95; }
-.bit { display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 62px; padding: 0 16px; border-radius: 12px; background: var(--surface); box-shadow: 0 2px 10px #0f2a4414; white-space: nowrap; transition: opacity 0.35s, translate 0.35s var(--ease), box-shadow 0.2s, scale 0.15s; }
-.bit strong { font-weight: 600; }
-.bit small { display: block; font-size: 0.875rem; line-height: 1.25; color: var(--muted); }
-.bit.off { opacity: 0; translate: 0 14px; }
-.bit.picked { box-shadow: 0 0 0 2px var(--accent); }
-.bit.dark { background: var(--text); color: var(--bg); }
-.bit .who { flex: 1; }
-.bit .box { min-width: 84px; height: 42px; padding: 9px 12px; border: 2px solid transparent; border-radius: 8px; background: var(--sunk); transition: border-color 0.2s; }
-.bit .box.here { border-color: var(--accent); background: var(--surface); }
-.bit .pays { min-width: 50px; text-align: right; transition: opacity 0.3s; }
-.bit .swap { position: relative; flex: 1; height: 1.45em; }
-.bit .swap span { position: absolute; inset: 0; transition: opacity 0.3s, translate 0.3s; }
-.bit .swap .before { opacity: 0; translate: -22px 0; }
-.bit .swap .after { opacity: 0; translate: 22px 0; }
-.picture .hand { position: absolute; z-index: 2; top: 0; left: 0; width: 38px; height: 38px; border: 2px solid #fff; border-radius: 50%; background: color-mix(in oklab, transparent, var(--accent) 35%); box-shadow: 0 1px 6px #0004; transition: translate 0.5s cubic-bezier(0.4, 0, 0.2, 1), scale 0.15s, opacity 0.3s; }
-.picture .hand.tap { scale: 0.72; }
-.page-out { position: absolute; top: 40px; left: calc(50% - 59px); display: grid; grid-template-columns: 1fr 1fr; width: 118px; height: 156px; padding: 9px; background: #fff; box-shadow: 0 2px 10px #0f2a4433; transition: translate 0.6s var(--ease), rotate 0.6s var(--ease), opacity 0.3s; }
-.page-out i { margin: 0 -1px -1px 0; border: 1px dashed #9aa7b5; background: linear-gradient(#152536 0 0) 6px 8px / 24px 3px no-repeat, linear-gradient(#c3cdd8 0 0) 6px 16px / 34px 3px no-repeat, linear-gradient(#c3cdd8 0 0) 6px 24px / 34px 3px no-repeat; }
+/* ---- the help: questions, and the app's screens answering them ---- */
+.desk dialog:has(.how-to) { width: min(460px, calc(100vw - 32px)); padding: 8px 0 0; }
+.how-to { display: flex; flex-direction: column; height: min(760px, calc(100dvh - 60px)); }
+.how-to header { display: flex; align-items: center; gap: 4px; padding: 0 8px 4px 20px; }
+.how-to header:has([aria-label]:first-child) { padding-left: 8px; }
+.desk .how-to h2 { flex: 1; margin: 0; font-size: 1.25rem; line-height: 1.25; }
+.questions { flex: 1; overflow-y: auto; padding: 0 20px 28px; }
+.questions h3 { margin: 18px 0 2px; font-size: 0.875rem; font-weight: 550; color: var(--muted); }
+.questions .item { min-height: 50px; padding: 8px 0; line-height: 1.35; }
+.questions .item span { flex: 1; }
+.questions .icon { width: 16px; height: 16px; color: var(--muted); }
+.film { position: relative; flex: 1 1 auto; min-height: 200px; max-height: 470px; aspect-ratio: 344 / 640; margin: 4px auto 0; border-radius: 16px; background: var(--bg); box-shadow: 0 0 0 1px var(--edge); overflow: hidden; }
+.film iframe { display: block; border: 0; transform: scale(var(--scale)); transform-origin: 0 0; }
+.staged { position: fixed; z-index: 30; inset: 0; margin: auto; height: fit-content; }
+.desk .staged { box-shadow: 0 0 0 100vmax #0008; }
+.film .hand { position: absolute; width: 34px; height: 34px; margin: -17px; border: 2px solid #fff; border-radius: 50%; background: color-mix(in oklab, transparent, var(--accent) 35%); box-shadow: 0 1px 6px #0004; transition: left 0.6s cubic-bezier(0.4, 0, 0.2, 1), top 0.6s cubic-bezier(0.4, 0, 0.2, 1), scale 0.15s; }
+.film .hand.tap { scale: 0.7; }
+.how-to ol { display: grid; gap: 2px; padding: 12px 12px; }
+.how-to li button { display: flex; gap: 10px; width: 100%; min-height: 44px; padding: 9px 10px; border-radius: 10px; line-height: 1.4; color: var(--muted); transition: background 0.2s, color 0.2s; }
+.how-to li b { flex: none; width: 1.2em; text-align: center; font-weight: 600; }
+.how-to li [aria-current] { background: var(--sunk); color: var(--text); }
+.how-to > .btn { flex: none; width: auto; margin: 0 20px 20px; }
+
 .toast { position: fixed; z-index: 30; left: 50%; bottom: 20px; display: flex; align-items: center; gap: 6px; width: max-content; max-width: calc(100vw - 32px); min-height: 50px; padding: 3px 8px 3px 16px; border-radius: 14px; background: var(--text); color: var(--bg); box-shadow: 0 8px 30px #0003; opacity: 0; visibility: hidden; translate: -50% 12px; transition: opacity 0.2s, translate 0.2s var(--ease); }
 .toast.on { opacity: 1; visibility: visible; translate: -50% 0; }
 .toast span { display: flex; align-items: center; gap: 8px; padding-right: 8px; }
@@ -538,7 +526,8 @@ form > :is(.fields, .hint) + .picks { margin-top: 20px; }
 /* Not on a folding phone, open. */
 @media (max-width: 599px) {
   /* A list to choose from gets the whole screen. */
-  .desk dialog:has(.how-to) { padding: 8px 0 20px !important; }
+  .desk dialog:has(.how-to) { padding: 8px 0 0 !important; }
+  .how-to { height: 100%; }
   .desk dialog:has(.who-paid, .picks, .how-to) { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 14px 16px 24px; border-radius: 0; }
 }
 /* A folding phone, closed. */

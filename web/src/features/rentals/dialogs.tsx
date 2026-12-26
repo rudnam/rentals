@@ -283,7 +283,7 @@ function NoteField({ note = '' }: { note?: string }) {
 /** Corrects or deletes a payment, with what was received together with it: an amount for each, and one date. */
 export function EditPaymentDialog({ payment, code }: { payment: Payment; code: string }) {
   const { book, save } = useDesk();
-  const parts = received(book, [payment])[0];
+  const [parts] = useState(() => received(book, [payment])[0]); // as opened: once deleted, the book has none
   const [first] = parts;
   const path = `/payments/${first.id}`;
   const old = { unit_id: first.unit_id, paid_on: first.paid_on, note: first.note };

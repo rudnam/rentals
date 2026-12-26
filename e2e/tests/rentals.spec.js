@@ -1135,33 +1135,93 @@ test('light or dark is kept, and otherwise follows the device', async ({ page })
   await expect.poll(background).toBe(dark);
 });
 
-test('how-to cards show the first time, and from the ? button', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 760 });
+test('the help opens the first time, from the ? button, and with what is on screen first', async ({ page }) => {
+  await page.setViewportSize({ width: 344, height: 882 });
   await openSample(page, { howTo: true });
-  const cards = page.getByRole('dialog');
-  const shot = (label) => page.screenshot({ path: test.info().outputPath(`phone-how-${label}.png`) });
-  const titles = ['When someone pays', 'When a new month begins', 'When the water bills come', 'Give everyone their slip'];
-  for (const [i, title] of titles.entries()) {
-    await expect(cards.getByRole('heading', { name: title })).toBeInViewport({ ratio: 1 });
-    await page.waitForTimeout(i ? 2600 : 5000); // some way into what it plays
-    await shot(i + 1);
-    await cards.getByRole('button', { name: i < 3 ? 'Next' : 'Got it' }).click();
-  }
-  await expect(cards).toBeHidden();
+  const help = page.getByRole('dialog');
+  const shot = (label) => page.screenshot({ path: test.info().outputPath(`phone-help-${label}.png`) });
+  await expect(help.getByRole('heading', { name: 'How do I…' })).toBeVisible();
+  await expect(help.locator('h3').first()).toHaveText('Payments');
+  await page.waitForTimeout(300);
+  await shot('1-list');
+
+  // It plays by itself, and each step can be tapped.
+  await help.getByRole('button', { name: 'Change a payment’s date or amount' }).click();
+  const steps = help.getByRole('listitem').getByRole('button');
+  await expect(steps.nth(0)).toHaveAttribute('aria-current', 'step');
+  await expect(steps.nth(1)).toHaveAttribute('aria-current', 'step', { timeout: 10_000 });
+  await shot('2-plays');
+  await steps.nth(3).click();
+  await expect(steps.nth(3)).toHaveAttribute('aria-current', 'step');
+  await expect(help.locator('.film')).toHaveAttribute('data-done', 'true', { timeout: 10_000 });
+  // Nothing in the picture takes the focus, or changes the owner's records.
+  expect(await page.evaluate(() => document.activeElement.tagName)).not.toBe('IFRAME');
+
+  // The phone's Back goes to the questions, then closes it.
+  await page.goBack();
+  await expect(help.getByRole('button', { name: 'Change a payment’s date or amount' })).toBeFocused();
+  await help.getByRole('button', { name: 'Close' }).click();
+  await expect(help).toBeHidden();
   await expect.poll(() => page.evaluate(() => history.state)).toBeNull(); // its step in the history has gone
   await page.reload();
   await expect(page.getByRole('heading', { name: '3 units still owe rent' })).toBeVisible();
-  await expect(cards).toBeHidden();
-  await shot('5-home');
-  await page.getByRole('button', { name: 'How to use' }).click();
-  await expect(cards.getByRole('heading', { name: titles[0] })).toBeVisible();
-  await cards.getByRole('button', { name: 'Skip' }).click();
-  await expect(cards).toBeHidden();
+  await expect(help).toBeHidden();
+  await expect(page.locator('.latest .payment')).toHaveCount(3);
+
+  // From a unit's details, what's about tenants comes first, and an answer leads to where it's done.
+  await page.locator('.tile', { hasText: 'BA-1A' }).click();
+  await page.waitForTimeout(400);
+  await shot('3-unit');
+  await details(page).getByRole('button', { name: 'How to use' }).click();
+  await expect(help.locator('h3').first()).toHaveText('Tenants');
+  await help.getByRole('button', { name: 'Remove an old debt' }).click();
+  await help.getByRole('button', { name: 'Open Units', exact: true }).click();
+  await expect(help).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Older debt', pressed: true }).first()).toBeVisible();
+
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole('navigation').getByRole('button', { name: 'How to use' }).click();
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: test.info().outputPath('desktop-how.png') });
+  await help.getByRole('button', { name: 'Record a payment' }).click();
+  await page.waitForTimeout(3500);
+  await page.screenshot({ path: test.info().outputPath('desktop-help.png') });
+
+  // With less motion, it stays on what the step does, without a hand.
+  await help.getByRole('button', { name: 'Back' }).click();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await help.getByRole('button', { name: 'Record a payment' }).click();
+  await steps.nth(3).click();
+  await expect(help.locator('.film')).toHaveAttribute('data-done', 'true');
+  await expect(help.locator('.hand')).toHaveCount(0);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: test.info().outputPath('desktop-help-still.png') });
 });
+
+// Each plays on the app's own screens, so a change to one of those that leaves
+// the hand with nothing to tap logs an error, which fails the test.
+for (const lang of ['en', 'fil']) {
+  for (const part of [0, 1, 2]) {
+    test(`every answer in the help plays to its end, ${lang} ${part + 1}`, async ({ page }) => {
+      test.setTimeout(90_000);
+      await page.setViewportSize({ width: 344, height: 882 });
+      await openSample(page);
+      await page.evaluate((lang) => localStorage.setItem('rentals:language', lang), lang);
+      await page.reload();
+      await page.locator('.month .round.phone-only').first().click();
+      const help = page.getByRole('dialog');
+      const questions = help.locator('.questions .item');
+      await expect(questions).toHaveCount(15);
+      for (let i = part; i < 15; i += 3) {
+        await questions.nth(i).click();
+        const last = help.locator('li button').last();
+        await last.click();
+        await expect(help.locator('.film')).toHaveAttribute('data-done', 'true', { timeout: 15_000 });
+        await page.screenshot({ path: test.info().outputPath(`phone-help-${lang}-${String(i + 1).padStart(2, '0')}.png`) });
+        expect(await help.evaluate((d) => d.scrollWidth - d.clientWidth)).toBe(0);
+        await help.locator('header .round').first().click();
+      }
+    });
+  }
+}
 
 test('the language is picked in Settings, and kept', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });

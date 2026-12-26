@@ -2,29 +2,18 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { api, errorMessage, type BookChange } from '../../api';
 import { t } from '../../i18n';
 import { navigate, useRoute } from '../../router';
-import { datesLabel, monthFor, monthLabel, nextDates, nextMonth, rowsOf, startsItself, unclosed, type Book } from './book';
+import { datesLabel, monthFor, nextDates, nextMonth, rowsOf, startsItself, unclosed, type Book } from './book';
 import { DeskContext, useDesk, type Desk, type HistoryTab, type UnitsList, type View } from './desk';
 import { ImportSheet } from './Import';
-import { DateFields, MonthsDialog, StartMonthDialog, undoMonth } from './dialogs';
-import { History } from './History';
-import { Home } from './Home';
+import { DateFields, StartMonthDialog, undoMonth } from './dialogs';
 import { firstVisit, HowTo } from './HowTo';
 import './rentals.css';
 import { Settings, type Account } from './Settings';
 import { SidebarEdge, useSidebar } from './SidebarEdge';
-import { Slips } from './Slips';
-import { Nav, viewOf } from './Nav';
+import { viewOf } from './Nav';
+import { Shell, type Toast } from './Shell';
 import { Skeleton } from './Skeleton';
-import { DialogForm, Icon, Modal } from './ui';
-import { UnitPane } from './UnitPane';
-import { Units } from './Units';
-import { Water } from './Water';
-
-interface Toast {
-  text: string;
-  undo?: () => void;
-  bad?: boolean;
-}
+import { DialogForm, Modal } from './ui';
 
 /** The whole app once signed in: a landlord's book, month by month. */
 export function RentalsPage({ account, notices, reminder }: { account: Account; notices: ReactNode; reminder: ReactNode }) {
@@ -62,7 +51,7 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
 
   /** Shows how to use it, once there are units to do it with. */
   function welcome(b: Book) {
-    if (b.units.length && firstVisit()) setDialog(<HowTo />);
+    if (b.units.length && firstVisit()) setDialog(<HowTo view="home" />);
   }
   const load = useRef(() => {
     const first = !now.current;
@@ -260,6 +249,7 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
     goMonth,
     open,
     ask: setDialog,
+    help: () => setDialog(<HowTo view={selected ? 'units' : view} />),
     save,
     tap,
     fail,
@@ -276,74 +266,28 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
   }
   return (
     <DeskContext value={desk}>
-      <div className={row ? 'desk with-pane' : 'desk'} style={sidebar ? ({ '--side': `${sidebar}px` } as CSSProperties) : undefined}>
-        <Nav view={view} onGo={desk.go} onHelp={() => setDialog(<HowTo />)} />
-        <SidebarEdge width={sidebar} onResize={setSidebar} />
-        <main ref={main} {...swipe(hop, view !== 'settings')}>
-          {view !== 'settings' && (
-            <div className="month no-print">
-              <button type="button" className="round" aria-label={t('Previous month')} disabled={at === 0} onClick={() => hop(-1)}>
-                <Icon name="back" />
-              </button>
-              <button type="button" className="label" aria-haspopup="dialog" onClick={() => setDialog(<MonthsDialog />)}>
-                {monthLabel(month)}
-                {!desk.current && <small>{t('Past month')}</small>}
-              </button>
-              <button type="button" className="round" aria-label={desk.current && next ? t('Start {dates}', { dates: datesLabel(next) }) : t('Next month')} disabled={desk.current && !next} onClick={later}>
-                <Icon name="next" />
-              </button>
-              <button type="button" className="round phone-only" aria-label={t('How to use')} aria-haspopup="dialog" onClick={() => setDialog(<HowTo />)}>
-                <Icon name="help" />
-              </button>
-              <button type="button" className="round phone-only" aria-label={t('Settings')} onClick={() => desk.go('settings')}>
-                <Icon name="settings" />
-              </button>
-            </div>
-          )}
+      <Shell
+        view={view}
+        email={account.email}
+        toast={toast}
+        hop={hop}
+        later={later}
+        slide={slide}
+        style={sidebar ? ({ '--side': `${sidebar}px` } as CSSProperties) : undefined}
+        edge={<SidebarEdge width={sidebar} onResize={setSidebar} />}
+        main={{ ref: main, ...swipe(hop, view !== 'settings') }}
+        notices={
           <div className="notices no-print">
             {notices}
             {['home', 'settings'].includes(view) && reminder}
           </div>
-          <div key={`${view} ${month.id}`} className={`arrive ${slide}`}>
-            {view === 'home' && <Home />}
-            {view === 'units' && <Units />}
-            {view === 'water' && <Water />}
-            {view === 'history' && <History email={account.email} />}
-            {view === 'slips' && <Slips />}
-            {view === 'settings' && <Settings account={account} />}
-          </div>
-        </main>
-        <Pane>{row && <UnitPane row={row} />}</Pane>
+        }
+        settings={<Settings account={account} />}
+      >
         {saving > 0 && !dialog && <i className="saving no-print" />}
         {dialog && <Modal onClose={() => setDialog(null)}>{dialog}</Modal>}
-        <div className={toast ? 'toast on no-print' : 'toast no-print'} role="status">
-          {toast && (
-            <>
-              <span className={toast.bad ? 'bad' : ''}>
-                {!toast.bad && <Icon name="check" />}
-                {toast.text}
-              </span>
-              {toast.undo && (
-                <button type="button" onClick={toast.undo}>
-                  {t('Undo')}
-                </button>
-              )}
-            </>
-          )}
-        </div>
-      </div>
+      </Shell>
     </DeskContext>
-  );
-}
-
-/** Keeps the last unit in place while the details slide away. */
-function Pane({ children }: { children: ReactNode }) {
-  const last = useRef<ReactNode>(null);
-  if (children) last.current = children;
-  return (
-    <section className="pane no-print" aria-label={t('Unit details')} inert={!children}>
-      {last.current}
-    </section>
   );
 }
 

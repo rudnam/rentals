@@ -108,7 +108,9 @@ for (const [name, viewport] of [
       await page.locator('.dialog-buttons .btn').last().click();
       await page.locator('.month .round').nth(2).click();
       await check('how-to');
-      await page.locator('.how-to .skip').click();
+      await page.locator('.questions .item').nth(3).click();
+      await check('how-to-shown');
+      await page.locator('.how-to .round').last().click();
       await page.locator('.month .round').last().click();
       await check('settings');
     });
