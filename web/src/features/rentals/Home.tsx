@@ -5,8 +5,8 @@ import {
   count,
   floors,
   isBilled,
-  kindName,
   monthFull,
+  newestFirst,
   nextTask,
   paysRent,
   peso,
@@ -14,18 +14,17 @@ import {
   rowsOf,
   shortDate,
   sum,
-  type Payment,
   type Row,
   type Task,
 } from './book';
 import { useDesk, type UnitsList } from './desk';
 import { NoUnits, PaymentDialog } from './dialogs';
+import { PaymentRows } from './Payments';
 import { Icon } from './ui';
 
 export function Home() {
-  const { book, month, rows, current, ask, go, goMonth, open, setList, enter, startNext, tap } = useDesk();
+  const { book, month, rows, current, ask, go, goMonth, setList, seePayments, enter, startNext, tap } = useDesk();
   const task = nextTask(book, month, rows);
-  const paid = book.payments.filter((p) => p.month_id === month.id);
   // Money ahead isn't part of it: it would hide what others still owe.
   const got = (list: Row[], of: 'rent_charge' | 'water_charge') => sum(list, (r) => r.um[of].due - r.um[of].left);
   const renters = rows.filter(paysRent);
@@ -40,8 +39,8 @@ export function Home() {
   const waterGot = got(waterRows, 'water_charge');
   const waterDue = sum(waterRows, (r) => r.um.water_charge.due);
   const owing = rows.filter((r) => r.owed);
-  const latest = [...paid].sort(newestFirst).slice(0, 3);
-  const code = (id: number) => book.units.find((u) => u.id === id)?.code;
+  // A new month starts with the last one's payments still at hand.
+  const latest = newestFirst(book, current ? book.payments : book.payments.filter((p) => p.month_id === month.id)).slice(0, 3);
 
   function see(l: Partial<UnitsList>) {
     setList({ filter: 'all', sort: 'unit', up: false, property: 0, find: '', ...l });
@@ -68,87 +67,77 @@ export function Home() {
 
   if (!rows.length) return <NoUnits importable />;
   return (
-    <>
-      <div className="home">
-        <section className="standing">
-          <h1>
-            {unpaid.length
-              ? tn(unpaid.length, '{n} unit still owes rent', '{n} units still owe rent')
-              : renters.length
-                ? t('All rent is in')
-                : t('No rent to collect yet')}
-          </h1>
-          <p className="muted lead">
-            {unpaid.length ? t('{amount} left to collect', { amount: peso(rentLeft) }) : renters.length ? t('{amount} received', { amount: peso(rentGot) }) : t('Set each unit’s rent in Settings.')}
-          </p>
-          <div className="buildings">
-            <Buildings onProperty={(property) => see({ property })} />
+    <div className="home">
+      <section className="standing">
+        <h1>
+          {unpaid.length
+            ? tn(unpaid.length, '{n} unit still owes rent', '{n} units still owe rent')
+            : renters.length
+              ? t('All rent is in')
+              : t('No rent to collect yet')}
+        </h1>
+        <p className="muted lead">
+          {unpaid.length ? t('{amount} left to collect', { amount: peso(rentLeft) }) : renters.length ? t('{amount} received', { amount: peso(rentGot) }) : t('Set each unit’s rent in Settings.')}
+        </p>
+        <div className="buildings">
+          <Buildings onProperty={(property) => see({ property })} />
+        </div>
+      </section>
+      <div className="column">
+        <section className="next">
+          {task.to ? (
+            <button type="button" className="btn main full" onClick={() => start(task)}>
+              {task.title}
+            </button>
+          ) : (
+            <p className="all-done">
+              <Icon name="check" />
+              {task.title}
+            </p>
+          )}
+          <p className="muted task-note">{task.note}</p>
+          {task.to === 'slips' && (
+            <button type="button" className="text already" onClick={() => tap(['POST', `/months/${(task.month ?? month).id}/slips-printed`])}>
+              {t('Already printed')}
+            </button>
+          )}
+          {current && (
+            <button type="button" className="btn full" onClick={() => ask(<PaymentDialog />)}>
+              <Icon name="plus" />
+              {t('Record a payment')}
+            </button>
+          )}
+        </section>
+        <section>
+          <h2>{t('Received')}</h2>
+          <div className="figures">
+            <Figure name={t('Rent')} value={rentGot} of={round2(rentGot + rentLeft)} onClick={() => see({ sort: 'rent' })} />
+            {waterRows.length > 0 && (
+              <Figure name={last ? t('Water, {month} bill', { month: monthFull(last) }) : t('Water')} value={waterGot} of={waterDue} onClick={() => see({ sort: 'water' })} />
+            )}
+            <button type="button" className="figure" onClick={() => see({ filter: 'overdue', sort: 'overdue' })}>
+              <span>{t('Older debt')}</span>
+              <span>
+                <b className={owing.length ? 'due' : ''}>{peso(sum(owing, (r) => r.owed))}</b>
+                {owing.length > 0 && ` ${t('from {what}', { what: count(owing.length, 'unit') })}`}
+              </span>
+            </button>
           </div>
         </section>
-        <div className="column">
-          <section className="next">
-            {task.to ? (
-              <button type="button" className="btn main full" onClick={() => start(task)}>
-                {task.title}
-              </button>
-            ) : (
-              <p className="all-done">
-                <Icon name="check" />
-                {task.title}
-              </p>
-            )}
-            <p className="muted task-note">{task.note}</p>
-            {task.to === 'slips' && (
-              <button type="button" className="text already" onClick={() => tap(['POST', `/months/${(task.month ?? month).id}/slips-printed`])}>
-                {t('Already printed')}
+        <section className="latest">
+          <div className="title-row">
+            <h2>{t('Latest payments')}</h2>
+            {book.payments.length > 0 && (
+              <button type="button" className="text" onClick={() => seePayments()}>
+                {t('All payments')}
               </button>
             )}
-            {current && (
-              <button type="button" className="btn full" onClick={() => ask(<PaymentDialog />)}>
-                <Icon name="plus" />
-                {t('Record a payment')}
-              </button>
-            )}
-          </section>
-          <section>
-            <h2>{t('Received')}</h2>
-            <div className="figures">
-              <Figure name={t('Rent')} value={rentGot} of={round2(rentGot + rentLeft)} onClick={() => see({ sort: 'rent' })} />
-              {waterRows.length > 0 && (
-                <Figure name={last ? t('Water, {month} bill', { month: monthFull(last) }) : t('Water')} value={waterGot} of={waterDue} onClick={() => see({ sort: 'water' })} />
-              )}
-              <button type="button" className="figure" onClick={() => see({ filter: 'overdue', sort: 'overdue' })}>
-                <span>{t('Older debt')}</span>
-                <span>
-                  <b className={owing.length ? 'due' : ''}>{peso(sum(owing, (r) => r.owed))}</b>
-                  {owing.length > 0 && ` ${t('from {what}', { what: count(owing.length, 'unit') })}`}
-                </span>
-              </button>
-            </div>
-          </section>
-        </div>
-      </div>
-      <div className="below">
-        <section>
-          <h2>{t('Latest payments')}</h2>
-          <ul>
-            {latest.map((p) => (
-              <li key={p.id}>
-                <button type="button" className="item" onClick={() => open(p.unit_id)}>
-                  <span className="date">{shortDate(p.paid_on)}</span>
-                  <span>
-                    {code(p.unit_id)} {kindName(p.kind).toLowerCase()}
-                    {p.overdue_month && `, ${p.overdue_month}`}
-                  </span>
-                  <b>{peso(p.amount)}</b>
-                </button>
-              </li>
-            ))}
-          </ul>
+          </div>
+          <PaymentRows list={latest} />
           {!latest.length && <p className="muted">{t('No payments recorded yet.')}</p>}
         </section>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -225,12 +214,6 @@ function UnitTile({ row: r }: { row: Row }) {
       <span>{text}</span>
     </button>
   );
-}
-
-/** By date paid; old records' free text keeps the order it was recorded in. */
-function newestFirst(a: Payment, b: Payment) {
-  const dates = [a, b].every((p) => /^\d{4}-/.test(p.paid_on));
-  return (dates && b.paid_on.localeCompare(a.paid_on)) || b.id - a.id;
 }
 
 function Figure(props: { name: string; value: number; of: number; onClick: () => void }) {

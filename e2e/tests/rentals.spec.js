@@ -50,7 +50,7 @@ test('payments and overdue months, with undo', async ({ page }) => {
   await expect(page.getByLabel('Amount (₱)')).not.toHaveValue(''); // what it costs
   await page.getByRole('button', { name: 'Save payment' }).click();
   await expect(message(page)).toContainText('BA-1A');
-  await expect(page.getByRole('heading', { name: 'Latest payments' }).locator('..')).toContainText('BA-1A');
+  await expect(page.locator('.latest')).toContainText('BA-1A');
 
   await section(page, 'Units');
   await page.locator('.choice').getByRole('button', { name: 'Older debt' }).click();
@@ -284,12 +284,80 @@ test('a past payment can be corrected', async ({ page }) => {
   await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
   await page.getByRole('button', { name: 'Previous month' }).click();
   await page.locator('.tile', { hasText: 'BA-1B' }).click();
-  await details(page).getByRole('button', { name: 'Change this rent payment' }).click();
+  await details(page).getByRole('button', { name: /^Nov 25.*Rent/ }).click();
+  await expect(page.getByRole('dialog')).toContainText('Rent, Nov 11 – Dec 10');
   await page.getByRole('dialog').getByLabel('Amount (₱)').fill('5000');
   await page.getByRole('dialog').getByRole('button', { name: 'Save payment' }).click();
   await expect(message(page)).toContainText('Payment saved');
   await page.getByRole('button', { name: 'Next month' }).click();
   await expect(details(page).locator('.overdue-item', { hasText: 'Rent' })).toContainText('₱500');
+});
+
+test('a payment from before the new month is found, corrected and deleted', async ({ page }) => {
+  await page.setViewportSize({ width: 344, height: 882 });
+  await page.clock.setFixedTime(new Date('2026-12-26T09:00:00'));
+  await openSample(page);
+  const dialog = page.getByRole('dialog');
+  const payments = page.locator('.payment');
+  const shot = async (label) => {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: test.info().outputPath(`phone-payment-${label}.png`) });
+  };
+  // Home still lists the last month's, and leads to all of them.
+  await expect(dates(page, 'Dec 11 – Jan 10')).toBeVisible();
+  await expect(page.locator('.latest .payment')).toHaveCount(3);
+  await shot('1-home');
+  await page.getByRole('button', { name: 'All payments' }).click();
+  await expect(page.locator('.changes h2').first()).toContainText('December 2026');
+  await shot('2-history');
+  await page.getByLabel('Find a unit').fill('ba-1b');
+  await expect(payments).toHaveCount(1);
+  await expect(payments).toContainText('Nov 25');
+
+  await payments.click();
+  await dialog.getByLabel('Date paid').fill('2026-12-04');
+  await shot('3-edit');
+  await dialog.getByRole('button', { name: 'Save payment' }).click();
+  await expect(payments).toContainText('Dec 4');
+
+  // A deleted one goes back in its own month.
+  await payments.click();
+  await dialog.getByRole('button', { name: 'Delete payment' }).click();
+  await expect(message(page)).toContainText('BA-1B payment deleted');
+  await expect(payments).toHaveCount(0);
+  await message(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(payments).toContainText('Dec 4');
+
+  // The table of months opens it too, and so do the unit's details.
+  await page.locator('.choice').getByRole('button', { name: 'Rent' }).click();
+  await shot('4-rent');
+  await page.getByRole('row', { name: /^BA-1B/ }).getByRole('button', { name: 'Dec 4' }).click();
+  await expect(dialog).toContainText('Rent, Nov 11 – Dec 10');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await page.locator('.choice').getByRole('button', { name: 'Water' }).click();
+  await expect(page.getByRole('row', { name: /^BA-1A/ })).toContainText('6 cu.m');
+  await shot('5-water');
+  await page.getByRole('row', { name: /^BA-1B/ }).getByRole('button', { name: 'BA-1B' }).click();
+  await details(page).locator('.payment').first().scrollIntoViewIfNeeded();
+  await shot('6-unit');
+  await details(page).locator('.payment', { hasText: 'Dec 4' }).click();
+  await expect(dialog.getByLabel('Date paid')).toHaveValue('2026-12-04');
+});
+
+test('recording rent that is already paid says so', async ({ page }) => {
+  await page.setViewportSize({ width: 344, height: 882 });
+  await openSample(page);
+  const dialog = page.getByRole('dialog');
+  await page.getByRole('button', { name: 'Record a payment' }).click();
+  await dialog.getByRole('button', { name: /^BA-1B/ }).click();
+  const already = dialog.locator('.already-paid');
+  await expect(already).toHaveText(['Rent, Nov 11 – Dec 10Already paid Nov 25Edit']);
+  await dialog.getByLabel('Amount (₱)').fill('5500');
+  await expect(dialog.locator('.ahead')).toContainText('extra goes to their next water bill.');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: test.info().outputPath('phone-payment-7-already.png') });
+  await already.getByRole('button', { name: /^Edit/ }).click();
+  await expect(dialog.getByLabel('Date paid')).toHaveValue('2026-11-25');
 });
 
 test('a new month starts by itself, unless that closes one not finished', async ({ page }) => {
@@ -391,14 +459,14 @@ test('a deposit is recorded as a payment, apart from the rent', async ({ page })
   await expect(message(page)).toContainText('BA-2A ₱10,000 recorded');
   await page.locator('.tile', { hasText: 'BA-2A' }).click();
   await expect(details(page)).toContainText('Security deposit held: ₱5,000');
-  const part = details(page).locator('.part', { hasText: 'Security deposit' });
-  await expect(part).toContainText('Paid ₱5,000 on Dec 13');
+  const part = details(page).locator('.payment', { hasText: 'Security deposit' });
+  await expect(part).toContainText('Dec 13');
   await shot('3-unit');
-  await part.getByRole('button', { name: 'Change this deposit payment' }).click();
-  await dialog.getByRole('button', { name: 'Remove payment' }).click();
+  await part.click();
+  await dialog.getByRole('button', { name: 'Delete payment' }).click();
   await expect(part).toHaveCount(0);
   await message(page).getByRole('button', { name: 'Undo' }).click();
-  await expect(part).toContainText('Paid ₱5,000 on Dec 13');
+  await expect(part).toContainText('₱5,000');
 });
 
 test('History lists every change, also what was removed', async ({ page }) => {
@@ -960,6 +1028,7 @@ test('the language is picked in Settings, and kept', async ({ page }) => {
   }
   // The newest month is the one in sight.
   await section(page, 'History');
+  await page.locator('.choice').getByRole('button', { name: 'Rent' }).click();
   await expect(page.locator('.history th').last()).toBeInViewport();
   await section(page, 'Home');
   await page.reload();

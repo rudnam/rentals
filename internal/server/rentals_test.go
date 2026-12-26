@@ -339,6 +339,38 @@ func TestDepositPaidAfterMovingIn(t *testing.T) {
 	eq(t, "nothing carried over", len(l.b.Overdue), 0)
 }
 
+func TestDeletedPaymentGoesBackInItsMonth(t *testing.T) {
+	c := newClient(t, newTestServer(t))
+	l := newLandlord(t, c, "alice@example.com")
+	a := l.addUnit("1F", "own", 7500, 0)
+	l.ok("POST", "/payments", rentals.PaymentInput{UnitID: a, Kind: "rent", Amount: 7500, PaidOn: "2026-12-04", Note: "GCash"})
+	l.ok("POST", "/months", january)
+	was := l.b.Payments[0]
+	l.ok("DELETE", fmt.Sprintf("/payments/%d", was.ID), nil)
+	eq(t, "owed from December", l.b.Overdue[0].Left, 7500.0)
+
+	back := rentals.PaymentInput{UnitID: a, Kind: "rent", Amount: 7500, PaidOn: "2026-12-04", Note: "GCash", MonthID: &was.MonthID, TenancyID: was.TenancyID}
+	l.ok("POST", "/payments", back)
+	is := l.b.Payments[0]
+	eq(t, "its month", is.MonthID, was.MonthID)
+	eq(t, "its note", is.Note, "GCash")
+	eq(t, "nothing owed from December", len(l.b.Overdue), 0)
+	eq(t, "January's rent left", l.unit(l.month(), a).RentCharge.Left, 7500.0)
+
+	// Only in a month and for a tenant of the unit.
+	none := int64(999)
+	for _, wrong := range []func(in *rentals.PaymentInput){
+		func(in *rentals.PaymentInput) { in.MonthID = &none },
+		func(in *rentals.PaymentInput) { in.TenancyID = &none },
+	} {
+		in := back
+		wrong(&in)
+		l.refused(404, "POST", "/payments", in)
+	}
+	back.Kind = "gift"
+	l.refused(400, "POST", "/payments", back)
+}
+
 func TestMovingOutAndIn(t *testing.T) {
 	l := newLandlord(t, newClient(t, newTestServer(t)), "alice@example.com")
 	a, b := l.addUnit("1A", "billed", 6000, 100), l.addUnit("1B", "billed", 7000, 0)
@@ -441,6 +473,7 @@ func TestRentalsAreIsolated(t *testing.T) {
 		{"PUT", fmt.Sprintf("/months/%d/bills", month), rentals.BillsInput{Bills: []rentals.WaterBill{{Name: "x"}}}},
 		{"POST", fmt.Sprintf("/months/%d/slips-printed", month), nil},
 		{"POST", "/payments", pay},
+		{"POST", "/payments", rentals.PaymentInput{UnitID: unit, Kind: "rent", Amount: 1, PaidOn: "2026-12-01", MonthID: &month}},
 		{"PUT", fmt.Sprintf("/payments/%d", payment), pay},
 		{"DELETE", fmt.Sprintf("/payments/%d", payment), nil},
 		{"POST", "/overdue", rentals.OverdueInput{UnitID: unit, Kind: "rent", Month: "x", Amount: 1}},

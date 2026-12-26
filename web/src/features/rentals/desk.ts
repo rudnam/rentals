@@ -15,6 +15,8 @@ export interface UnitsList {
   find: string;
 }
 
+export type HistoryTab = 'payments' | 'rent' | 'water' | 'changes';
+
 /** Where to go on the Water page: a unit's reading, or the first one that's empty. */
 export interface Entering {
   at: 'meters' | 'bills';
@@ -32,6 +34,13 @@ export interface Desk {
   selected: number | null;
   list: UnitsList;
   setList: (l: Partial<UnitsList>) => void;
+  history: HistoryTab;
+  setHistory: (tab: HistoryTab) => void;
+  /** What the list of payments is searched for. */
+  payFind: string;
+  setPayFind: (find: string) => void;
+  /** Opens the list of all payments, or of one unit's. */
+  seePayments: (unit?: string) => void;
   startNext: () => void;
   /** Opens Water at the first reading or bill still to enter. */
   enter: (what: Entering, monthId?: number) => void;

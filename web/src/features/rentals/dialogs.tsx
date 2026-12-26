@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { BookChange } from '../../api';
 import { t } from '../../i18n';
 import {
+  alreadyPaid,
   datesLabel,
   depositText,
   finalWater,
@@ -111,6 +112,7 @@ function WhoPaid({ onPick }: { onPick: (unitId: number) => void }) {
 function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; onBack?: () => void }) {
   const { book, month, save, ask } = useDesk();
   const list = owing(book, row, month);
+  const paid = alreadyPaid(book, row, month);
   const given = list.find((o) => o.key === owingKey);
   const [amount, setAmount] = useState(given ? String(given.left) : '');
   const [typed, setTyped] = useState(false);
@@ -139,6 +141,7 @@ function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; o
     return (
       <>
         <h2 id="dialog-title">{t('{unit} payment', { unit: code })}</h2>
+        <AlreadyPaid list={paid} code={code} />
         <p>{nothing}</p>
         <div className="dialog-buttons">
           <button type="button" className="btn" onClick={onBack ?? (() => ask(null))}>
@@ -191,6 +194,7 @@ function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; o
       {list.every((o) => o.open) && <p className="hint">{nothing}</p>}
       <fieldset className="picks">
         <legend>{t('Pays for')}</legend>
+        <AlreadyPaid list={paid} code={code} />
         {list.map((o) => {
           const got = gets.get(o.key) ?? 0;
           return (
@@ -203,7 +207,7 @@ function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; o
         })}
       </fieldset>
       {over >= 1 && ahead.length > 0 && (
-        <p className="hint">{ahead.some((o) => o.kind === 'rent') ? t('{amount} extra goes to their next rent.', { amount: peso(over) }) : t('{amount} extra goes to their next water bill.', { amount: peso(over) })}</p>
+        <p className="hint ahead">{ahead.some((o) => o.kind === 'rent') ? t('{amount} extra goes to their next rent.', { amount: peso(over) }) : t('{amount} extra goes to their next water bill.', { amount: peso(over) })}</p>
       )}
       {next && <p className="hint">{t('This also starts {dates}.', { dates: datesLabel(next) })}</p>}
       {closes && (
@@ -214,6 +218,25 @@ function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; o
       <NoteField />
     </DialogForm>
   );
+}
+
+/** What there is no need to record again, with a way to correct it. */
+function AlreadyPaid({ list, code }: { list: ReturnType<typeof alreadyPaid>; code: string }) {
+  const { ask } = useDesk();
+  return list.map(({ label, on, payment }) => (
+    <p key={label} className="already-paid">
+      <Icon name="check" />
+      <span>
+        {label}
+        <small>{on ? t('Already paid {date}', { date: shortDate(on) }) : t('Already paid')}</small>
+      </span>
+      {payment && (
+        <button type="button" className="text" aria-label={t('Edit {name}', { name: label })} onClick={() => ask(<EditPaymentDialog payment={payment} code={code} />)}>
+          {t('Edit')}
+        </button>
+      )}
+    </p>
+  ));
 }
 
 /** Short stays owe nothing beforehand, so there's nothing to choose. */
@@ -260,8 +283,8 @@ export function EditPaymentDialog({ payment: p, code }: { payment: Payment; code
   const old = { unit_id: p.unit_id, overdue_id: p.overdue_id, kind: p.kind, amount: p.amount, paid_on: p.paid_on, note: p.note };
   // Free text dates can't be put back.
   const canUndo = inputDate(p.paid_on) !== '';
-  // Adding it again would make it the latest month's.
-  const canPutBack = canUndo && (p.month_id === book.months.at(-1)!.id || p.overdue_id !== null || p.tenancy_id === null);
+  const putBack = p.overdue_id === null ? { ...old, month_id: p.month_id, tenancy_id: p.tenancy_id } : old;
+  const month = book.months.find((m) => m.id === p.month_id);
   return (
     <DialogForm
       title={t('{unit} payment', { unit: code })}
@@ -273,12 +296,11 @@ export function EditPaymentDialog({ payment: p, code }: { payment: Payment; code
           canUndo ? () => [['PUT', `/payments/${p.id}`, old]] : undefined,
         )
       }
-      remove={t('Remove payment')}
-      onRemove={() => save(['DELETE', `/payments/${p.id}`], t('Payment removed'), canPutBack ? () => [['POST', '/payments', old]] : undefined)}
+      remove={t('Delete payment')}
+      onRemove={() => save(['DELETE', `/payments/${p.id}`], t('{unit} payment deleted', { unit: code }), canUndo ? () => [['POST', '/payments', putBack]] : undefined)}
     >
       <p className="muted">
-        {kindName(p.kind)}
-        {p.overdue_month && `, ${p.overdue_month}`}
+        {[kindName(p.kind), p.overdue_month || (p.kind !== 'deposit' && month && monthLabel(month))].filter(Boolean).join(', ')}
       </p>
       <div className="fields">
         <MoneyField label={t('Amount (₱)')} name="amount" defaultValue={p.amount} required />

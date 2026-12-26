@@ -908,6 +908,10 @@ type PaymentInput struct {
 	Amount float64     `json:"amount"`
 	PaidOn string      `json:"paid_on"`
 	Note   string      `json:"note"`
+	// MonthID puts back a payment that was deleted, as it was: in that month,
+	// from TenancyID.
+	MonthID   *int64 `json:"month_id"`
+	TenancyID *int64 `json:"tenancy_id"`
 }
 
 type PaymentItem struct {
@@ -940,6 +944,9 @@ type share struct {
 func recordPayment(c *change, _ int64, in PaymentInput) error {
 	if err := in.check(); err != nil {
 		return err
+	}
+	if in.MonthID != nil {
+		return putBackPayment(c, in)
 	}
 	if um := c.book.unitMonth(in.UnitID); um != nil && um.ShortStays && in.OverdueID == nil &&
 		!slices.ContainsFunc(in.Items, func(x PaymentItem) bool { return x.OverdueID != nil }) {
@@ -991,6 +998,28 @@ func recordPayment(c *change, _ int64, in PaymentInput) error {
 		return err
 	}
 	return c.pay(in, shares)
+}
+
+// putBackPayment undoes removePayment, also in an earlier month.
+func putBackPayment(c *change, in PaymentInput) error {
+	if _, ok := c.book.monthRows[[2]int64{*in.MonthID, in.UnitID}]; !ok {
+		return missing("month")
+	}
+	if in.TenancyID != nil {
+		if t, ok := c.book.tenancyRows[*in.TenancyID]; !ok || t.UnitID != in.UnitID {
+			return missing("tenant")
+		}
+	}
+	if in.OverdueID != nil || in.Kind != kindWater && in.Kind != kindRent && in.Kind != kindDeposit {
+		return bad("Choose what the payment is for.")
+	}
+	if err := c.CreatePayment(c.ctx, CreatePaymentParams{
+		UserID: c.user, UnitID: in.UnitID, PeriodID: *in.MonthID, TenancyID: null(in.TenancyID), Kind: in.Kind,
+		Amount: in.Amount, PaidOn: in.PaidOn, Note: in.Note, CreatedAt: db.Now(),
+	}); err != nil {
+		return err
+	}
+	return c.recarry(c.book.short())
 }
 
 // stayMonth is the month a short stay's payment counts in: the one with its
