@@ -320,7 +320,10 @@ func TestDepositPaidAfterMovingIn(t *testing.T) {
 	l.ok("POST", "/payments", pay(12500, nil, "deposit", "rent"))
 	held("5,000")
 	eq(t, "rent left", l.unit(l.month(), id).RentCharge.Left, 0.0)
-	undo()
+	undo() // both: they were received together
+	held("")
+	eq(t, "rent left", l.unit(l.month(), id).RentCharge.Left, 7500.0)
+	l.ok("POST", "/payments", pay(7500, nil, "rent"))
 
 	// One typed in isn't counted twice, unless more was paid.
 	edit("7,500")
@@ -349,26 +352,116 @@ func TestDeletedPaymentGoesBackInItsMonth(t *testing.T) {
 	l.ok("DELETE", fmt.Sprintf("/payments/%d", was.ID), nil)
 	eq(t, "owed from December", l.b.Overdue[0].Left, 7500.0)
 
-	back := rentals.PaymentInput{UnitID: a, Kind: "rent", Amount: 7500, PaidOn: "2026-12-04", Note: "GCash", MonthID: &was.MonthID, TenancyID: was.TenancyID}
-	l.ok("POST", "/payments", back)
+	part := rentals.PaymentPart{Amount: 7500, MonthID: was.MonthID, TenancyID: was.TenancyID, PaymentItem: rentals.PaymentItem{Kind: "rent"}}
+	back := func(part rentals.PaymentPart) rentals.PaymentInput {
+		return rentals.PaymentInput{UnitID: a, PaidOn: "2026-12-04", Note: "GCash", Parts: []rentals.PaymentPart{part}}
+	}
+	l.ok("POST", "/payments", back(part))
 	is := l.b.Payments[0]
 	eq(t, "its month", is.MonthID, was.MonthID)
 	eq(t, "its note", is.Note, "GCash")
 	eq(t, "nothing owed from December", len(l.b.Overdue), 0)
 	eq(t, "January's rent left", l.unit(l.month(), a).RentCharge.Left, 7500.0)
 
-	// Only in a month and for a tenant of the unit.
+	// Only in a month, for a tenant and toward a debt of the unit.
 	none := int64(999)
-	for _, wrong := range []func(in *rentals.PaymentInput){
-		func(in *rentals.PaymentInput) { in.MonthID = &none },
-		func(in *rentals.PaymentInput) { in.TenancyID = &none },
+	for _, wrong := range []func(part *rentals.PaymentPart){
+		func(part *rentals.PaymentPart) { part.MonthID = none },
+		func(part *rentals.PaymentPart) { part.TenancyID = &none },
+		func(part *rentals.PaymentPart) { part.OverdueID = &none },
 	} {
-		in := back
-		wrong(&in)
-		l.refused(404, "POST", "/payments", in)
+		part := part
+		wrong(&part)
+		l.refused(404, "POST", "/payments", back(part))
 	}
-	back.Kind = "gift"
-	l.refused(400, "POST", "/payments", back)
+	part.Kind = "gift"
+	l.refused(400, "POST", "/payments", back(part))
+}
+
+// Rent and water received together are corrected, deleted and put back as one.
+func TestReceivedTogether(t *testing.T) {
+	c := newClient(t, newTestServer(t))
+	l := newLandlord(t, c, "alice@example.com")
+	a := l.addUnit("1A", "billed", 5000, 100)
+	b := l.addUnit("1B", "own", 4000, 0)
+	l.read(a, 100, 110)
+	l.bill(900)
+	l.ok("POST", "/payments", rentals.PaymentInput{UnitID: b, Kind: "rent", Amount: 4000, PaidOn: "2026-12-03"})
+	l.ok("POST", "/months", january)
+	water := l.b.Overdue[1].ID
+	eq(t, "the water owed", l.b.Overdue[1].Kind, "water")
+	l.ok("POST", "/payments", rentals.PaymentInput{
+		UnitID: a, Amount: 5900, PaidOn: "2026-12-12", Items: []rentals.PaymentItem{{Kind: "rent"}, {OverdueID: &water}},
+	})
+	alone, rent, bill := l.b.Payments[0], l.b.Payments[1], l.b.Payments[2]
+	eq(t, "on its own", alone.PaidWith, nil)
+	eq(t, "the first part", rent.PaidWith, nil)
+	eq(t, "the second part", *bill.PaidWith, rent.ID)
+
+	// The day is both's, and each part has its amount.
+	l.ok("PUT", fmt.Sprintf("/payments/%d", bill.ID), rentals.PaymentInput{
+		PaidOn: "2026-12-14", Parts: []rentals.PaymentPart{{ID: rent.ID, Amount: 4500}, {ID: bill.ID, Amount: 900}},
+	})
+	eq(t, "the rent's day", l.b.Payments[1].PaidOn, "2026-12-14")
+	eq(t, "the water's day", l.b.Payments[2].PaidOn, "2026-12-14")
+	eq(t, "the other unit's day", l.b.Payments[0].PaidOn, "2026-12-03")
+	eq(t, "rent left", l.unit(l.month(), a).RentCharge.Left, 500.0)
+	l.refused(404, "PUT", fmt.Sprintf("/payments/%d", bill.ID), rentals.PaymentInput{
+		PaidOn: "2026-12-14", Parts: []rentals.PaymentPart{{ID: alone.ID, Amount: 1}},
+	})
+	l.refused(400, "PUT", fmt.Sprintf("/payments/%d", bill.ID), rentals.PaymentInput{
+		PaidOn: "2026-12-14", Parts: []rentals.PaymentPart{{ID: rent.ID}, {ID: bill.ID, Amount: 900}},
+	})
+
+	l.ok("DELETE", fmt.Sprintf("/payments/%d", rent.ID), nil)
+	eq(t, "payments left", len(l.b.Payments), 1)
+	eq(t, "rent left", l.unit(l.month(), a).RentCharge.Left, 5000.0)
+	eq(t, "debts", len(l.b.Overdue), 2)
+	l.ok("POST", "/payments", rentals.PaymentInput{UnitID: a, PaidOn: "2026-12-14", Parts: []rentals.PaymentPart{
+		{Amount: 4500, MonthID: rent.MonthID, TenancyID: rent.TenancyID, PaymentItem: rentals.PaymentItem{Kind: "rent"}},
+		{Amount: 900, MonthID: bill.MonthID, TenancyID: bill.TenancyID, PaymentItem: rentals.PaymentItem{Kind: "water", OverdueID: &water}},
+	}})
+	eq(t, "together again", *l.b.Payments[2].PaidWith, l.b.Payments[1].ID)
+	eq(t, "rent left", l.unit(l.month(), a).RentCharge.Left, 500.0)
+	eq(t, "debts", len(l.b.Overdue), 1)
+}
+
+// A part-paid debt that won't be paid goes away, and what was paid stays.
+func TestPartPaidDebtRemoved(t *testing.T) {
+	c := newClient(t, newTestServer(t))
+	l := newLandlord(t, c, "alice@example.com")
+	a := l.addUnit("1A", "own", 5000, 0)
+	l.ok("POST", "/overdue", rentals.OverdueInput{UnitID: a, Kind: "rent", Month: "Aug '26", Amount: 3000})
+	debt := l.b.Overdue[0].ID
+	path := fmt.Sprintf("/overdue/%d", debt)
+	l.ok("POST", "/payments", rentals.PaymentInput{UnitID: a, OverdueID: &debt, Amount: 1000, PaidOn: "2026-12-01"})
+	l.ok("DELETE", path, nil)
+	eq(t, "debts", len(l.b.Overdue), 0)
+	eq(t, "the payment", l.b.Payments[0].Amount, 1000.0)
+	// As undoing it does.
+	l.ok("PUT", path, rentals.OverdueInput{UnitID: a, Kind: "rent", Month: "Aug '26", Amount: 2000})
+	eq(t, "left again", l.b.Overdue[0].Left, 2000.0)
+	eq(t, "in all", l.b.Overdue[0].Amount, 3000.0)
+}
+
+// A new rent starts in the month the owner says, paid or not.
+func TestNewRentStartsWhenSaid(t *testing.T) {
+	c := newClient(t, newTestServer(t))
+	l := newLandlord(t, c, "alice@example.com")
+	a := l.addUnit("1A", "own", 5000, 0)
+	set := func(rent float64, from string) {
+		t.Helper()
+		l.ok("PUT", fmt.Sprintf("/units/%d", a), rentals.UnitInput{Code: "1A", PropertyID: l.b.Properties[0].ID, Water: "own", Rent: rent, RentFrom: from})
+	}
+	set(5500, "next_month")
+	eq(t, "this month's", l.unit(l.month(), a).RentCharge.Due, 5000.0)
+	eq(t, "the new rent", l.b.Units[0].Rent, 5500.0)
+	l.ok("POST", "/payments", rentals.PaymentInput{UnitID: a, Kind: "rent", Amount: 5000, PaidOn: "2026-12-01"})
+	set(5600, "this_month")
+	eq(t, "left of this month's", l.unit(l.month(), a).RentCharge.Left, 600.0)
+	set(5700, "next_month")
+	l.ok("POST", "/months", january)
+	eq(t, "January's", l.unit(l.month(), a).RentCharge.Due, 5700.0)
 }
 
 func TestMovingOutAndIn(t *testing.T) {
@@ -511,7 +604,7 @@ func TestRentalsAreIsolated(t *testing.T) {
 		{"PUT", fmt.Sprintf("/months/%d/bills", month), rentals.BillsInput{Bills: []rentals.WaterBill{{Name: "x"}}}},
 		{"POST", fmt.Sprintf("/months/%d/slips-printed", month), nil},
 		{"POST", "/payments", pay},
-		{"POST", "/payments", rentals.PaymentInput{UnitID: unit, Kind: "rent", Amount: 1, PaidOn: "2026-12-01", MonthID: &month}},
+		{"POST", "/payments", rentals.PaymentInput{UnitID: unit, PaidOn: "2026-12-01", Parts: []rentals.PaymentPart{{Amount: 1, MonthID: month, PaymentItem: rentals.PaymentItem{Kind: "rent"}}}}},
 		{"PUT", fmt.Sprintf("/payments/%d", payment), pay},
 		{"DELETE", fmt.Sprintf("/payments/%d", payment), nil},
 		{"POST", "/overdue", rentals.OverdueInput{UnitID: unit, Kind: "rent", Month: "x", Amount: 1}},

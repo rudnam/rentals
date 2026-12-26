@@ -104,7 +104,7 @@ func loadBook(ctx context.Context, q *Queries, userID int64) (*book, error) {
 	}
 	for _, r := range tenancies {
 		b.tenancyRows[r.ID] = r
-		b.Tenancies = append(b.Tenancies, Tenancy{ID: r.ID, UnitID: r.UnitID, MovedIn: r.MovedIn, MovedOut: r.MovedOut, LeavingOn: r.LeavingOn, Deposit: r.Deposit, DepositLeft: r.DepositDue, LastReading: ptrFloat(r.EndReading)})
+		b.Tenancies = append(b.Tenancies, Tenancy{ID: r.ID, UnitID: r.UnitID, MovedIn: r.MovedIn, MovedOut: r.MovedOut, LeavingOn: r.LeavingOn, Deposit: r.Deposit, DepositLeft: r.DepositDue, LastReading: ptrFloat(r.EndReading), LastMonthID: ptr(r.EndPeriodID)})
 	}
 
 	overdue, err := q.ListOverdueItems(ctx, userID)
@@ -122,7 +122,7 @@ func loadBook(ctx context.Context, q *Queries, userID int64) (*book, error) {
 	for _, r := range payments {
 		p := Payment{
 			ID: r.ID, UnitID: r.UnitID, MonthID: r.PeriodID, TenancyID: ptr(r.TenancyID), OverdueID: ptr(r.OverdueID),
-			Kind: r.Kind, Amount: r.Amount, PaidOn: r.PaidOn, Note: r.Note,
+			Kind: r.Kind, Amount: r.Amount, PaidOn: r.PaidOn, Note: r.Note, PaidWith: ptr(r.PaidWith),
 		}
 		if r.Kind == kindDeposit {
 			b.deposits[r.TenancyID.Int64] = round2(b.deposits[r.TenancyID.Int64] + r.Amount)

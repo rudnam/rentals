@@ -235,6 +235,27 @@ export function newestFirst(book: Book, list: Payment[]) {
 /** The day it was paid, or for free text when its month started; empty if that isn't a date either. */
 export const paidDay = (book: Book, p: Payment) => inputDate(p.paid_on) || inputDate(book.months.find((m) => m.id === p.month_id)?.starts_on ?? '');
 
+/** Payments as they were received, newest first: what was received together is one, also when only a part of it is listed. */
+export function received(book: Book, list: Payment[]): Payment[][] {
+  const first = (p: Payment) => p.paid_with ?? p.id;
+  const listed = new Set(list.map(first));
+  const by = new Map<number, Payment[]>();
+  for (const p of book.payments) if (listed.has(first(p))) by.set(first(p), [...(by.get(first(p)) ?? []), p]);
+  // The rent first, whichever was paid first.
+  const at = (p: Payment) => ['rent', 'water', 'deposit'].indexOf(p.kind);
+  return newestFirst(book, [...by.values()].map((parts) => parts[0])).map((p) => by.get(first(p))!.sort((a, b) => at(a) - at(b)));
+}
+/** What a payment was for: "rent and water". */
+export function paidFor(parts: Payment[]) {
+  const kinds = [...new Set(parts.map((p) => kindName(p.kind).toLowerCase()))];
+  return kinds.length > 1 ? t('{list} and {last}', { list: kinds.slice(0, -1).join(', '), last: kinds.at(-1)! }) : kinds[0];
+}
+/** One part of it: "Rent, Nov 11 – Dec 10". */
+export function partLabel(book: Book, p: Payment) {
+  const month = book.months.find((m) => m.id === p.month_id);
+  return [kindName(p.kind), p.overdue_month || (p.kind !== 'deposit' && month && monthLabel(month))].filter(Boolean).join(', ');
+}
+
 /** What paid a unit's rent or water of a month, also later, in the order it was recorded. */
 export function chargePayments(book: Book, month: Month, um: UnitMonth, kind: Kind) {
   return book.payments.filter(

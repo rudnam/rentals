@@ -55,6 +55,8 @@ type change struct {
 	ctx  context.Context
 	user int64
 	book *book
+	// paidWith is the first part of the payment being recorded.
+	paidWith *int64
 }
 
 // Change makes one change in a transaction, saves what it changed and who made
@@ -251,7 +253,15 @@ type UnitInput struct {
 	// Only when adding one:
 	Vacant  bool    `json:"vacant"`
 	Reading float64 `json:"reading"`
+	// RentFrom is the month a new rent starts when editing one. When empty,
+	// that's this month, or the next when this one's is paid.
+	RentFrom string `json:"rent_from"`
 }
+
+const (
+	rentThisMonth = "this_month"
+	rentNextMonth = "next_month"
+)
 
 func (in *UnitInput) check(c *change, id int64) error {
 	var err error
@@ -363,7 +373,9 @@ func editUnit(c *change, id int64, in UnitInput) error {
 	// A month whose rent is paid keeps it, and the new one is for the next,
 	// unless what they paid covers it: then it's more likely a correction.
 	paid, rent := um.RentCharge, in.Rent+in.Extra
-	if covered := paid.Paid + paid.Credit; covered > 0 && paid.Left == 0 && (rent < paid.Due || remaining(rent, covered) > 0) {
+	covered := paid.Paid + paid.Credit
+	settled := covered > 0 && paid.Left == 0 && (rent < paid.Due || remaining(rent, covered) > 0)
+	if in.RentFrom == rentNextMonth || in.RentFrom != rentThisMonth && settled {
 		in.Rent, in.Extra = um.Rent, um.Extra
 	}
 	return c.SetUnitMonthTerms(c.ctx, SetUnitMonthTermsParams{
@@ -932,10 +944,19 @@ type PaymentInput struct {
 	Amount float64     `json:"amount"`
 	PaidOn string      `json:"paid_on"`
 	Note   string      `json:"note"`
-	// MonthID puts back a payment that was deleted, as it was: in that month,
-	// from TenancyID.
-	MonthID   *int64 `json:"month_id"`
-	TenancyID *int64 `json:"tenancy_id"`
+	// Parts, in place of Amount, are each payment's of those received together,
+	// to correct them, or to put them back after they were deleted.
+	Parts []PaymentPart `json:"parts"`
+}
+
+// PaymentPart is one payment of those received together: ID when it's there,
+// and otherwise all that it was.
+type PaymentPart struct {
+	ID        int64   `json:"id"`
+	Amount    float64 `json:"amount"`
+	MonthID   int64   `json:"month_id"`
+	TenancyID *int64  `json:"tenancy_id"`
+	PaymentItem
 }
 
 type PaymentItem struct {
@@ -951,10 +972,19 @@ func (in *PaymentInput) check() error {
 	if err := atMost("note", in.Note, 100); err != nil {
 		return err
 	}
-	if !(in.Amount > 0) || math.IsInf(in.Amount, 0) {
-		return bad("Enter the amount.")
+	amounts := []*float64{&in.Amount}
+	if len(in.Parts) > 0 {
+		amounts = nil
+		for i := range in.Parts {
+			amounts = append(amounts, &in.Parts[i].Amount)
+		}
 	}
-	in.Amount = round2(in.Amount)
+	for _, v := range amounts {
+		if !(*v > 0) || math.IsInf(*v, 0) {
+			return bad("Enter the amount.")
+		}
+		*v = round2(*v)
+	}
 	return nil
 }
 
@@ -966,18 +996,16 @@ type share struct {
 }
 
 func recordPayment(c *change, _ int64, in PaymentInput) error {
+	c.paidWith = nil // an import records many
 	if err := in.check(); err != nil {
 		return err
 	}
-	if in.MonthID != nil {
+	if len(in.Parts) > 0 {
 		return putBackPayment(c, in)
 	}
 	if um := c.book.unitMonth(in.UnitID); um != nil && um.ShortStays && in.OverdueID == nil &&
 		!slices.ContainsFunc(in.Items, func(x PaymentItem) bool { return x.OverdueID != nil }) {
-		return c.CreatePayment(c.ctx, CreatePaymentParams{
-			UserID: c.user, UnitID: in.UnitID, PeriodID: c.stayMonth(in.UnitID, in.PaidOn), Kind: kindRent,
-			Amount: in.Amount, PaidOn: in.PaidOn, Note: in.Note, CreatedAt: db.Now(),
-		})
+		return c.addPayment(in, c.stayMonth(in.UnitID, in.PaidOn), share{PaymentItem{Kind: kindRent}, nil, in.Amount})
 	}
 	items := in.Items
 	if len(items) == 0 && in.Next == nil {
@@ -1026,22 +1054,26 @@ func recordPayment(c *change, _ int64, in PaymentInput) error {
 
 // putBackPayment undoes removePayment, also in an earlier month.
 func putBackPayment(c *change, in PaymentInput) error {
-	if _, ok := c.book.monthRows[[2]int64{*in.MonthID, in.UnitID}]; !ok {
-		return missing("month")
-	}
-	if in.TenancyID != nil {
-		if t, ok := c.book.tenancyRows[*in.TenancyID]; !ok || t.UnitID != in.UnitID {
-			return missing("tenant")
+	for _, part := range in.Parts {
+		if _, ok := c.book.monthRows[[2]int64{part.MonthID, in.UnitID}]; !ok {
+			return missing("month")
 		}
-	}
-	if in.OverdueID != nil || in.Kind != kindWater && in.Kind != kindRent && in.Kind != kindDeposit {
-		return bad("Choose what the payment is for.")
-	}
-	if err := c.CreatePayment(c.ctx, CreatePaymentParams{
-		UserID: c.user, UnitID: in.UnitID, PeriodID: *in.MonthID, TenancyID: null(in.TenancyID), Kind: in.Kind,
-		Amount: in.Amount, PaidOn: in.PaidOn, Note: in.Note, CreatedAt: db.Now(),
-	}); err != nil {
-		return err
+		if part.TenancyID != nil {
+			if t, ok := c.book.tenancyRows[*part.TenancyID]; !ok || t.UnitID != in.UnitID {
+				return missing("tenant")
+			}
+		}
+		if part.OverdueID != nil {
+			if o, ok := c.book.overdueRows[*part.OverdueID]; !ok || o.UnitID != in.UnitID {
+				return missing("overdue item")
+			}
+		}
+		if part.Kind != kindWater && part.Kind != kindRent && part.Kind != kindDeposit {
+			return bad("Choose what the payment is for.")
+		}
+		if err := c.addPayment(in, part.MonthID, share{part.PaymentItem, part.TenancyID, part.Amount}); err != nil {
+			return err
+		}
 	}
 	return c.recarry(c.book.short())
 }
@@ -1136,19 +1168,30 @@ func (c *change) split(unitID int64, items []PaymentItem, amount float64, back b
 
 func (c *change) pay(in PaymentInput, shares []share) error {
 	for _, s := range shares {
-		if err := c.CreatePayment(c.ctx, CreatePaymentParams{
-			UserID: c.user, UnitID: in.UnitID, PeriodID: c.book.latest().ID, TenancyID: null(s.tenancy), OverdueID: null(s.OverdueID),
-			Kind: s.Kind, Amount: s.amount, PaidOn: in.PaidOn, Note: in.Note, CreatedAt: db.Now(),
-		}); err != nil {
+		if err := c.addPayment(in, c.book.latest().ID, s); err != nil {
 			return err
-		}
-		if s.OverdueID != nil {
-			if err := c.settle(*s.OverdueID, c.book.paid[*s.OverdueID]+s.amount); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
+}
+
+// addPayment records one part of what was received, together with those this
+// change has already added.
+func (c *change) addPayment(in PaymentInput, month int64, s share) error {
+	id, err := c.CreatePayment(c.ctx, CreatePaymentParams{
+		UserID: c.user, UnitID: in.UnitID, PeriodID: month, TenancyID: null(s.tenancy), OverdueID: null(s.OverdueID),
+		Kind: s.Kind, Amount: s.amount, PaidOn: in.PaidOn, Note: in.Note, PaidWith: null(c.paidWith), CreatedAt: db.Now(),
+	})
+	if err != nil {
+		return err
+	}
+	if c.paidWith == nil {
+		c.paidWith = &id
+	}
+	if s.OverdueID == nil {
+		return nil
+	}
+	return c.settle(*s.OverdueID, c.book.paid[*s.OverdueID]+s.amount)
 }
 
 // settle marks an overdue item paid once its payments cover it.
@@ -1157,54 +1200,79 @@ func (c *change) settle(id int64, paid float64) error {
 	return c.SetOverduePaidAt(c.ctx, SetOverduePaidAtParams{ID: id, UserID: c.user, PaidAt: at})
 }
 
-func (c *change) payment(id int64) (Payment, error) {
+// payment is the payment, with those received together with it.
+func (c *change) payment(id int64) ([]Payment, error) {
+	first := func(p Payment) int64 {
+		if p.PaidWith != nil {
+			return *p.PaidWith
+		}
+		return p.ID
+	}
 	for _, p := range c.book.Payments {
 		if p.ID == id {
-			return p, nil
+			return slices.DeleteFunc(slices.Clone(c.book.Payments), func(x Payment) bool { return first(x) != first(p) }), nil
 		}
 	}
-	return Payment{}, missing("payment")
+	return nil, missing("payment")
 }
 
 func editPayment(c *change, id int64, in PaymentInput) error {
-	p, err := c.payment(id)
+	list, err := c.payment(id)
 	if err != nil {
 		return err
+	}
+	if len(in.Parts) == 0 {
+		in.Parts = []PaymentPart{{ID: id, Amount: in.Amount}}
 	}
 	if err := in.check(); err != nil {
 		return err
 	}
-	if p.OverdueID != nil {
-		others := c.book.paid[*p.OverdueID] - p.Amount
-		if most := round2(c.book.overdueRows[*p.OverdueID].Amount - others); in.Amount >= most+1 {
-			return bad("That month only owes %s.", peso(most))
+	amounts := map[int64]float64{}
+	for _, part := range in.Parts {
+		if !slices.ContainsFunc(list, func(p Payment) bool { return p.ID == part.ID }) {
+			return missing("payment")
 		}
-		if err := c.settle(*p.OverdueID, others+in.Amount); err != nil {
+		amounts[part.ID] = part.Amount
+	}
+	for _, p := range list {
+		amount, ok := amounts[p.ID]
+		if !ok {
+			amount = p.Amount
+		}
+		if p.OverdueID != nil {
+			others := c.book.paid[*p.OverdueID] - p.Amount
+			if most := round2(c.book.overdueRows[*p.OverdueID].Amount - others); amount >= most+1 {
+				return bad("That month only owes %s.", peso(most))
+			}
+			if err := c.settle(*p.OverdueID, others+amount); err != nil {
+				return err
+			}
+		}
+		month := p.MonthID
+		if p.TenancyID == nil && p.OverdueID == nil && in.PaidOn != p.PaidOn && c.book.monthRows[[2]int64{month, p.UnitID}].ShortStays != 0 {
+			month = c.stayMonth(p.UnitID, in.PaidOn)
+		}
+		if err := c.UpdatePayment(c.ctx, UpdatePaymentParams{ID: p.ID, UserID: c.user, PeriodID: month, Amount: amount, PaidOn: in.PaidOn, Note: in.Note}); err != nil {
 			return err
 		}
-	}
-	month := p.MonthID
-	if p.TenancyID == nil && p.OverdueID == nil && in.PaidOn != p.PaidOn && c.book.monthRows[[2]int64{month, p.UnitID}].ShortStays != 0 {
-		month = c.stayMonth(p.UnitID, in.PaidOn)
-	}
-	if err := c.UpdatePayment(c.ctx, UpdatePaymentParams{ID: id, UserID: c.user, PeriodID: month, Amount: in.Amount, PaidOn: in.PaidOn, Note: in.Note}); err != nil {
-		return err
 	}
 	return c.recarry(c.book.short())
 }
 
 func removePayment(c *change, id int64, _ none) error {
-	p, err := c.payment(id)
+	list, err := c.payment(id)
 	if err != nil {
 		return err
 	}
-	if p.OverdueID != nil {
-		if err := c.settle(*p.OverdueID, c.book.paid[*p.OverdueID]-p.Amount); err != nil {
+	for _, p := range list {
+		if p.OverdueID != nil {
+			if err := c.settle(*p.OverdueID, c.book.paid[*p.OverdueID]-p.Amount); err != nil {
+				return err
+			}
+		}
+		if err := c.DeletePayment(c.ctx, DeletePaymentParams{ID: p.ID, UserID: c.user}); err != nil {
 			return err
 		}
-	}
-	if err := c.DeletePayment(c.ctx, DeletePaymentParams{ID: id, UserID: c.user}); err != nil {
-		return err
 	}
 	return c.recarry(c.book.short())
 }
@@ -1337,17 +1405,30 @@ func editOverdue(c *change, id int64, in OverdueInput) error {
 	if err := in.check(); err != nil {
 		return err
 	}
-	return c.UpdateOverdueItem(c.ctx, UpdateOverdueItemParams{
-		ID: id, UserID: c.user, Kind: in.Kind, PeriodLabel: in.Month, Amount: round2(in.Amount + c.book.paid[id]), Note: in.Note,
-	})
+	return c.setOverdue(id, in, c.book.paid[id]+in.Amount)
 }
 
+// setOverdue changes the item, and whether it's paid.
+func (c *change) setOverdue(id int64, in OverdueInput, amount float64) error {
+	o := c.book.overdueRows[id]
+	o.Amount = round2(amount)
+	c.book.overdueRows[id] = o
+	if err := c.UpdateOverdueItem(c.ctx, UpdateOverdueItemParams{
+		ID: id, UserID: c.user, Kind: in.Kind, PeriodLabel: in.Month, Amount: o.Amount, Note: in.Note,
+	}); err != nil {
+		return err
+	}
+	return c.settle(id, c.book.paid[id])
+}
+
+// removeOverdue is for what won't be paid. A part that was stays as it is.
 func removeOverdue(c *change, id int64, _ none) error {
-	if _, ok := c.book.overdueRows[id]; !ok {
+	o, ok := c.book.overdueRows[id]
+	if !ok {
 		return missing("overdue item")
 	}
-	if c.book.paid[id] > 0 {
-		return bad("Part of it is paid, so it can't be removed.")
+	if paid := c.book.paid[id]; paid > 0 {
+		return c.setOverdue(id, OverdueInput{Kind: o.Kind, Month: o.PeriodLabel, Note: o.Note}, paid)
 	}
 	return c.DeleteOverdueItem(c.ctx, DeleteOverdueItemParams{ID: id, UserID: c.user})
 }
