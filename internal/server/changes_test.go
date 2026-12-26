@@ -85,6 +85,11 @@ func TestHistoryOfChanges(t *testing.T) {
 	l.ok("POST", fmt.Sprintf("/units/%d/undo-move", a), nil)
 	logged("1A tenant changed, moved_out 2026-12-20>, last_reading 112>")
 
+	in := rentals.UnitInput{Code: "1A", PropertyID: l.b.Properties[0].ID, Water: "billed", Rent: 5000, LeavingOn: new(string)}
+	*in.LeavingOn = "2027-01-15"
+	l.ok("PUT", fmt.Sprintf("/units/%d", a), in)
+	logged("1A tenant changed, leaving_on >2027-01-15")
+
 	b := l.addUnit("2B", "own", 6000, 0)
 	l.ok("DELETE", fmt.Sprintf("/units/%d", b), nil)
 	l.ok("POST", fmt.Sprintf("/units/%d/restore", b), nil)

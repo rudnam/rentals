@@ -661,7 +661,7 @@ func (q *Queries) ListProperties(ctx context.Context, userID int64) ([]ListPrope
 }
 
 const listTenancies = `-- name: ListTenancies :many
-SELECT id, unit_id, moved_in, moved_out, deposit, start_period_id, start_usage, first_rent, end_period_id, end_reading, deposit_due
+SELECT id, unit_id, moved_in, moved_out, deposit, start_period_id, start_usage, first_rent, end_period_id, end_reading, deposit_due, leaving_on
 FROM tenancies
 WHERE user_id = ?1
 ORDER BY id
@@ -679,6 +679,7 @@ type ListTenanciesRow struct {
 	EndPeriodID   sql.NullInt64
 	EndReading    sql.NullFloat64
 	DepositDue    float64
+	LeavingOn     string
 }
 
 func (q *Queries) ListTenancies(ctx context.Context, userID int64) ([]ListTenanciesRow, error) {
@@ -702,6 +703,7 @@ func (q *Queries) ListTenancies(ctx context.Context, userID int64) ([]ListTenanc
 			&i.EndPeriodID,
 			&i.EndReading,
 			&i.DepositDue,
+			&i.LeavingOn,
 		); err != nil {
 			return nil, err
 		}
@@ -1131,11 +1133,14 @@ func (q *Queries) UpdateProperty(ctx context.Context, arg UpdatePropertyParams) 
 }
 
 const updateTenancy = `-- name: UpdateTenancy :exec
-UPDATE tenancies SET moved_in = ?1, deposit = ?2, deposit_due = ?3 WHERE id = ?4 AND user_id = ?5
+UPDATE tenancies
+SET moved_in = ?1, leaving_on = ?2, deposit = ?3, deposit_due = ?4
+WHERE id = ?5 AND user_id = ?6
 `
 
 type UpdateTenancyParams struct {
 	MovedIn    string
+	LeavingOn  string
 	Deposit    string
 	DepositDue float64
 	ID         int64
@@ -1145,6 +1150,7 @@ type UpdateTenancyParams struct {
 func (q *Queries) UpdateTenancy(ctx context.Context, arg UpdateTenancyParams) error {
 	_, err := q.db.ExecContext(ctx, updateTenancy,
 		arg.MovedIn,
+		arg.LeavingOn,
 		arg.Deposit,
 		arg.DepositDue,
 		arg.ID,

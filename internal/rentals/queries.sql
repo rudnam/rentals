@@ -13,7 +13,7 @@ WHERE user_id = sqlc.arg(user_id)
 ORDER BY sort_order, id;
 
 -- name: ListTenancies :many
-SELECT id, unit_id, moved_in, moved_out, deposit, start_period_id, start_usage, first_rent, end_period_id, end_reading, deposit_due
+SELECT id, unit_id, moved_in, moved_out, deposit, start_period_id, start_usage, first_rent, end_period_id, end_reading, deposit_due, leaving_on
 FROM tenancies
 WHERE user_id = sqlc.arg(user_id)
 ORDER BY id;
@@ -107,7 +107,9 @@ VALUES (
 RETURNING id;
 
 -- name: UpdateTenancy :exec
-UPDATE tenancies SET moved_in = sqlc.arg(moved_in), deposit = sqlc.arg(deposit), deposit_due = sqlc.arg(deposit_due) WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
+UPDATE tenancies
+SET moved_in = sqlc.arg(moved_in), leaving_on = sqlc.arg(leaving_on), deposit = sqlc.arg(deposit), deposit_due = sqlc.arg(deposit_due)
+WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
 
 -- name: SetMovedOut :exec
 UPDATE tenancies SET moved_out = sqlc.arg(moved_out), end_period_id = sqlc.arg(end_period_id), end_reading = sqlc.arg(end_reading) WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);

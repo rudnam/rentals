@@ -50,6 +50,11 @@ export interface Tenancy {
   moved_in: string;
   moved_out: string;
   /**
+   * LeavingOn is the day they plan to leave, or empty. They stay, and pay,
+   * until they are moved out.
+   */
+  leaving_on: string;
+  /**
    * Deposit is what is held: as typed in, or what was paid if that's more.
    */
   deposit: string;

@@ -46,6 +46,9 @@ type Tenancy struct {
 	UnitID   int64  `json:"unit_id"`
 	MovedIn  string `json:"moved_in"`
 	MovedOut string `json:"moved_out"`
+	// LeavingOn is the day they plan to leave, or empty. They stay, and pay,
+	// until they are moved out.
+	LeavingOn string `json:"leaving_on"`
 	// Deposit is what is held: as typed in, or what was paid if that's more.
 	Deposit string `json:"deposit"`
 	// DepositLeft is what a new tenant has still to pay of it.
