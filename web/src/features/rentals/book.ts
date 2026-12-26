@@ -34,7 +34,7 @@ export const count = (n: number, what: 'unit' | 'month' | 'meter' | 'water bill'
 export const sum = <T>(list: T[], of: (x: T) => number) => round2(list.reduce((s, x) => s + of(x), 0));
 
 // Dates are YYYY-MM-DD, or free text in old records, which is shown as it is.
-const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const isISO = (s: string) => /^\d{4}-\d\d-\d\d$/.test(s);
 const parse = (s: string) => new Date(s + 'T12:00');
 export const dateOf = (d: Date) =>
@@ -81,7 +81,7 @@ export function nextDates(last?: Month): MonthDates {
 /** Nov 11 – Dec 10 */
 export const monthLabel = (m: Month) => m.label.replace(' - ', ' – ');
 export const datesLabel = (d: MonthDates) => `${shortDate(d.starts_on)} – ${shortDate(d.ends_on)}`;
-const full = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export const full = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const monthFull = (m: Month) => full[months.indexOf(monthShort(m))] ?? m.name;
 export const monthShort = (m: Month) => m.name.slice(0, 3);
 /** "Jan '27" where the year starts, and otherwise "Feb". */
@@ -226,6 +226,37 @@ export const stayPayments = (book: Book, month: Month, unitId: number) =>
   book.payments
     .filter((p) => p.unit_id === unitId && p.month_id === month.id && p.kind === 'rent' && p.overdue_id === null && p.tenancy_id === null)
     .sort((a, b) => a.paid_on.localeCompare(b.paid_on));
+
+/** Newest first, by date paid; old records' free text goes by its month, then the order it was recorded in. */
+export function newestFirst(book: Book, list: Payment[]) {
+  const by = new Map(list.map((p) => [p.id, paidDay(book, p)]));
+  return [...list].sort((a, b) => by.get(b.id)!.localeCompare(by.get(a.id)!) || b.id - a.id);
+}
+/** The day it was paid, or for free text when its month started; empty if that isn't a date either. */
+export const paidDay = (book: Book, p: Payment) => inputDate(p.paid_on) || inputDate(book.months.find((m) => m.id === p.month_id)?.starts_on ?? '');
+
+/** What paid a unit's rent or water of a month, also later, in the order it was recorded. */
+export function chargePayments(book: Book, month: Month, um: UnitMonth, kind: Kind) {
+  return book.payments.filter(
+    (p) =>
+      p.unit_id === um.unit_id &&
+      p.kind === kind &&
+      (p.overdue_id === null ? p.month_id === month.id : p.overdue_month === month.name) &&
+      (p.tenancy_id === um.tenancy_id || um.tenancy_id === null),
+  );
+}
+
+/** The rent and water being collected now that are already paid, and what last paid them. */
+export function alreadyPaid(book: Book, r: Row, month: Month): { label: string; on: string; payment?: Payment }[] {
+  const before = collectingLast(book, month);
+  const last = before?.units.find((u) => u.unit_id === r.unit.id && u.tenancy_id === r.um.tenancy_id);
+  const of = (m: Month, um: UnitMonth, kind: 'rent' | 'water') => {
+    const c = kind === 'rent' ? um.rent_charge : um.water_charge;
+    if (!c.due || c.left || r.vacant || r.short) return [];
+    return [{ label: `${kindName(kind)}, ${monthLabel(m)}`, on: c.paid_on, payment: chargePayments(book, m, um, kind).at(-1) }];
+  };
+  return [...of(month, r.um, 'rent'), ...(before && last ? of(before, last, 'water') : of(month, r.um, 'water'))];
+}
 
 export const kindName = (k: Kind) => (k === 'rent' ? t('Rent') : k === 'water' ? t('Water') : t('Security deposit'));
 

@@ -85,6 +85,10 @@ for (const [name, viewport] of [
         await nav.nth(i).click();
         await check(view);
         if (view === 'history') {
+          for (const tab of [1, 2]) {
+            await page.locator('.choice button').nth(tab).click();
+            await check(`history-${tab}`);
+          }
           await page.locator('.choice button').last().click();
           await expect(page.locator('.change').first()).toBeVisible();
           await check('changes');

@@ -1,0 +1,110 @@
+import { useState } from 'react';
+import { t } from '../../i18n';
+import { chargePayments, full, kindName, newestFirst, paidDay, peso, shortDate, stayPayments, sum, type Kind, type Month, type Payment, type Row } from './book';
+import { useDesk } from './desk';
+import { EditPaymentDialog } from './dialogs';
+import { Icon } from './ui';
+
+/** Payments to tap, to correct or delete. */
+export function PaymentRows({ list, brief }: { list: Payment[]; brief?: boolean }) {
+  const { book, ask } = useDesk();
+  const codes = new Map(book.units.map((u) => [u.id, u.code]));
+  return (
+    <ul>
+      {list.map((p) => {
+        const code = codes.get(p.unit_id) ?? '';
+        const kind = kindName(p.kind);
+        return (
+          <li key={p.id}>
+            <button type="button" className="item payment" onClick={() => ask(<EditPaymentDialog payment={p} code={code} />)}>
+              <span className="date">{shortDate(p.paid_on)}</span>
+              <span>
+                {brief ? kind : `${code} ${kind.toLowerCase()}`}
+                {p.overdue_month && `, ${p.overdue_month}`}
+                {p.note && <small>{p.note}</small>}
+              </span>
+              <b>{peso(p.amount)}</b>
+              <Icon name="next" />
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Every payment of every month, by when it was paid. */
+export function AllPayments() {
+  const { book, payFind, setPayFind } = useDesk();
+  const [most, setMost] = useState(50);
+  const text = payFind.trim().toLowerCase();
+  const units = new Set(book.units.filter((u) => u.code.toLowerCase().includes(text)).map((u) => u.id));
+  const months = new Map<string, Payment[]>();
+  for (const p of newestFirst(book, book.payments.filter((p) => units.has(p.unit_id)))) {
+    const at = paidDay(book, p).slice(0, 7);
+    months.set(at, [...(months.get(at) ?? []), p]);
+  }
+  let shown = 0;
+  const some = [...months].filter(([, list]) => {
+    const show = shown < most;
+    if (show) shown += list.length;
+    return show;
+  });
+  return (
+    <div className="changes">
+      <label className="find">
+        <Icon name="search" />
+        <input
+          type="search"
+          placeholder={t('Find a unit')}
+          aria-label={t('Find a unit')}
+          autoComplete="off"
+          value={payFind}
+          onChange={(e) => {
+            setPayFind(e.target.value);
+            setMost(50);
+          }}
+        />
+      </label>
+      {some.map(([at, list]) => (
+        <section key={at}>
+          <h2>
+            {at ? `${full[Number(at.slice(5)) - 1]} ${at.slice(0, 4)}` : t('Older')}
+            <span>{peso(sum(list, (p) => p.amount))}</span>
+          </h2>
+          <PaymentRows list={list} />
+        </section>
+      ))}
+      {!months.size && <p className="muted">{text ? t('No payments from a unit with that name.') : t('No payments recorded yet.')}</p>}
+      {some.length < months.size && (
+        <button type="button" className="btn full" onClick={() => setMost(shown + 50)}>
+          {t('Show older')}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** When a month's charge was paid, to tap for the payment, or the list when there were several. */
+export function PaidCell({ row: r, month, kind }: { row: Row; month: Month; kind: 'rent' | 'water' }) {
+  const { book, ask, seePayments } = useDesk();
+  const { code, id } = r.unit;
+  const list = r.short ? (kind === 'rent' ? stayPayments(book, month, id) : []) : chargePayments(book, month, r.um, kind);
+  const what = <When row={r} kind={kind} />;
+  if (!list.length) return what;
+  return (
+    <button type="button" className="when" onClick={() => (list.length > 1 ? seePayments(code) : ask(<EditPaymentDialog payment={list[0]} code={code} />))}>
+      {what}
+    </button>
+  );
+}
+
+/** The date a month's charge was paid, or why there isn't one. */
+function When({ row: r, kind }: { row: Row; kind: Kind }) {
+  const c = kind === 'rent' ? r.um.rent_charge : r.um.water_charge;
+  if (r.short) return kind === 'rent' && c.paid ? <>{peso(c.paid)}</> : <span className="muted">{t('None')}</span>;
+  if (r.vacant) return c.paid_on ? <>{shortDate(c.paid_on)}</> : <span className="muted">{t('Vacant')}</span>;
+  if (!c.due && !c.paid && !c.credit) return kind === 'water' && r.um.present === null ? null : <span className="muted">{t('None')}</span>;
+  if (c.left) return <span className="due">{c.paid + c.credit ? t('Part paid') : t('Unpaid')}</span>;
+  return <>{shortDate(c.paid_on) || t('Paid')}</>;
+}

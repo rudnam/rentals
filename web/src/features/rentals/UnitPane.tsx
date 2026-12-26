@@ -1,5 +1,6 @@
 import { t } from '../../i18n';
 import {
+  chargePayments,
   datesLabel,
   depositText,
   count,
@@ -9,6 +10,7 @@ import {
   odd,
   kindName,
   monthInYear,
+  newestFirst,
   nextMonth,
   peso,
   rowsOf,
@@ -22,7 +24,8 @@ import {
   stayPayments,
 } from './book';
 import { useDesk } from './desk';
-import { EditPaymentDialog, HighReadingDialog, MeterDialog, MoveInDialog, MoveOutDialog, OverdueDialog, PaymentDialog, UnitDialog } from './dialogs';
+import { HighReadingDialog, MeterDialog, MoveInDialog, MoveOutDialog, OverdueDialog, PaymentDialog, UnitDialog } from './dialogs';
+import { PaidCell, PaymentRows } from './Payments';
 import { Icon, NumberInput } from './ui';
 import { useListed } from './Units';
 
@@ -69,9 +72,9 @@ export function UnitPane({ row: r }: { row: Row }) {
       </div>
       <div key={unit.id} className="arrive">
         {r.vacant ? <VacantPart row={r} /> : r.short ? <StaysPart row={r} /> : <RentPart row={r} />}
-        {!r.vacant && !r.short && <DepositPart row={r} />}
         {hasMeter(r) && <WaterPart row={r} />}
         <OverduePart row={r} />
+        <PaymentsPart row={r} />
         {current && !r.vacant && !r.short && (
           <button type="button" className="btn full move-out" onClick={() => ask(<MoveOutDialog row={r} tenancy={tenancy} />)}>
             {t('Move tenant out')}
@@ -125,7 +128,7 @@ function WaterPart({ row: r }: { row: Row }) {
 
 /** What earlier months left that isn't late yet, and last month's once it's paid during this month. */
 function LastMonth({ row: r, kind }: { row: Row; kind: 'water' | 'rent' }) {
-  const { book, month, current, ask } = useDesk();
+  const { book, month, current } = useDesk();
   const last = current && !r.vacant ? book.months.at(-2) : undefined;
   if (!last) return null;
   const items = kind === 'rent' ? r.rentDue : r.due;
@@ -146,7 +149,7 @@ function LastMonth({ row: r, kind }: { row: Row; kind: 'water' | 'rent' }) {
           ))}
         </ul>
         {paidFor(name).map((p) => (
-          <PaidLine key={p.id} payment={p} onChange={() => ask(<EditPaymentDialog payment={p} code={r.unit.code} />)} />
+          <PaidLine key={p.id} payment={p} />
         ))}
       </div>
     );
@@ -180,16 +183,25 @@ function RentPart({ row: r }: { row: Row }) {
   );
 }
 
-function DepositPart({ row: r }: { row: Row }) {
-  const { book, month, ask } = useDesk();
-  const list = book.payments.filter((p) => p.kind === 'deposit' && p.tenancy_id === r.um.tenancy_id && p.month_id === month.id);
-  if (!list.length) return null;
+/** The unit's latest payments, or an earlier month's own. */
+function PaymentsPart({ row: { unit, um } }: { row: Row }) {
+  const { book, month, current, seePayments } = useDesk();
+  const all = newestFirst(book, book.payments.filter((p) => p.unit_id === unit.id));
+  const its = [...chargePayments(book, month, um, 'rent'), ...chargePayments(book, month, um, 'water')];
+  const list = current ? all.slice(0, 4) : all.filter((p) => p.month_id === month.id || its.includes(p));
+  if (!all.length) return null;
   return (
     <section className="part">
-      <h3>{kindName('deposit')}</h3>
-      {list.map((p) => (
-        <PaidLine key={p.id} payment={p} onChange={() => ask(<EditPaymentDialog payment={p} code={r.unit.code} />)} />
-      ))}
+      <div className="title-row">
+        <h3>{t('Payments')}</h3>
+        {all.length > list.length && (
+          <button type="button" className="text" onClick={() => seePayments(unit.code)}>
+            {t('All payments')}
+          </button>
+        )}
+      </div>
+      <PaymentRows list={list} brief />
+      {!list.length && <p className="muted">{t('None')}</p>}
     </section>
   );
 }
@@ -211,9 +223,6 @@ function StaysPart({ row: r }: { row: Row }) {
           </button>
         )}
       </div>
-      {list.map((p) => (
-        <PaidLine key={p.id} payment={p} brief onChange={() => ask(<EditPaymentDialog payment={p} code={unit.code} />)} />
-      ))}
     </section>
   );
 }
@@ -229,26 +238,18 @@ function RecordButton({ row: r, kind }: { row: Row; kind: Kind }) {
   );
 }
 
-function PaidLine({ payment: p, brief, onChange }: { payment: Payment; brief?: boolean; onChange?: () => void }) {
+function PaidLine({ payment: p }: { payment: Payment }) {
   return (
     <p className="paid">
       <Icon name="check" />
-      <span>
-        {brief ? `${peso(p.amount)}, ${shortDate(p.paid_on)}` : t('Paid {amount} on {date}', { amount: peso(p.amount), date: shortDate(p.paid_on) })}
-        {p.note && <small>{p.note}</small>}
-      </span>
-      {onChange && (
-        <button type="button" className="text" aria-label={p.kind === 'water' ? t('Change this water payment') : p.kind === 'deposit' ? t('Change this deposit payment') : t('Change this rent payment')} onClick={onChange}>
-          {t('Change')}
-        </button>
-      )}
+      {t('Paid {amount} on {date}', { amount: peso(p.amount), date: shortDate(p.paid_on) })}
     </p>
   );
 }
 
 /** The month's payments, and what they leave. */
 function Paid({ row: r, kind }: { row: Row; kind: Kind }) {
-  const { book, month, current, ask } = useDesk();
+  const { book, month, current } = useDesk();
   const c = kind === 'rent' ? r.um.rent_charge : r.um.water_charge;
   const list = book.payments.filter(
     (p) => p.unit_id === r.unit.id && p.month_id === month.id && p.kind === kind && p.overdue_id === null && p.tenancy_id === r.um.tenancy_id,
@@ -263,7 +264,7 @@ function Paid({ row: r, kind }: { row: Row; kind: Kind }) {
         </p>
       )}
       {list.map((p) => (
-        <PaidLine key={p.id} payment={p} onChange={() => ask(<EditPaymentDialog payment={p} code={r.unit.code} />)} />
+        <PaidLine key={p.id} payment={p} />
       ))}
       {(list.length > 0 || c.credit > 0) && c.left > 0 && <p className="muted">{t('{amount} left', { amount: peso(c.left) })}</p>}
       {over >= 1 && c.due > 0 && <p className="muted">{t('{amount} extra, for the next month', { amount: peso(over) })}</p>}
@@ -384,11 +385,11 @@ function MonthByMonth({ row: r }: { row: Row }) {
             </tr>
           </thead>
           <tbody>
-            {months.map(({ m, um, row }, i) => (
+            {months.map(({ m, row }, i) => (
               <tr key={m.id}>
                 <td>{monthInYear(m, !i)}</td>
                 <td>{row.short && stayPayments(book, m, r.unit.id).length}</td>
-                <td>{row.short ? peso(um.rent_charge.paid) : <When row={row} kind="rent" />}</td>
+                <td>{<PaidCell row={row} month={m} kind="rent" />}</td>
               </tr>
             ))}
           </tbody>
@@ -416,11 +417,11 @@ function MonthByMonth({ row: r }: { row: Row }) {
               {hasMeter(r) && <td>{um.present === null ? '' : um.usage}</td>}
               {water && (
                 <td>
-                  <When row={row} kind="water" />
+                  <PaidCell row={row} month={m} kind="water" />
                 </td>
               )}
               <td>
-                <When row={row} kind="rent" />
+                <PaidCell row={row} month={m} kind="rent" />
               </td>
             </tr>
           ))}
@@ -428,14 +429,4 @@ function MonthByMonth({ row: r }: { row: Row }) {
       </table>
     </section>
   );
-}
-
-/** The date a month's charge was paid, or why there isn't one. */
-export function When({ row: r, kind }: { row: Row; kind: Kind }) {
-  const c = kind === 'rent' ? r.um.rent_charge : r.um.water_charge;
-  if (r.short) return kind === 'rent' && c.paid ? <>{peso(c.paid)}</> : <span className="muted">{t('None')}</span>;
-  if (r.vacant) return c.paid_on ? <>{shortDate(c.paid_on)}</> : <span className="muted">{t('Vacant')}</span>;
-  if (!c.due && !c.paid && !c.credit) return kind === 'water' && r.um.present === null ? null : <span className="muted">{t('None')}</span>;
-  if (c.left) return <span className="due">{c.paid + c.credit ? t('Part paid') : t('Unpaid')}</span>;
-  return <>{shortDate(c.paid_on) || t('Paid')}</>;
 }

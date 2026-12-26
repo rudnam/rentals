@@ -3,7 +3,7 @@ import { api, errorMessage, type BookChange } from '../../api';
 import { t } from '../../i18n';
 import { navigate, useRoute } from '../../router';
 import { datesLabel, monthFor, monthLabel, nextDates, nextMonth, rowsOf, startsItself, unclosed, type Book } from './book';
-import { DeskContext, useDesk, type Desk, type UnitsList, type View } from './desk';
+import { DeskContext, useDesk, type Desk, type HistoryTab, type UnitsList, type View } from './desk';
 import { ImportSheet } from './Import';
 import { DateFields, MonthsDialog, StartMonthDialog, undoMonth } from './dialogs';
 import { History } from './History';
@@ -36,6 +36,8 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
   const [saving, setSaving] = useState(0); // changes on their way
   const [toast, setToast] = useState<Toast | null>(null);
   const [list, setList] = useState<UnitsList>({ filter: 'all', sort: 'unit', up: false, property: 0, find: '' });
+  const [history, setHistory] = useState<HistoryTab>('payments');
+  const [payFind, setPayFind] = useState('');
   const entering: Desk['entering'] = useRef(null);
   const stepBack: Desk['stepBack'] = useRef(null);
   const [sidebar, setSidebar] = useSidebar();
@@ -231,6 +233,14 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
     selected,
     list,
     setList: (l) => setList((old) => ({ ...old, ...l })),
+    history,
+    setHistory,
+    payFind,
+    setPayFind,
+    seePayments: (unit = '') => {
+      desk.go('history');
+      setPayFind(unit);
+    },
     startNext,
     entering,
     enter: (what, id) => {
@@ -239,6 +249,10 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
     },
     go: (v, id) => {
       setSlide('');
+      if (v === 'history') {
+        setHistory('payments');
+        setPayFind('');
+      }
       given.current = !!id && v !== view;
       if (id || !chosen.current) showFor(v, book, id);
       navigate(v);

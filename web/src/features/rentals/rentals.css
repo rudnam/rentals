@@ -165,12 +165,21 @@ button.item:hover strong, button.item:hover b { text-decoration: underline; text
 .figure i { height: 5px; margin-top: 5px; border-radius: 3px; background: var(--sunk); overflow: hidden; }
 .figure u { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform 0.4s var(--ease); animation: fill 0.6s var(--ease); }
 @keyframes fill { from { transform: scaleX(0); } }
-.below { margin-top: 40px; }
+.title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.desk .title-row :is(h2, h3) { margin: 0; }
+.item.payment { gap: 12px; padding: 6px 0; border-top: 0; line-height: 1.35; }
+li + li > .item.payment { border-top: 1px solid var(--border); }
+.payment > :nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
+.payment small { display: block; font-size: 0.875rem; color: var(--muted); }
+.payment .date { width: 58px; white-space: nowrap; }
+.payment .icon { width: 16px; margin-left: -6px; color: var(--edge); }
+.latest .item.payment { gap: 8px; }
 
 /* ---- the history of changes ---- */
 .changes { max-width: 640px; }
 .changes .find { display: block; max-width: none; }
-.changes h2 { margin: 24px 0 2px; font-size: 1rem; }
+.changes h2 { display: flex; justify-content: space-between; margin: 24px 0 2px; font-size: 1rem; }
+.changes h2 span { font-weight: 400; color: var(--muted); }
 .change { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; width: 100%; padding: 12px 0; border-bottom: 1px solid var(--border); }
 .change strong { font-weight: 600; overflow-wrap: anywhere; }
 .change time { font-size: 0.875rem; line-height: 1.65; color: var(--muted); }
@@ -233,8 +242,6 @@ button.item:hover strong, button.item:hover b { text-decoration: underline; text
 .line > b { margin-left: auto; font-weight: 600; }
 .line > b.muted { font-weight: 400; }
 .paid { display: flex; align-items: center; gap: 8px; min-height: 40px; color: var(--ok); font-weight: 550; }
-.paid .text { margin-left: auto; }
-.paid small { display: block; font-weight: 400; color: var(--muted); }
 .paid .icon-check path { stroke-dasharray: 24; animation: tick 0.3s var(--ease); }
 @keyframes tick { from { stroke-dashoffset: 24; } }
 .overdue-item { display: flex; align-items: center; gap: 12px; min-height: 56px; transition: opacity 0.2s; }
@@ -286,8 +293,14 @@ button.item:hover strong, button.item:hover b { text-decoration: underline; text
 .history th { min-width: 104px; }
 .history th:first-child { min-width: 150px; }
 .history :is(th, td):first-child { position: sticky; left: 0; z-index: 1; background: var(--bg); }
-.history td button { min-height: 44px; min-width: 70px; font-weight: 600; }
-.history td button:hover { text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; }
+.history td button { min-height: 44px; min-width: 70px; }
+.history td button:not(.when) { font-weight: 600; }
+.desk .when { min-height: 44px; font-weight: 550; text-align: right; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; }
+.desk .when > .due { text-decoration: inherit; }
+.history td small { display: block; font-size: 0.875rem; color: var(--muted); }
+.history td:has(small) { height: 58px; line-height: 1.35; }
+.history td .when:has(+ small) { min-height: 34px; padding-top: 6px; }
+.history td button:not(.when):hover { text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; }
 .history [data-now] { background: color-mix(in oklab, var(--bg), var(--accent) 8%); }
 
 /* ---- Slips: black on white, as they print ---- */
@@ -391,6 +404,11 @@ form > :is(.fields, .hint) + .picks { margin-top: 20px; }
 .picks + .btn.add, .hint + .btn.add, .fields + .btn.add { margin-top: 10px; }
 .btn.add + .dialog-buttons, .hint + label { margin-top: 14px; }
 .hint { margin-top: 14px !important; font-size: 0.9375rem; color: var(--muted); }
+.hint.ahead { padding: 10px 14px !important; border-radius: 10px; background: var(--owes); color: var(--text); }
+.already-paid { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 14px !important; }
+.already-paid .icon { color: var(--ok); }
+.already-paid small { display: block; font-size: 0.875rem; color: var(--muted); }
+.already-paid .text { margin-left: auto; }
 .dialog-buttons { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 20px; }
 .dialog-buttons .btn { padding-block: 8px; line-height: 1.3; white-space: normal; text-align: center; text-wrap: balance; }
 .more summary { min-height: 46px; margin-top: 10px; border: 0; justify-content: space-between; color: var(--muted); font-weight: 550; }
@@ -477,8 +495,9 @@ form > :is(.fields, .hint) + .picks { margin-top: 20px; }
   .home { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
   .home :is(.standing, .column) { display: contents; }
   .home .next { order: 1; margin-bottom: 24px; }
-  .home .buildings { order: 2; }
-  .home .column section:last-child { order: 3; margin-top: 32px; }
+  .home .latest { order: 2; margin-bottom: 28px; }
+  .home .buildings { order: 3; }
+  .home .column section:not(.next, .latest) { order: 4; margin-top: 32px; }
   .building { gap: 14px; }
   .building:has(.floor > span)::after { margin-left: 0; }
   .places { grid-template-columns: 1fr 1fr; }

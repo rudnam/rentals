@@ -107,6 +107,17 @@ function HomeShape() {
             ))}
           </div>
         </section>
+        <section className="latest">
+          <div className="title-row">
+            <Bone w={132} h={18} />
+          </div>
+          {times(3, (i) => (
+            <div key={i} className="soon-row tall">
+              <Bone w={vary(i, 120, 40)} h={14} />
+              <Bone w={58} h={14} />
+            </div>
+          ))}
+        </section>
       </div>
     </div>
   );
@@ -178,15 +189,20 @@ const shapes = {
       </div>
     </div>
   ),
-  history: () =>
-    times(12, (i) => (
-      <div key={i} className="soon-row">
-        <Bone w={58} h={16} />
-        {times(3, (j) => (
-          <Bone key={j} w={vary(i + j, 44, 14)} h={14} />
-        ))}
-      </div>
-    )),
+  history: () => (
+    <div className="changes">
+      <Bone h={48} />
+      <h2>
+        <Bone w={130} h={16} />
+      </h2>
+      {times(10, (i) => (
+        <div key={i} className="soon-row tall">
+          <Bone w={vary(i, 130, 50)} h={14} />
+          <Bone w={58} h={14} />
+        </div>
+      ))}
+    </div>
+  ),
   slips: () => (
     <>
       <div className="slip-size">
