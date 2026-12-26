@@ -243,6 +243,9 @@ type UnitInput struct {
 	Notes      string  `json:"notes"`
 	MovedIn    string  `json:"moved_in"`
 	Deposit    string  `json:"deposit"`
+	// LeavingOn is the day the tenant plans to leave; empty for none, and
+	// null keeps what it is.
+	LeavingOn *string `json:"leaving_on"`
 	// ShortStays keeps what the unit is when null.
 	ShortStays *bool `json:"short_stays"`
 	// Only when adding one:
@@ -347,7 +350,13 @@ func editUnit(c *change, id int64, in UnitInput) error {
 		if t.DepositDue > 0 && in.Deposit != t.Deposit {
 			t.DepositDue = depositAmount(in.Deposit)
 		}
-		if err := c.UpdateTenancy(c.ctx, UpdateTenancyParams{ID: t.ID, UserID: c.user, MovedIn: in.MovedIn, Deposit: in.Deposit, DepositDue: t.DepositDue}); err != nil {
+		if in.LeavingOn != nil {
+			t.LeavingOn = strings.TrimSpace(*in.LeavingOn)
+			if err := leavingOn(t.LeavingOn, in.MovedIn); err != nil {
+				return err
+			}
+		}
+		if err := c.UpdateTenancy(c.ctx, UpdateTenancyParams{ID: t.ID, UserID: c.user, MovedIn: in.MovedIn, LeavingOn: t.LeavingOn, Deposit: in.Deposit, DepositDue: t.DepositDue}); err != nil {
 			return err
 		}
 	}
@@ -361,6 +370,21 @@ func editUnit(c *change, id int64, in UnitInput) error {
 		ID: c.rowID(m, id), UserID: c.user, TenancyID: null(um.TenancyID), Water: in.Water, Rent: in.Rent, Extra: in.Extra,
 		ShortStays: flag(*in.ShortStays),
 	})
+}
+
+// leavingOn checks a planned move-out date, which can be empty. The move-in
+// date can be free text, which has no order.
+func leavingOn(date, movedIn string) error {
+	if date == "" {
+		return nil
+	}
+	if err := isDate("move-out date", date); err != nil {
+		return err
+	}
+	if isDate("", movedIn) == nil && date < movedIn {
+		return bad("The move-out date can't be before the move-in date.")
+	}
+	return nil
 }
 
 func flag(on bool) int64 {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react';
+import { isValidElement, useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react';
 import { ApiError, errorMessage } from '../../api';
 import { t } from '../../i18n';
 import { useDesk } from './desk';
@@ -246,6 +246,7 @@ export function DialogForm(props: {
   save: string;
   /** null for none. */
   cancel?: string | null;
+  /** Closes the dialog once done, or opens the one it resolves to. */
   onSave: (v: Values) => Promise<unknown>;
   remove?: string;
   onRemove?: () => Promise<unknown>;
@@ -266,8 +267,8 @@ export function DialogForm(props: {
     setBusy(true);
     setError('');
     try {
-      await fn();
-      ask(null);
+      const next = await fn();
+      ask(isValidElement(next) ? next : null);
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);

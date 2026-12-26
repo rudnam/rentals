@@ -471,6 +471,61 @@ test('a tenant leaves and another moves in', async ({ page }) => {
   await expect(details(page)).toContainText('Previous tenant');
 });
 
+test('a tenant says when they leave, then does', async ({ page }) => {
+  await page.setViewportSize({ width: 344, height: 882 });
+  await openSample(page);
+  await section(page, 'Units');
+  await page.getByLabel('Find a unit').fill('BA-1A');
+  await unit(page, 'BA-1A');
+  const dialog = page.getByRole('dialog');
+  const edit = () => details(page).getByRole('button', { name: 'Edit', exact: true }).click();
+  const shot = (label) => page.screenshot({ path: test.info().outputPath(`phone-${label}.png`) });
+
+  // Later: they stay until then.
+  await edit();
+  await dialog.getByLabel('Move-out date').fill('2026-12-31');
+  await page.waitForTimeout(300);
+  await shot('leaving-edit');
+  await dialog.getByLabel('Move-out date').fill('2023-01-01'); // before they moved in
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Check “Move-out date”.');
+  await dialog.getByLabel('Move-out date').fill('2026-12-31');
+  await dialog.getByRole('button', { name: 'Save unit' }).click();
+  await expect(dialog).toBeHidden();
+  const plan = details(page).getByText('Moving out Dec 31, 2026');
+  await expect(plan).toBeVisible();
+  await expect(plan).not.toHaveClass('due');
+  await shot('leaving-details');
+  await details(page).getByRole('button', { name: 'Move tenant out' }).click();
+  await expect(dialog.getByLabel('Move-out date')).toHaveValue('2026-12-31');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+  // Already gone: the rest of the form is saved, then what moving out needs.
+  await edit();
+  await dialog.getByLabel('Rent (₱)', { exact: true }).fill('5100');
+  await dialog.getByLabel('Move-out date').fill('2026-12-08');
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await expect(dialog.getByRole('heading')).toHaveText('Move out of BA-1A');
+  await expect(dialog.getByLabel('Move-out date')).toHaveValue('2026-12-08');
+  await page.waitForTimeout(300);
+  await shot('leaving-move-out');
+  await dialog.getByRole('button', { name: 'Back' }).click();
+  await expect(dialog.getByLabel('Rent (₱)', { exact: true })).toHaveValue('5100');
+  await expect(dialog.getByLabel('Move-out date')).toHaveValue('2026-12-08');
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await dialog.getByRole('button', { name: 'Mark as vacant' }).click();
+  await expect(details(page)).toContainText('Vacant since Dec 8');
+
+  // Undone, the plan is back; once its day has passed, it stands out.
+  await message(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(plan).toBeVisible();
+  await page.clock.setFixedTime(new Date('2027-01-02T09:00:00'));
+  await page.reload();
+  await expect(plan).toHaveClass('due');
+  await page.waitForTimeout(500);
+  await shot('leaving-late');
+});
+
 test("last month's water is due until the new cut-off, then owed from before", async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-22T09:00:00'));
   await openSample(page);

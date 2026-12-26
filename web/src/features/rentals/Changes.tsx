@@ -149,6 +149,7 @@ const labels: Record<string, Key> = {
   note: 'Note',
   short_stays: 'Short stays',
   moved_in: 'Moved in',
+  leaving_on: 'Move-out date',
   moved_out: 'Move-out date',
   deposit: 'Security deposit',
   last_reading: 'Last meter reading',

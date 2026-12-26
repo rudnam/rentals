@@ -397,6 +397,44 @@ func TestMovingOutAndIn(t *testing.T) {
 	eq(t, "new overdue items", len(l.b.Overdue)-before, 1) // 1A's rent
 }
 
+// Planning to leave changes nothing else: they stay, and owe, until moved out.
+func TestLeavingOn(t *testing.T) {
+	l := newLandlord(t, newClient(t, newTestServer(t)), "alice@example.com")
+	id := l.addUnit("1A", "own", 6000, 0)
+	path := fmt.Sprintf("/units/%d", id)
+	in := func(movedIn string, leaving *string) rentals.UnitInput {
+		return rentals.UnitInput{Code: "1A", PropertyID: l.b.Properties[0].ID, Water: "own", Rent: 6000, MovedIn: movedIn, LeavingOn: leaving}
+	}
+	date := func(s string) *string { return &s }
+	is := func(want string) {
+		t.Helper()
+		eq(t, "leaving on", l.b.Tenancies[0].LeavingOn, want)
+		eq(t, "rent left", l.unit(l.month(), id).RentCharge.Left, 6000.0)
+	}
+
+	is("")
+	l.ok("PUT", path, in("2026-03-13", date("2026-12-31")))
+	is("2026-12-31")
+	l.ok("PUT", path, in("2026-03-13", nil)) // from an app that doesn't know of it
+	is("2026-12-31")
+	edit := in("2026-03-13", date("soon"))
+	l.refused(400, "PUT", path, edit)
+	edit.LeavingOn = date("2026-03-12")
+	l.refused(400, "PUT", path, edit)
+	edit.MovedIn, edit.LeavingOn = "March", date("2026-03-12") // free text has no order
+	l.ok("PUT", path, edit)
+	is("2026-03-12")
+	l.ok("PUT", path, in("2026-03-13", date("")))
+	is("")
+
+	// Taking back a move-out brings the plan back too.
+	l.ok("PUT", path, in("2026-03-13", date("2026-12-31")))
+	l.ok("POST", path+"/move-out", rentals.MoveOutInput{Date: "2026-12-30"})
+	eq(t, "left on", l.b.Tenancies[0].MovedOut, "2026-12-30")
+	l.ok("POST", path+"/undo-move", nil)
+	is("2026-12-31")
+}
+
 func TestMeterReplacedAndUnitRemoved(t *testing.T) {
 	l := newLandlord(t, newClient(t, newTestServer(t)), "alice@example.com")
 	a := l.addUnit("1A", "billed", 6000, 100)
