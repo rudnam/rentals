@@ -35,8 +35,8 @@ const PASSWORD = 'a long password';
  * session cookie) and opens the app signed in.
  */
 async function signUp(page, { howTo = false } = {}) {
-  // The how-to cards open the first time; most tests start after that.
-  if (!howTo) await page.addInitScript(() => localStorage.setItem('rentals.how-to', 'seen'));
+  // The help opens the first time; most tests start after that.
+  if (!howTo) await page.addInitScript(() => localStorage.setItem('rentals.help', 'seen'));
   const email = uniqueEmail();
   const res = await page.request.post('/api/signup', { data: { email, password: PASSWORD } });
   base.expect(res.status(), await res.text()).toBe(201);
