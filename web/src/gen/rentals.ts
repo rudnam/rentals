@@ -66,6 +66,10 @@ export interface Tenancy {
    * LastReading is the in-house meter's when they left.
    */
   last_reading: number | null;
+  /**
+   * LastMonthID is the month they left in.
+   */
+  last_month_id: number | null;
 }
 export interface Month {
   id: number /* int64 */;
@@ -170,6 +174,10 @@ export interface Payment {
   amount: number /* float64 */;
   paid_on: string;
   note: string;
+  /**
+   * PaidWith is the first of the payments received together with this one.
+   */
+  paid_with: number | null;
 }
 /**
  * ImportCheck is what importing a spreadsheet would save.

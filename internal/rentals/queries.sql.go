@@ -85,12 +85,13 @@ func (q *Queries) CreateOverdueItem(ctx context.Context, arg CreateOverdueItemPa
 	return err
 }
 
-const createPayment = `-- name: CreatePayment :exec
-INSERT INTO payments (user_id, unit_id, period_id, tenancy_id, overdue_id, kind, amount, paid_on, note, created_at)
+const createPayment = `-- name: CreatePayment :one
+INSERT INTO payments (user_id, unit_id, period_id, tenancy_id, overdue_id, kind, amount, paid_on, note, paid_with, created_at)
 VALUES (
     ?1, ?2, ?3, ?4, ?5,
-    ?6, ?7, ?8, ?9, ?10
+    ?6, ?7, ?8, ?9, ?10, ?11
 )
+RETURNING id
 `
 
 type CreatePaymentParams struct {
@@ -103,11 +104,12 @@ type CreatePaymentParams struct {
 	Amount    float64
 	PaidOn    string
 	Note      string
+	PaidWith  sql.NullInt64
 	CreatedAt time.Time
 }
 
-func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) error {
-	_, err := q.db.ExecContext(ctx, createPayment,
+func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, createPayment,
 		arg.UserID,
 		arg.UnitID,
 		arg.PeriodID,
@@ -117,9 +119,12 @@ func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) er
 		arg.Amount,
 		arg.PaidOn,
 		arg.Note,
+		arg.PaidWith,
 		arg.CreatedAt,
 	)
-	return err
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const createPeriod = `-- name: CreatePeriod :one
@@ -531,7 +536,7 @@ func (q *Queries) ListOverdueItems(ctx context.Context, userID int64) ([]ListOve
 }
 
 const listPayments = `-- name: ListPayments :many
-SELECT id, unit_id, period_id, tenancy_id, overdue_id, kind, amount, paid_on, note
+SELECT id, unit_id, period_id, tenancy_id, overdue_id, kind, amount, paid_on, note, paid_with
 FROM payments
 WHERE user_id = ?1
 ORDER BY id
@@ -547,6 +552,7 @@ type ListPaymentsRow struct {
 	Amount    float64
 	PaidOn    string
 	Note      string
+	PaidWith  sql.NullInt64
 }
 
 func (q *Queries) ListPayments(ctx context.Context, userID int64) ([]ListPaymentsRow, error) {
@@ -568,6 +574,7 @@ func (q *Queries) ListPayments(ctx context.Context, userID int64) ([]ListPayment
 			&i.Amount,
 			&i.PaidOn,
 			&i.Note,
+			&i.PaidWith,
 		); err != nil {
 			return nil, err
 		}

@@ -6,7 +6,6 @@ import {
   floors,
   isBilled,
   monthFull,
-  newestFirst,
   nextTask,
   paysRent,
   peso,
@@ -16,6 +15,7 @@ import {
   sum,
   type Row,
   type Task,
+  received,
 } from './book';
 import { useDesk, type UnitsList } from './desk';
 import { NoUnits, PaymentDialog } from './dialogs';
@@ -40,7 +40,7 @@ export function Home() {
   const waterDue = sum(waterRows, (r) => r.um.water_charge.due);
   const owing = rows.filter((r) => r.owed);
   // A new month starts with the last one's payments still at hand.
-  const latest = newestFirst(book, current ? book.payments : book.payments.filter((p) => p.month_id === month.id)).slice(0, 3);
+  const latest = received(book, current ? book.payments : book.payments.filter((p) => p.month_id === month.id)).slice(0, 3);
 
   function see(l: Partial<UnitsList>) {
     setList({ filter: 'all', sort: 'unit', up: false, property: 0, find: '', ...l });

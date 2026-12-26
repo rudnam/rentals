@@ -1,29 +1,31 @@
 import { useState } from 'react';
 import { t } from '../../i18n';
-import { chargePayments, full, kindName, newestFirst, paidDay, peso, shortDate, stayPayments, sum, type Kind, type Month, type Payment, type Row } from './book';
+import { chargePayments, full, paidDay, paidFor, peso, received, shortDate, stayPayments, sum, type Kind, type Month, type Payment, type Row } from './book';
 import { useDesk } from './desk';
 import { EditPaymentDialog } from './dialogs';
 import { Icon } from './ui';
 
 /** Payments to tap, to correct or delete. */
-export function PaymentRows({ list, brief }: { list: Payment[]; brief?: boolean }) {
+export function PaymentRows({ list, brief }: { list: Payment[][]; brief?: boolean }) {
   const { book, ask } = useDesk();
   const codes = new Map(book.units.map((u) => [u.id, u.code]));
   return (
     <ul>
-      {list.map((p) => {
+      {list.map((parts) => {
+        const [p] = parts;
         const code = codes.get(p.unit_id) ?? '';
-        const kind = kindName(p.kind);
+        const what = paidFor(parts);
+        const months = parts.every((x) => x.kind === p.kind) ? parts.map((x) => x.overdue_month).filter(Boolean) : [];
         return (
           <li key={p.id}>
             <button type="button" className="item payment" onClick={() => ask(<EditPaymentDialog payment={p} code={code} />)}>
               <span className="date">{shortDate(p.paid_on)}</span>
               <span>
-                {brief ? kind : `${code} ${kind.toLowerCase()}`}
-                {p.overdue_month && `, ${p.overdue_month}`}
+                {brief ? what[0].toUpperCase() + what.slice(1) : `${code} ${what}`}
+                {months.map((m) => `, ${m}`)}
                 {p.note && <small>{p.note}</small>}
               </span>
-              <b>{peso(p.amount)}</b>
+              <b>{peso(sum(parts, (x) => x.amount))}</b>
               <Icon name="next" />
             </button>
           </li>
@@ -39,10 +41,10 @@ export function AllPayments() {
   const [most, setMost] = useState(50);
   const text = payFind.trim().toLowerCase();
   const units = new Set(book.units.filter((u) => u.code.toLowerCase().includes(text)).map((u) => u.id));
-  const months = new Map<string, Payment[]>();
-  for (const p of newestFirst(book, book.payments.filter((p) => units.has(p.unit_id)))) {
-    const at = paidDay(book, p).slice(0, 7);
-    months.set(at, [...(months.get(at) ?? []), p]);
+  const months = new Map<string, Payment[][]>();
+  for (const parts of received(book, book.payments.filter((p) => units.has(p.unit_id)))) {
+    const at = paidDay(book, parts[0]).slice(0, 7);
+    months.set(at, [...(months.get(at) ?? []), parts]);
   }
   let shown = 0;
   const some = [...months].filter(([, list]) => {
@@ -70,7 +72,7 @@ export function AllPayments() {
         <section key={at}>
           <h2>
             {at ? `${full[Number(at.slice(5)) - 1]} ${at.slice(0, 4)}` : t('Older')}
-            <span>{peso(sum(list, (p) => p.amount))}</span>
+            <span>{peso(sum(list.flat(), (p) => p.amount))}</span>
           </h2>
           <PaymentRows list={list} />
         </section>

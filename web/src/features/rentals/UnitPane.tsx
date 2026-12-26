@@ -10,9 +10,10 @@ import {
   odd,
   kindName,
   monthInYear,
-  newestFirst,
+  nextDates,
   nextMonth,
   peso,
+  received,
   rowsOf,
   shortDate,
   sum,
@@ -157,11 +158,12 @@ function LastMonth({ row: r, kind }: { row: Row; kind: 'water' | 'rent' }) {
 }
 
 function RentPart({ row: r }: { row: Row }) {
-  const { book, current, ask } = useDesk();
+  const { book, month, current, ask } = useDesk();
   const next = current ? nextMonth(book) : undefined;
   const { um, unit } = r;
   const { due } = um.rent_charge;
   const full = um.rent + um.extra;
+  const rent = unit.rent + unit.extra; // one raised from the next month
   return (
     <section className="part">
       <h3>{t('Rent')}</h3>
@@ -172,6 +174,9 @@ function RentPart({ row: r }: { row: Row }) {
         <b>{peso(due)}</b>
         <RecordButton row={r} kind="rent" />
       </div>
+      {current && rent !== full && (
+        <p className="muted">{t('{amount} from {date}', { amount: peso(rent), date: shortDate(nextDates(month).starts_on) })}</p>
+      )}
       <Paid row={r} kind="rent" />
       <LastMonth row={r} kind="rent" />
       {next && !r.rentLeft && full > 0 && (
@@ -186,9 +191,10 @@ function RentPart({ row: r }: { row: Row }) {
 /** The unit's latest payments, or an earlier month's own. */
 function PaymentsPart({ row: { unit, um } }: { row: Row }) {
   const { book, month, current, seePayments } = useDesk();
-  const all = newestFirst(book, book.payments.filter((p) => p.unit_id === unit.id));
+  const own = book.payments.filter((p) => p.unit_id === unit.id);
+  const all = received(book, own);
   const its = [...chargePayments(book, month, um, 'rent'), ...chargePayments(book, month, um, 'water')];
-  const list = current ? all.slice(0, 4) : all.filter((p) => p.month_id === month.id || its.includes(p));
+  const list = current ? all.slice(0, 4) : received(book, own.filter((p) => p.month_id === month.id || its.includes(p)));
   if (!all.length) return null;
   return (
     <section className="part">
@@ -228,11 +234,15 @@ function StaysPart({ row: r }: { row: Row }) {
 }
 
 function RecordButton({ row: r, kind }: { row: Row; kind: Kind }) {
-  const { current, ask } = useDesk();
+  const { book, month, current, ask } = useDesk();
   const { left } = kind === 'rent' ? r.um.rent_charge : r.um.water_charge;
-  if (!current || !left) return null;
+  // What an earlier month left is a debt now, while the unit is still there to pay it.
+  const debt = !current && book.months.at(-1)!.units.some((u) => u.unit_id === r.unit.id)
+    ? book.overdue.find((o) => o.unit_id === r.unit.id && o.kind === kind && o.month === month.name && o.tenancy_id === r.um.tenancy_id)
+    : undefined;
+  if (!left || !(current || debt)) return null;
   return (
-    <button type="button" className="btn" aria-label={kind === 'rent' ? t('Record rent payment') : t('Record water payment')} onClick={() => ask(<PaymentDialog unitId={r.unit.id} owingKey={kind} />)}>
+    <button type="button" className="btn" aria-label={kind === 'rent' ? t('Record rent payment') : t('Record water payment')} onClick={() => ask(<PaymentDialog unitId={r.unit.id} owingKey={debt ? String(debt.id) : kind} />)}>
       {t('Record payment')}
     </button>
   );
@@ -280,7 +290,7 @@ function Paid({ row: r, kind }: { row: Row; kind: Kind }) {
 }
 
 function VacantPart({ row: r }: { row: Row }) {
-  const { book, current, ask } = useDesk();
+  const { book, month, current, ask, tap } = useDesk();
   const last = book.tenancies.findLast((t) => t.unit_id === r.unit.id && t.moved_out);
   return (
     <section className="part">
@@ -288,6 +298,11 @@ function VacantPart({ row: r }: { row: Row }) {
       {current && (
         <button type="button" className="btn main full" onClick={() => ask(<MoveInDialog row={r} />)}>
           {t('Move in a tenant')}
+        </button>
+      )}
+      {current && last?.last_month_id === month.id && (
+        <button type="button" className="btn quiet full" onClick={() => tap(['POST', `/units/${r.unit.id}/undo-move`], t('{unit} has its tenant back', { unit: r.unit.code }))}>
+          {t('Undo the move-out')}
         </button>
       )}
     </section>

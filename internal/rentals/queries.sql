@@ -43,7 +43,7 @@ WHERE user_id = sqlc.arg(user_id)
 ORDER BY id;
 
 -- name: ListPayments :many
-SELECT id, unit_id, period_id, tenancy_id, overdue_id, kind, amount, paid_on, note
+SELECT id, unit_id, period_id, tenancy_id, overdue_id, kind, amount, paid_on, note, paid_with
 FROM payments
 WHERE user_id = sqlc.arg(user_id)
 ORDER BY id;
@@ -179,12 +179,13 @@ UPDATE overdue_items SET paid_at = sqlc.arg(paid_at) WHERE id = sqlc.arg(id) AND
 -- name: DeleteOverdueItem :exec
 DELETE FROM overdue_items WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
 
--- name: CreatePayment :exec
-INSERT INTO payments (user_id, unit_id, period_id, tenancy_id, overdue_id, kind, amount, paid_on, note, created_at)
+-- name: CreatePayment :one
+INSERT INTO payments (user_id, unit_id, period_id, tenancy_id, overdue_id, kind, amount, paid_on, note, paid_with, created_at)
 VALUES (
     sqlc.arg(user_id), sqlc.arg(unit_id), sqlc.arg(period_id), sqlc.arg(tenancy_id), sqlc.arg(overdue_id),
-    sqlc.arg(kind), sqlc.arg(amount), sqlc.arg(paid_on), sqlc.arg(note), sqlc.arg(created_at)
-);
+    sqlc.arg(kind), sqlc.arg(amount), sqlc.arg(paid_on), sqlc.arg(note), sqlc.arg(paid_with), sqlc.arg(created_at)
+)
+RETURNING id;
 
 -- name: UpdatePayment :exec
 UPDATE payments SET period_id = sqlc.arg(period_id), amount = sqlc.arg(amount), paid_on = sqlc.arg(paid_on), note = sqlc.arg(note) WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);

@@ -1,5 +1,5 @@
 // One small form for each thing the owner sets up or records.
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { BookChange } from '../../api';
 import { t } from '../../i18n';
 import {
@@ -12,6 +12,7 @@ import {
   inputDate,
   isCurrent,
   kindName,
+  partLabel,
   missing,
   monthChoices,
   monthLabel,
@@ -20,6 +21,7 @@ import {
   owing,
   paysRent,
   peso,
+  received,
   round2,
   rowsOf,
   setSure,
@@ -48,14 +50,11 @@ const num = (s: string | undefined) => toNumber(s ?? '') ?? 0;
 const removeLast =
   (path: string, list: (b: Book) => { id: number }[]) =>
   (_: Book, after: Book): BookChange[] => [['DELETE', `${path}/${Math.max(...list(after).map((x) => x.id))}`]];
-/** One payment can be several here, and may have started a month. */
+/** A payment can have started a month too. */
 export function undoPayment(before: Book, after: Book): BookChange[] {
-  const added = after.payments.filter((p) => !before.payments.some((x) => x.id === p.id)).reverse();
-  const month = after.months.at(-1)!.id;
-  const started = before.months.at(-1)!.id !== month;
-  const remove = (list: Payment[]) => list.map((p): BookChange => ['DELETE', `/payments/${p.id}`]);
-  if (!started) return remove(added);
-  return [...remove(added.filter((p) => p.month_id === month)), ...undoMonth(before, after), ...remove(added.filter((p) => p.month_id !== month))];
+  const first = after.payments.find((p) => !before.payments.some((x) => x.id === p.id))!; // the rest go with it
+  const started = before.months.at(-1)!.id !== after.months.at(-1)!.id;
+  return [['DELETE', `/payments/${first.id}`], ...(started ? undoMonth(before, after) : [])];
 }
 export const undoMonth = removeLast('/months', (b) => b.months);
 
@@ -63,9 +62,10 @@ export const undoMonth = removeLast('/months', (b) => b.months);
 
 /** For one unit from its details, or any unit from Home: first who paid, then for what. */
 export function PaymentDialog({ unitId, owingKey }: { unitId?: number; owingKey?: string }) {
-  const { rows } = useDesk();
+  const { book } = useDesk();
   const [unit, setUnit] = useState(unitId);
-  const row = rows.find((r) => r.unit.id === unit);
+  // What's owed is the latest month's to pay, also while looking at an earlier one.
+  const row = rowsOf(book, book.months.at(-1)!).find((r) => r.unit.id === unit);
   if (!row) return <WhoPaid onPick={setUnit} />;
   if (row.short && !owingKey) return <StayPaymentForm row={row} onBack={unitId ? undefined : () => setUnit(undefined)} />;
   return <PaymentForm row={row} owingKey={owingKey} onBack={unitId ? undefined : () => setUnit(undefined)} />;
@@ -111,7 +111,8 @@ function WhoPaid({ onPick }: { onPick: (unitId: number) => void }) {
 
 /** Who, how much, save: what it pays is worked out from the amount, and can be changed. */
 function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; onBack?: () => void }) {
-  const { book, month, save, ask } = useDesk();
+  const { book, save, ask } = useDesk();
+  const month = book.months.at(-1)!;
   const list = owing(book, row, month);
   const paid = alreadyPaid(book, row, month);
   const given = list.find((o) => o.key === owingKey);
@@ -279,35 +280,39 @@ function NoteField({ note = '' }: { note?: string }) {
   );
 }
 
-export function EditPaymentDialog({ payment: p, code }: { payment: Payment; code: string }) {
+/** Corrects or deletes a payment, with what was received together with it: an amount for each, and one date. */
+export function EditPaymentDialog({ payment, code }: { payment: Payment; code: string }) {
   const { book, save } = useDesk();
-  const old = { unit_id: p.unit_id, overdue_id: p.overdue_id, kind: p.kind, amount: p.amount, paid_on: p.paid_on, note: p.note };
+  const parts = received(book, [payment])[0];
+  const [first] = parts;
+  const path = `/payments/${first.id}`;
+  const old = { unit_id: first.unit_id, paid_on: first.paid_on, note: first.note };
   // Free text dates can't be put back.
-  const canUndo = inputDate(p.paid_on) !== '';
-  const putBack = p.overdue_id === null ? { ...old, month_id: p.month_id, tenancy_id: p.tenancy_id } : old;
-  const month = book.months.find((m) => m.id === p.month_id);
+  const canUndo = inputDate(first.paid_on) !== '';
+  const part = ({ id, amount, kind, overdue_id, month_id, tenancy_id }: Payment) => ({ id, amount, kind, overdue_id, month_id, tenancy_id });
+  const together = parts.length > 1;
   return (
     <DialogForm
       title={t('{unit} payment', { unit: code })}
       save={t('Save payment')}
       onSave={(v) =>
         save(
-          ['PUT', `/payments/${p.id}`, { ...old, amount: num(v.amount), paid_on: v.paid_on, note: v.note ?? '' }],
+          ['PUT', path, { unit_id: first.unit_id, paid_on: v.paid_on, note: v.note ?? '', parts: parts.map((p) => ({ ...part(p), amount: num(v[`amount ${p.id}`]) })) }],
           t('Payment saved'),
-          canUndo ? () => [['PUT', `/payments/${p.id}`, old]] : undefined,
+          canUndo ? () => [['PUT', path, { ...old, parts: parts.map(part) }]] : undefined,
         )
       }
       remove={t('Delete payment')}
-      onRemove={() => save(['DELETE', `/payments/${p.id}`], t('{unit} payment deleted', { unit: code }), canUndo ? () => [['POST', '/payments', putBack]] : undefined)}
+      onRemove={() => save(['DELETE', path], t('{unit} payment deleted', { unit: code }), canUndo ? () => [['POST', '/payments', { ...old, parts: parts.map(part) }]] : undefined)}
     >
-      <p className="muted">
-        {[kindName(p.kind), p.overdue_month || (p.kind !== 'deposit' && month && monthLabel(month))].filter(Boolean).join(', ')}
-      </p>
+      {!together && <p className="muted">{partLabel(book, first)}</p>}
       <div className="fields">
-        <MoneyField label={t('Amount (₱)')} name="amount" defaultValue={p.amount} required />
-        <Field label={t('Date paid')} name="paid_on" type="date" defaultValue={inputDate(p.paid_on)} required />
+        {parts.map((p) => (
+          <MoneyField key={p.id} label={together ? `${partLabel(book, p)} (₱)` : t('Amount (₱)')} name={`amount ${p.id}`} defaultValue={p.amount} required wide={together} />
+        ))}
+        <Field label={t('Date paid')} name="paid_on" type="date" defaultValue={inputDate(first.paid_on)} required wide={together} />
       </div>
-      <NoteField note={p.note} />
+      <NoteField note={first.note} />
     </DialogForm>
   );
 }
@@ -331,15 +336,15 @@ export function OverdueDialog({ row, item }: { row: Row; item?: OverdueItem }) {
           ? save(['PUT', `/overdue/${item.id}`, input(v)], t('Changes saved'), () => [['PUT', `/overdue/${item.id}`, old]])
           : save(['POST', '/overdue', input(v)], t('Debt added'), removeLast('/overdue', (b) => b.overdue))
       }
-      remove={t('Remove item')}
+      remove={t('Remove debt')}
       onRemove={
-        item && !partPaid
+        item
           ? () =>
               save(
                 ['DELETE', `/overdue/${item.id}`],
-                t('Item removed'),
-                // Only the current tenant's can be added again.
-                item.tenancy_id === row.um.tenancy_id ? () => [['POST', '/overdue', old]] : undefined,
+                t('Debt removed'),
+                // What's paid of it stays, so it's still there to owe the rest again. Otherwise only the current tenant's can be added.
+                partPaid ? () => [['PUT', `/overdue/${item.id}`, old]] : item.tenancy_id === row.um.tenancy_id ? () => [['POST', '/overdue', old]] : undefined,
               )
           : undefined
       }
@@ -472,15 +477,18 @@ export function MoveInDialog({ row }: { row: Row }) {
 }
 
 /** Rent and any extra charge, which is named once there is one. */
-function RentFields({ unit }: { unit?: Unit }) {
+/** after gets the rent and extra charge as they're typed. */
+function RentFields({ unit, after }: { unit?: Unit; after?: (total: number) => ReactNode }) {
+  const [rent, setRent] = useState(unit?.rent ? String(unit.rent) : '');
   const [extra, setExtra] = useState(unit?.extra ? String(unit.extra) : '');
   return (
     <>
-      <MoneyField label={t('Rent (₱)')} name="rent" defaultValue={unit?.rent || ''} />
+      <MoneyField label={t('Rent (₱)')} name="rent" value={rent} onChange={(e) => setRent(e.target.value)} />
       <MoneyField label={t('Extra charge (₱)')} name="extra" value={extra} onChange={(e) => setExtra(e.target.value)} />
       {num(extra) > 0 && (
         <Field wide label={t('What the extra charge is for')} name="extra_label" defaultValue={unit?.extra_label} placeholder={t('Motor')} maxLength={20} />
       )}
+      {after?.(num(rent) + num(extra))}
     </>
   );
 }
@@ -647,21 +655,26 @@ export function UnitDialog({ row, propertyId, leavingOn }: { row?: Row; property
     vacant,
     reading: num(v.reading),
   });
-  // As the server does: a month that's paid keeps its rent.
-  const charge = row?.um.rent_charge;
-  const keepsRent = (v: Values) => {
-    const rent = num(v.rent) + num(v.extra);
-    if (!charge || !unit || short || rent === unit.rent + unit.extra) return false;
-    const covered = charge.paid + charge.credit;
-    return covered > 0 && !charge.left && (rent < charge.due || rent - covered >= 1);
-  };
+  // A new rent is mostly agreed for the months to come. For someone who left it's the next tenant's.
+  const [from, setFrom] = useState<'this_month' | 'next_month'>('next_month');
+  const um = row?.um;
+  const isNew = (total: number) => !!tenancy && !!um && !short && !left && total !== um.rent + um.extra;
   async function edit(unit: Unit, v: Values) {
     const was = unitInput(unit, tenancy);
     const now: Partial<Record<string, unknown>> = input(v);
+    const path = `/units/${unit.id}`;
+    const later = isNew(num(v.rent) + num(v.extra)) && from === 'next_month';
+    // One raised from the next month may have been waiting, apart from this month's.
+    const { rent, extra } = um ?? unit;
+    const waiting = unit.rent !== rent || unit.extra !== extra;
+    const undo = (): BookChange[] => [
+      ['PUT', path, { ...was, rent, extra, rent_from: 'this_month' }],
+      ...(waiting ? [['PUT', path, { ...was, rent_from: 'next_month' }] satisfies BookChange] : []),
+    ];
     let after = book;
     if (!left || Object.entries(was).some(([k, value]) => now[k] !== value)) {
-      const done = keepsRent(v) ? t('{name} saved. The new rent starts next month.', { name: v.code }) : t('{name} saved', { name: v.code });
-      after = await save(['PUT', `/units/${unit.id}`, now], done, () => [['PUT', `/units/${unit.id}`, was]]);
+      const done = later ? t('{name} saved. The new rent starts next month.', { name: v.code }) : t('{name} saved', { name: v.code });
+      after = await save(['PUT', path, { ...now, rent_from: left ? '' : later ? 'next_month' : 'this_month' }], done, undo);
     }
     const saved = left && rowsOf(after, after.months.at(-1)!).find((r) => r.unit.id === unit.id);
     if (!saved) return;
@@ -722,7 +735,28 @@ export function UnitDialog({ row, propertyId, leavingOn }: { row?: Row; property
             {tenant ? t('Move the tenant out first, then choose short stays.') : t('Record each payment as it comes in. This unit never shows as unpaid.')}
           </p>
         )}
-        {!short && <RentFields unit={unit} />}
+        {!short && (
+          <RentFields
+            unit={unit}
+            after={(total) =>
+              isNew(total) && (
+                <div className="wide">
+                  <span className="label">{t('The new rent starts')}</span>
+                  <Choice
+                    className="wide"
+                    label={t('The new rent starts')}
+                    options={[
+                      ['this_month', t('This month')],
+                      ['next_month', t('Next month')],
+                    ]}
+                    value={from}
+                    onChange={setFrom}
+                  />
+                </div>
+              )
+            }
+          />
+        )}
         {!unit && !short && (
           <label>
             {t('Tenant')}

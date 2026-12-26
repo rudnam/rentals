@@ -55,6 +55,8 @@ type Tenancy struct {
 	DepositLeft float64 `json:"deposit_left"`
 	// LastReading is the in-house meter's when they left.
 	LastReading *float64 `json:"last_reading" tstype:"number | null,required"`
+	// LastMonthID is the month they left in.
+	LastMonthID *int64 `json:"last_month_id" tstype:"number | null,required"`
 }
 
 type Month struct {
@@ -141,6 +143,8 @@ type Payment struct {
 	Amount       float64 `json:"amount"`
 	PaidOn       string  `json:"paid_on"`
 	Note         string  `json:"note"`
+	// PaidWith is the first of the payments received together with this one.
+	PaidWith *int64 `json:"paid_with" tstype:"number | null,required"`
 }
 
 // ImportCheck is what importing a spreadsheet would save.
