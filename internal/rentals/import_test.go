@@ -92,7 +92,7 @@ func TestImport(t *testing.T) {
 		t.Errorf("January, 101: %+v", first)
 	}
 	// Not listed as overdue, so February's rent is settled, without a payment.
-	if feb := b.Months[1].Units[0].RentCharge; feb.Due != 1100 || feb.Left != 0 || feb.Paid != 0 {
+	if feb := b.Months[1].Units[0].RentCharge; feb.Due != 1100 || feb.Left != 0 || feb.Paid != 0 || feb.PaidOn != "" || feb.UndatedID == nil {
 		t.Errorf("February's rent, 101: %+v", feb)
 	}
 	// The new tenant has all of the month's water; the new meter starts at 0.

@@ -341,7 +341,7 @@ func (im *importer) reconcile(c *change) error {
 		want, ok := im.owed[k]
 		if !ok {
 			at := sql.NullTime{Time: db.Now(), Valid: true}
-			if err := c.SetOverduePaidAt(c.ctx, SetOverduePaidAtParams{ID: o.ID, UserID: c.user, PaidAt: at}); err != nil {
+			if err := c.SettleOverdueItem(c.ctx, SettleOverdueItemParams{ID: o.ID, UserID: c.user, PaidAt: at}); err != nil {
 				return err
 			}
 			continue

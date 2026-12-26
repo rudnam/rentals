@@ -267,6 +267,18 @@ export function chargePayments(book: Book, month: Month, um: UnitMonth, kind: Ki
   );
 }
 
+/** What paid a month's rent or water, or paid too much for an earlier one and so covered it. */
+export function paidBy(book: Book, month: Month, um: UnitMonth, kind: 'rent' | 'water') {
+  const list = chargePayments(book, month, um, kind);
+  const c = kind === 'rent' ? um.rent_charge : um.water_charge;
+  if (list.length || !c.credit || c.left) return list;
+  for (const m of book.months.slice(0, book.months.indexOf(month)).reverse()) {
+    const last = book.payments.findLast((p) => p.month_id === m.id && p.kind === kind && p.overdue_id === null && p.tenancy_id === um.tenancy_id);
+    if (last) return [last];
+  }
+  return [];
+}
+
 /** The rent and water being collected now that are already paid, and what last paid them. */
 export function alreadyPaid(book: Book, r: Row, month: Month): { label: string; on: string; payment?: Payment }[] {
   const before = collectingLast(book, month);
@@ -274,7 +286,7 @@ export function alreadyPaid(book: Book, r: Row, month: Month): { label: string; 
   const of = (m: Month, um: UnitMonth, kind: 'rent' | 'water') => {
     const c = kind === 'rent' ? um.rent_charge : um.water_charge;
     if (!c.due || c.left || r.vacant || r.short) return [];
-    return [{ label: `${kindName(kind)}, ${monthLabel(m)}`, on: c.paid_on, payment: chargePayments(book, m, um, kind).at(-1) }];
+    return [{ label: `${kindName(kind)}, ${monthLabel(m)}`, on: c.paid_on, payment: paidBy(book, m, um, kind).at(-1) }];
   };
   return [...of(month, r.um, 'rent'), ...(before && last ? of(before, last, 'water') : of(month, r.um, 'water'))];
 }

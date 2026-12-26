@@ -140,9 +140,15 @@ export interface Charge {
    */
   credit: number /* float64 */;
   /**
-   * PaidOn is the date of the last payment.
+   * PaidOn is the date of the last payment, or of the earlier one that paid
+   * it ahead.
    */
   paid_on: string;
+  /**
+   * UndatedID is the overdue item to record a payment for when it was paid
+   * without a record of when.
+   */
+  undated_id: number | null;
 }
 export interface OverdueItem {
   id: number /* int64 */;

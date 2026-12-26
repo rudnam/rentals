@@ -112,8 +112,12 @@ type Charge struct {
 	Left float64 `json:"left"`
 	// Credit is what they paid too much for earlier months.
 	Credit float64 `json:"credit"`
-	// PaidOn is the date of the last payment.
+	// PaidOn is the date of the last payment, or of the earlier one that paid
+	// it ahead.
 	PaidOn string `json:"paid_on"`
+	// UndatedID is the overdue item to record a payment for when it was paid
+	// without a record of when.
+	UndatedID *int64 `json:"undated_id" tstype:"number | null,required"`
 }
 
 type OverdueItem struct {

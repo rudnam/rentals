@@ -482,7 +482,7 @@ func (q *Queries) ListChanges(ctx context.Context, arg ListChangesParams) ([]Lis
 }
 
 const listOverdueItems = `-- name: ListOverdueItems :many
-SELECT id, unit_id, tenancy_id, kind, period_label, amount, note, charge_period_id, origin, paid_at
+SELECT id, unit_id, tenancy_id, kind, period_label, amount, note, charge_period_id, origin, paid_at, settled
 FROM overdue_items
 WHERE user_id = ?1
 ORDER BY id
@@ -499,6 +499,7 @@ type ListOverdueItemsRow struct {
 	ChargePeriodID sql.NullInt64
 	Origin         string
 	PaidAt         sql.NullTime
+	Settled        int64
 }
 
 func (q *Queries) ListOverdueItems(ctx context.Context, userID int64) ([]ListOverdueItemsRow, error) {
@@ -521,6 +522,7 @@ func (q *Queries) ListOverdueItems(ctx context.Context, userID int64) ([]ListOve
 			&i.ChargePeriodID,
 			&i.Origin,
 			&i.PaidAt,
+			&i.Settled,
 		); err != nil {
 			return nil, err
 		}
@@ -1045,9 +1047,24 @@ func (q *Queries) SetWaterProvider(ctx context.Context, arg SetWaterProviderPara
 	return err
 }
 
+const settleOverdueItem = `-- name: SettleOverdueItem :exec
+UPDATE overdue_items SET paid_at = ?1, settled = 1 WHERE id = ?2 AND user_id = ?3
+`
+
+type SettleOverdueItemParams struct {
+	PaidAt sql.NullTime
+	ID     int64
+	UserID int64
+}
+
+func (q *Queries) SettleOverdueItem(ctx context.Context, arg SettleOverdueItemParams) error {
+	_, err := q.db.ExecContext(ctx, settleOverdueItem, arg.PaidAt, arg.ID, arg.UserID)
+	return err
+}
+
 const updateOverdueItem = `-- name: UpdateOverdueItem :exec
 UPDATE overdue_items
-SET kind = ?1, period_label = ?2, amount = ?3, note = ?4
+SET kind = ?1, period_label = ?2, amount = ?3, note = ?4, settled = 0
 WHERE id = ?5 AND user_id = ?6
 `
 

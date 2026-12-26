@@ -1104,6 +1104,56 @@ test('a new account starts from its spreadsheet', async ({ page }) => {
   await expect(page.locator('.tile', { hasText: 'Shops' })).toBeVisible();
 });
 
+test('a month paid without a date is given one', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date('2026-01-10T09:00:00'));
+  await signUp(page);
+  await page.locator('input[type=file]').setInputFiles(`${__dirname}/files/undated.xlsx`);
+  await expect(message(page)).toContainText('6 units and 2 months added');
+  await section(page, 'History');
+  await page.getByRole('button', { name: 'Rent', exact: true }).click();
+  // SR-2B's rent for December has no date in the spreadsheet, nor is it owed.
+  const december = page.locator('.history tr', { hasText: 'SR-2B' }).locator('td').nth(1);
+  await expect(december).toHaveText('Paid');
+  await page.screenshot({ path: test.info().outputPath('phone-paid-undated.png') });
+  await december.getByRole('button').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText("Rent, Dec '25");
+  await expect(dialog.getByLabel('Amount (₱)')).toHaveValue('6200');
+  await page.screenshot({ path: test.info().outputPath('phone-paid-undated-form.png') });
+  await dialog.getByRole('button', { name: 'Save payment' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Date paid');
+  await dialog.getByLabel('Date paid').fill('2025-12-05');
+  await dialog.getByRole('button', { name: 'Save payment' }).click();
+  await expect(december).toHaveText('Dec 5');
+  await page.screenshot({ path: test.info().outputPath('phone-paid-dated.png') });
+
+  // It is a payment like any other; without it, the month is still paid.
+  await december.getByRole('button').click();
+  await dialog.getByRole('button', { name: 'Delete payment' }).click();
+  await expect(december).toHaveText('Paid');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(december).toHaveText('Dec 5');
+});
+
+test('rent paid ahead has the date it was paid', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-01-10T09:00:00'));
+  await signUp(page);
+  await page.locator('input[type=file]').setInputFiles(`${__dirname}/files/undated.xlsx`);
+  await expect(message(page)).toContainText('6 units and 2 months added');
+  const { units } = await (await page.request.get('/api/rentals/book')).json();
+  const post = async (path, data) => expect((await page.request.post(`/api/rentals${path}`, { data })).status()).toBe(200);
+  await post('/payments', { unit_id: units.find((u) => u.code === 'SR-1A').id, kind: 'rent', amount: 5500, paid_on: '2026-01-08' });
+  await post('/months', { starts_on: '2026-01-11', ends_on: '2026-02-10', cut_off_on: '2026-02-20' });
+  await page.reload();
+  await section(page, 'History');
+  await page.getByRole('button', { name: 'Rent', exact: true }).click();
+  const february = page.locator('.history tr', { hasText: 'SR-1A' }).locator('td').last();
+  await expect(february).toHaveText('Jan 8');
+  await february.getByRole('button').click();
+  await expect(page.getByRole('dialog').getByLabel('Date paid')).toHaveValue('2026-01-08');
+});
+
 test('the records can be downloaded as a spreadsheet', async ({ page }) => {
   await page.setViewportSize({ width: 344, height: 882 });
   await openSample(page);

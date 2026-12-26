@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { t } from '../../i18n';
-import { chargePayments, full, paidDay, paidFor, peso, received, shortDate, stayPayments, sum, type Kind, type Month, type Payment, type Row } from './book';
+import { full, paidBy, paidDay, paidFor, peso, received, shortDate, stayPayments, sum, type Kind, type Month, type Payment, type Row } from './book';
 import { useDesk } from './desk';
-import { EditPaymentDialog } from './dialogs';
+import { DatePaidDialog, EditPaymentDialog } from './dialogs';
 import { Icon } from './ui';
 
 /** Payments to tap, to correct or delete. */
@@ -87,15 +87,21 @@ export function AllPayments() {
   );
 }
 
-/** When a month's charge was paid, to tap for the payment, or the list when there were several. */
+/** When a month's charge was paid, to tap for the payment, the list when there were several, or to add when it was. */
 export function PaidCell({ row: r, month, kind }: { row: Row; month: Month; kind: 'rent' | 'water' }) {
   const { book, ask, seePayments } = useDesk();
   const { code, id } = r.unit;
-  const list = r.short ? (kind === 'rent' ? stayPayments(book, month, id) : []) : chargePayments(book, month, r.um, kind);
+  const list = r.short ? (kind === 'rent' ? stayPayments(book, month, id) : []) : paidBy(book, month, r.um, kind);
   const what = <When row={r} kind={kind} />;
-  if (!list.length) return what;
+  const undated = !list.length && (kind === 'rent' ? r.um.rent_charge : r.um.water_charge).undated_id;
+  if (!list.length && !undated) return what;
+  const tap = () => {
+    if (undated) ask(<DatePaidDialog row={r} month={month} kind={kind} />);
+    else if (list.length > 1) seePayments(code);
+    else ask(<EditPaymentDialog payment={list[0]} code={code} />);
+  };
   return (
-    <button type="button" className="when" onClick={() => (list.length > 1 ? seePayments(code) : ask(<EditPaymentDialog payment={list[0]} code={code} />))}>
+    <button type="button" className="when" onClick={tap}>
       {what}
     </button>
   );
