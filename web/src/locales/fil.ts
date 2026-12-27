@@ -78,6 +78,8 @@ export const fil = {
   Save: 'I-save',
   Cancel: 'Kanselahin',
   Close: 'Isara',
+  'What’s new': 'Ano ang bago',
+  New: 'Bago',
   Back: 'Bumalik',
   Edit: 'I-edit',
   Done: 'Tapos na',

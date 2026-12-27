@@ -38,6 +38,10 @@ for (const [name, viewport] of [
     await page.locator('summary').first().click();
     await page.waitForTimeout(300);
     await shot('7-settings');
+    await page.getByRole('button', { name: 'What’s new' }).click();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: test.info().outputPath(`${name}-7-whats-new.png`) });
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     await page.getByRole('button', { name: 'Dark', exact: true }).click();
     await page.goto('/app/#/home');
     await page.waitForTimeout(300);
@@ -113,6 +117,8 @@ for (const [name, viewport] of [
       await page.locator('.how-to .round').last().click();
       await page.locator('.month .round').last().click();
       await check('settings');
+      await page.locator('.head .btn').click();
+      await check('whats-new');
     });
   }
 }

@@ -131,6 +131,7 @@ The code is split by **feature**: each one owns its SQL, HTTP handlers and page.
 | `internal/server/` | Wires the features into one handler; serves the web app and the Android app's APK (`download.go`, which reads the APK's version in `apkversion.go`). Its tests run the whole API against a real database (a fresh SQLite file per test). |
 | `internal/testdb/` | Gives each test an empty, migrated database file of its own, so plain `go test ./...` runs every test. |
 | `web/src/` | The React app: `api.ts` (typed API client), `App.tsx` (sign-in gate), `components/`, and `features/<name>/` pages. `i18n.tsx`, `language.ts` and `locales/fil.ts` translate it (below). `theme.ts` and `public/theme.js` keep the choice of light or dark. |
+| `web/src/updates/` | The notes under Settings → What's new, one JSON file each. A branch that changes the app adds one or says why not (AGENTS.md, "Tell users, or say why not"); `scripts/update_note.py` checks it on pull requests. |
 | `web/landing.html`, `web/src/landing.*` | The introduction page at `/`. |
 | `web/privacy.html` | The privacy policy at `/privacy`, which the Google sign-in screen links to. Keep it true when the app stores something new. |
 | `e2e/` | Playwright browser tests, the throwaway stack that `verify.sh` and `preview.sh` use, and `seed/`, the preview's sample data. |

@@ -3,9 +3,11 @@ import { api, type Access, type Owner } from '../../api';
 import { t } from '../../i18n';
 import { language, languages, setLanguage } from '../../language';
 import { setTheme, theme } from '../../theme';
+import { useUnseen } from '../../updates';
 import { count, peso } from './book';
 import { useDesk } from './desk';
 import { MainMeterDialog, PropertyDialog, ProviderDialog, UnitDialog } from './dialogs';
+import { WhatsNew } from './WhatsNew';
 import { Choice, DialogForm, Field, Icon } from './ui';
 
 export interface Account {
@@ -22,11 +24,15 @@ export interface Account {
 export function Settings({ account }: { account: Account }) {
   const { book, month, rows, ask } = useDesk();
   const { properties } = book;
+  const unseen = useUnseen();
   const [look, setLook] = useState(theme);
   return (
     <>
       <div className="head">
         <h1>{t('Settings')}</h1>
+        <button type="button" className={unseen ? 'btn has-new' : 'btn'} onClick={() => ask(<WhatsNew />)}>
+          {t('What’s new')}
+        </button>
       </div>
       <div className="two settings">
         <section>

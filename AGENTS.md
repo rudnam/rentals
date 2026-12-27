@@ -30,6 +30,15 @@ Only run `./verify.sh` locally if the user explicitly asks for it or you can't p
 - When a browser test fails, its screenshot is at `e2e/test-results/<test>/test-failed-1.png`. Read it before guessing.
 - Report what the run actually printed. If something was skipped or couldn't run, say so.
 
+### Tell users, or say why not
+
+Every branch that changes the app (`web/` or Go code, not only tests, docs or dependencies) chooses one, or CI's `update-note` job fails:
+
+- **Users will notice it** (something new, moved, fixed or worked out differently): add `web/src/updates/<YYYY-MM-DD>-<what>.json` with `en` and `fil`. It shows in the app under Settings → What's new, with a dot until it's read.
+- **They won't** (a refactor, speed, a fix nobody ran into): put `No-update-note: <reason>` on a line of its own in a commit message.
+
+Write a note for the landlord, not a developer: one or two short sentences on what they can do now and where, naming buttons exactly as each language shows them. One note per thing worth knowing, not per pull request. Don't edit old notes except to correct them; renaming one shows it as unread again. Check with `scripts/update_note.py`. The Android app's `## What's new` below is separate.
+
 ### Android changes
 
 `verify.sh` doesn't cover the native Android app (`android/`, android/README.md). It needs JDK 21 and the Android SDK:
