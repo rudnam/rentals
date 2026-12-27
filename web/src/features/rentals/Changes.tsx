@@ -155,7 +155,7 @@ const labels: Record<string, Key> = {
   last_reading: 'Last meter reading',
   starts_on: 'From',
   ends_on: 'To',
-  cut_off_on: 'Last day to pay',
+  cut_off_on: 'Last day to pay the water',
   usage: 'Usage',
   previous: 'Previous',
   replaced_usage: 'Old meter’s usage',

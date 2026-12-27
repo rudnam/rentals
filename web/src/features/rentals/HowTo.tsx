@@ -2,7 +2,7 @@
 // app's own screens. Opens by itself the first time, and from "?".
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { t } from '../../i18n';
-import { inputDate, type Month } from './book';
+import { inputDate, nextDates, rentName, type Month } from './book';
 import { useDesk, type Desk, type Filter, type View } from './desk';
 import { PaymentDialog } from './dialogs';
 import { Film, type Step } from './Film';
@@ -198,7 +198,7 @@ function answers() {
       steps: [
         step(t('Open {units}, tap the unit, then “{edit}”.', { ...quote, edit: t('Edit') }), [...toUnits], ['tap', '1A'], ['tap', t('Edit')]),
         step(t('Type the new rent.'), ['type', '[name=rent]', '5500']),
-        step(t('Choose when it starts.'), ['tap', t('Next month')]),
+        step(t('Choose when it starts.'), ['tap', rentName(nextDates(sample().book.months[1]))]),
         step(t('Tap “{button}”.', { button: t('Save unit') }), ['tap', t('Save unit')]),
       ],
     },
@@ -207,7 +207,7 @@ function answers() {
       button: t('Open Home'),
       go: (d: Desk) => d.go('home'),
       steps: [
-        step(t('Tap “‹” beside the dates at the top.'), ['tap', t('Previous month')]),
+        step(t('Tap “‹” beside the month at the top.'), ['tap', t('Previous month')]),
         step(t('Every screen now shows that month. Tap “›” to come back.'), ['tap', t('Next month')]),
       ],
     },

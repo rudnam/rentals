@@ -1,6 +1,6 @@
 // What the screens work out from the book the server sends.
 import { t, tn, type Key } from '../../i18n';
-import type { Book, Month, OverdueItem, Payment, Property, Tenancy, Unit, UnitMonth } from '../../gen/rentals';
+import type { Book, Charge, Month, OverdueItem, Payment, Property, Tenancy, Unit, UnitMonth } from '../../gen/rentals';
 
 export type { Book, Month, OverdueItem, Payment, Property, Tenancy, Unit, UnitMonth };
 export type Kind = Payment['kind'];
@@ -17,9 +17,12 @@ export interface Row {
   owed: number;
   /** Last month's water, which isn't late until this month's cut-off. */
   due: OverdueItem[];
-  /** Last month's rent, until its own cut-off. */
+  /** Last month's rent, until that month is over. */
   rentDue: OverdueItem[];
-  /** Rent to collect now: this month's, and last month's while it isn't late. */
+  /** Whose rent is being collected: this one's, or the one before's until this one's month begins. */
+  rentOf: { month: Month; um: UnitMonth };
+  rent: Charge;
+  /** Rent to collect now: what's left of it. */
   rentLeft: number;
   /** Water to collect now: last month's, and this month's once it's billed. */
   waterLeft: number;
@@ -47,11 +50,11 @@ export function shortDate(s: string, year = false) {
 }
 /** For a date input: empty when the record is free text. */
 export const inputDate = (s: string) => (isISO(s) ? s : '');
-function addMonth(s: string) {
+export function addMonth(s: string, by = 1) {
   const d = parse(s);
   const day = d.getDate();
   d.setDate(1);
-  d.setMonth(d.getMonth() + 1);
+  d.setMonth(d.getMonth() + by);
   d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
   return dateOf(d);
 }
@@ -84,6 +87,28 @@ export const datesLabel = (d: MonthDates) => `${shortDate(d.starts_on)} – ${sh
 export const full = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const monthFull = (m: Month) => full[months.indexOf(monthShort(m))] ?? m.name;
 export const monthShort = (m: Month) => m.name.slice(0, 3);
+
+// The dates are the water's. The rent is for the calendar month they end in:
+// Nov 11 – Dec 10 has December's.
+/** December 2026 */
+export const rentName = (m: { ends_on: string; name?: string }) =>
+  isISO(m.ends_on) ? `${full[Number(m.ends_on.slice(5, 7)) - 1]} ${m.ends_on.slice(0, 4)}` : monthText(m.name ?? '');
+export const rentStart = (m: { ends_on: string }) => (isISO(m.ends_on) ? `${m.ends_on.slice(0, 7)}-01` : '');
+/** Whether the latest month has started for its water, but not yet for its rent. */
+export const rentWaits = (book: Book, month: Month) =>
+  book.months.length > 1 && month.id === book.months.at(-1)!.id && today() < rentStart(month);
+/**
+ * The months a screen can show, and what it calls them. Water and Slips go by
+ * the water's dates, the others by the rent's month: there the latest stands
+ * for the one before until its own rent begins.
+ */
+export function shownMonths(book: Book, view: string): { month: Month; title: string }[] {
+  if (['water', 'slips'].includes(view)) return book.months.map((month) => ({ month, title: monthLabel(month) }));
+  const latest = book.months.at(-1);
+  if (!latest || !rentWaits(book, latest)) return book.months.map((month) => ({ month, title: rentName(month) }));
+  return [...book.months.slice(0, -2).map((month) => ({ month, title: rentName(month) })), { month: latest, title: rentName(book.months.at(-2)!) }];
+}
+
 /** "Jan '27" where the year starts, and otherwise "Feb". */
 export const monthInYear = (m: Month, first: boolean) => (first || m.name.startsWith('Jan') ? m.name : monthShort(m));
 /** The months an older debt can be for: the five years before this one. */
@@ -101,6 +126,7 @@ export function rowsOf(book: Book, month: Month): Row[] {
   const collecting = collectingLast(book, month);
   const latest = month.id === book.months.at(-1)?.id; // what an earlier one left is in its charges
   const now = today();
+  const before = rentWaits(book, month) ? book.months.at(-2) : undefined;
   return month.units.map((um) => {
     const items = book.overdue.filter((o) => o.unit_id === um.unit_id);
     // Someone who has left won't be paying at the usual time.
@@ -108,6 +134,9 @@ export function rowsOf(book: Book, month: Month): Row[] {
     const due = items.filter((o) => isDue(o) && o.kind === 'water');
     const rentDue = items.filter((o) => isDue(o) && o.kind === 'rent');
     const overdue = items.filter((o) => !isDue(o));
+    // Who has just moved in owes their first rent now.
+    const last = before?.units.find((u) => u.unit_id === um.unit_id && u.tenancy_id === um.tenancy_id && u.short_stays === um.short_stays);
+    const rentOf = before && last ? { month: before, um: last } : { month, um };
     return {
       unit: units.get(um.unit_id)!,
       um,
@@ -117,7 +146,9 @@ export function rowsOf(book: Book, month: Month): Row[] {
       owed: sum(overdue, (o) => o.left),
       due,
       rentDue,
-      rentLeft: round2((latest ? sum(rentDue, (o) => o.left) : 0) + um.rent_charge.left),
+      rentOf,
+      rent: rentOf.um.rent_charge,
+      rentLeft: round2((latest ? sum(rentDue, (o) => o.left) : 0) + (last ? 0 : um.rent_charge.left)),
       waterLeft: round2((latest ? sum(due, (o) => o.left) : 0) + (collecting ? 0 : um.water_charge.left)),
     };
   });
@@ -139,7 +170,7 @@ export function lastWater(book: Book, month: Month, r: Row) {
 
 export const hasMeter = (r: Row) => r.um.water !== 'own';
 export const isBilled = (r: Row) => r.um.water === 'billed' && !r.vacant;
-export const paysRent = (r: Row) => !r.vacant && r.um.rent_charge.due > 0;
+export const paysRent = (r: Row) => !r.vacant && r.rent.due > 0;
 export const isLow = (um: UnitMonth) => um.present !== null && um.present < um.previous;
 /** High readings the owner has said are right, on this device. */
 const sureKey = 'rentals.sure';
@@ -253,7 +284,7 @@ export function paidFor(parts: Payment[]) {
 /** One part of it: "Rent, Nov 11 – Dec 10". */
 export function partLabel(book: Book, p: Payment) {
   const month = book.months.find((m) => m.id === p.month_id);
-  return [kindName(p.kind), p.overdue_month || (p.kind !== 'deposit' && month && monthLabel(month))].filter(Boolean).join(', ');
+  return [kindName(p.kind), p.overdue_month || (p.kind !== 'deposit' && month && (p.kind === 'rent' ? rentName(month) : monthLabel(month)))].filter(Boolean).join(', ');
 }
 
 /** What paid a unit's rent or water of a month, also later, in the order it was recorded. */
@@ -286,9 +317,10 @@ export function alreadyPaid(book: Book, r: Row, month: Month): { label: string; 
   const of = (m: Month, um: UnitMonth, kind: 'rent' | 'water') => {
     const c = kind === 'rent' ? um.rent_charge : um.water_charge;
     if (!c.due || c.left || r.vacant || r.short) return [];
-    return [{ label: `${kindName(kind)}, ${monthLabel(m)}`, on: c.paid_on, payment: paidBy(book, m, um, kind).at(-1) }];
+    return [{ label: `${kindName(kind)}, ${kind === 'rent' ? rentName(m) : monthLabel(m)}`, on: c.paid_on, payment: paidBy(book, m, um, kind).at(-1) }];
   };
-  return [...of(month, r.um, 'rent'), ...(before && last ? of(before, last, 'water') : of(month, r.um, 'water'))];
+  const { month: due, um } = r.rentOf;
+  return [...of(due, um, 'rent'), ...(due === month ? [] : of(month, r.um, 'rent')), ...(before && last ? of(before, last, 'water') : of(month, r.um, 'water'))];
 }
 
 export const kindName = (k: Kind) => (k === 'rent' ? t('Rent') : k === 'water' ? t('Water') : t('Security deposit'));
@@ -300,13 +332,16 @@ export interface Owing {
   left: number;
   kind: Kind;
   overdue?: OverdueItem;
+  /** Rent of a month that hasn't begun: offered, but nobody owes it yet. */
+  early?: boolean;
   /** A deposit of any amount: it gets what the others leave. */
   open?: boolean;
 }
 /** All a unit can pay: the rent due now, the next month's once it has begun, then the rest from the oldest. */
 export function owing(book: Book, r: Row, month: Month): Owing[] {
   const next = nextMonth(book);
-  const rent = (key: Owing['key'], dates: string, left: number): Owing[] => (left > 0 ? [{ key, label: `${t('Rent')}, ${dates}`, left, kind: 'rent' }] : []);
+  const rent = (key: Owing['key'], of: MonthDates | Month, left: number, early: boolean): Owing[] =>
+    left > 0 ? [{ key, label: `${t('Rent')}, ${rentName(of)}`, left, kind: 'rent', early }] : [];
   const item = (o: OverdueItem) => ({
     key: String(o.id),
     label: `${kindName(o.kind)}, ${monthText(o.month)}${isCurrent(r, o) ? '' : `, ${t('previous tenant')}`}`,
@@ -322,8 +357,8 @@ export function owing(book: Book, r: Row, month: Month): Owing[] {
   const open = tenancy !== undefined && !book.payments.some((p) => p.kind === 'deposit' && p.tenancy_id === tenancy.id);
   return [
     ...r.rentDue.map(item),
-    ...rent('rent', monthLabel(month), r.um.rent_charge.left),
-    ...(next && !r.vacant ? rent('next', datesLabel(next), r.unit.rent + r.unit.extra) : []),
+    ...rent('rent', month, r.um.rent_charge.left, r.rentOf.month !== month),
+    ...(next && !r.vacant ? rent('next', next, r.unit.rent + r.unit.extra, true) : []),
     ...items,
     ...(water > 0 ? [{ key: 'water', label: `${t('Water')}, ${monthText(month.name)}`, left: water, kind: 'water' as Kind }] : []),
     ...(deposit > 0 || open ? [{ key: 'deposit', label: kindName('deposit'), left: deposit, kind: 'deposit' as Kind, open: !deposit }] : []),
@@ -340,8 +375,7 @@ export function guess(all: Owing[], amount: number): string[] {
   const list = all.filter((o) => !o.open);
   if (!(amount > 0)) return [];
   const is = (picked: Owing[]) => Math.abs(sum(picked, (o) => o.left) - amount) < 1;
-  // The next month's rent is offered early, so it isn't part of "everything".
-  const now = list.filter((o) => o.key !== 'next');
+  const now = list.filter((o) => !o.early);
   const few = list.slice(0, 14);
   const groups = [...few.map((o) => [o]), now];
   for (let bits = 1; bits < 1 << few.length; bits++) groups.push(few.filter((_, i) => bits & (1 << i)));
@@ -360,7 +394,7 @@ export function guess(all: Owing[], amount: number): string[] {
     rest -= rent.left;
   }
   // Older rent comes before anything is kept for later.
-  for (const o of [...water, ...list.filter((o) => o.kind === 'rent' && o !== rent && o.key !== 'next')]) {
+  for (const o of [...water, ...list.filter((o) => o.kind === 'rent' && o !== rent && !o.early)]) {
     if (rest < 1) break;
     picked.push(o);
     rest -= o.left;
@@ -415,7 +449,7 @@ function waterTask(book: Book, month: Month, rows: Row[]): Task | undefined {
 /** The next thing to do, in the order a month goes. */
 export function nextTask(book: Book, month: Month, rows: Row[]): Task {
   const latest = book.months.at(-1)!;
-  if (month.id !== latest.id) return { to: 'latest', title: t('Go to the current month'), note: monthLabel(latest) };
+  if (month.id !== latest.id) return { to: 'latest', title: t('Go to the current month'), note: shownMonths(book, 'home').at(-1)!.title };
   // Last month's readings and bills can still be coming in.
   const before = book.months.at(-2);
   const unsure = before && !before.slips_printed && rowsOf(book, before).some((r) => isBilled(r) && odd(book, before, r.um));
@@ -450,5 +484,5 @@ export function nextTask(book: Book, month: Month, rows: Row[]): Task {
   // Dates in old records can be free text, which nothing can start from.
   const next = nextDates(month);
   if (!isISO(month.starts_on) || today() >= next.starts_on) return { to: 'start', title: t('Start the next month'), note: datesLabel(next) };
-  return { title: t('All done for now'), note: t('The next month starts by itself on {date}.', { date: shortDate(next.starts_on) }) };
+  return { title: t('All done for now'), note: t('The next month starts by itself on {date}.', { date: shortDate(rentStart(rentWaits(book, month) ? month : next)) }) };
 }

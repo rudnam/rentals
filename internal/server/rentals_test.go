@@ -110,7 +110,7 @@ func TestMonthlyRound(t *testing.T) {
 	eq(t, "overdue water", water.Left, 50.0)
 	eq(t, "its note", water.Note, "bal")
 	eq(t, "water isn't late until", water.DueBy, january.CutOffOn)
-	eq(t, "rent isn't late until", rent.DueBy, l.b.Months[0].CutOffOn)
+	eq(t, "rent isn't late until", rent.DueBy, "2026-12-31")
 	eq(t, "previous reading", l.unit(l.month(), a).Previous, 106.0)
 	if l.unit(l.month(), a).Present != nil {
 		t.Error("the new month's meter counts as read")
@@ -781,7 +781,8 @@ func TestImportRefusesOtherFiles(t *testing.T) {
 
 // A unit for short stays has no tenant or rent, only what comes in.
 func TestShortStays(t *testing.T) {
-	l := newLandlord(t, newClient(t, newTestServer(t)), "stays@example.com")
+	ts, conn := newTestServerDB(t)
+	l := newLandlord(t, newClient(t, ts), "stays@example.com")
 	yes, no := true, false
 	in := rentals.UnitInput{Code: "Suite", PropertyID: l.b.Properties[0].ID, Water: "billed", Rent: 9000, ShortStays: &yes}
 	l.ok("POST", "/units", in)
@@ -804,12 +805,23 @@ func TestShortStays(t *testing.T) {
 	eq(t, "overdue", len(l.b.Overdue), 0)
 	eq(t, "January so far", l.unit(l.month(), id).RentCharge.Paid, 0.0)
 	pay(1000, "2026-12-08")
-	pay(3000, "2026-12-12")
+	pay(3000, "2027-01-02")
 	eq(t, "December", l.unit(l.b.Months[0], id).RentCharge.Paid, 7550.0)
 	eq(t, "January", l.unit(l.month(), id).RentCharge.Paid, 3000.0)
 	last := l.b.Payments[len(l.b.Payments)-1]
-	l.ok("PUT", fmt.Sprintf("/payments/%d", last.ID), rentals.PaymentInput{Amount: 3000, PaidOn: "2026-12-10"})
+	l.ok("PUT", fmt.Sprintf("/payments/%d", last.ID), rentals.PaymentInput{Amount: 3000, PaidOn: "2026-12-31"})
 	eq(t, "moved to December", l.unit(l.b.Months[0], id).RentCharge.Paid, 10550.0)
+
+	// One recorded in the period of its date, before rent went by calendar
+	// month, counts in that month too, and keeps the period from being deleted.
+	if _, err := conn.Exec(`UPDATE payments SET period_id = ? WHERE id = ?`, l.month().ID, last.ID); err != nil {
+		t.Fatal(err)
+	}
+	l.ok("GET", "/book", nil)
+	eq(t, "still December", l.unit(l.b.Months[0], id).RentCharge.Paid, 10550.0)
+	eq(t, "not January", l.unit(l.month(), id).RentCharge.Paid, 0.0)
+	l.refused(400, "DELETE", fmt.Sprintf("/months/%d", l.month().ID), nil)
+	l.ok("PUT", fmt.Sprintf("/payments/%d", last.ID), rentals.PaymentInput{Amount: 3000, PaidOn: "2026-12-31"})
 
 	// It can't have a tenant until it's monthly, which waits for a month
 	// without such payments. An app that doesn't know short stays keeps them.
@@ -817,7 +829,7 @@ func TestShortStays(t *testing.T) {
 	in.ShortStays = nil
 	l.ok("PUT", fmt.Sprintf("/units/%d", id), in)
 	eq(t, "still short stays", l.b.Units[0].ShortStays, true)
-	pay(500, "2026-12-13")
+	pay(500, "2027-01-03")
 	in.ShortStays = &no
 	l.refused(400, "PUT", fmt.Sprintf("/units/%d", id), in)
 	l.ok("DELETE", fmt.Sprintf("/payments/%d", l.b.Payments[len(l.b.Payments)-1].ID), nil)

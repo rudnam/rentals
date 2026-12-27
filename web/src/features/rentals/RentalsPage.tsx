@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { api, errorMessage, type BookChange } from '../../api';
 import { t } from '../../i18n';
 import { navigate, useRoute } from '../../router';
-import { datesLabel, monthFor, nextDates, nextMonth, rowsOf, startsItself, unclosed, type Book } from './book';
+import { datesLabel, monthFor, nextDates, nextMonth, rowsOf, shownMonths, startsItself, unclosed, type Book } from './book';
 import { DeskContext, useDesk, type Desk, type HistoryTab, type UnitsList, type View } from './desk';
 import { ImportSheet } from './Import';
 import { DateFields, StartMonthDialog, undoMonth } from './dialogs';
@@ -101,7 +101,8 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
     given.current = false;
   }, [view, months]);
   // Settings are always the latest month's.
-  const month = (view !== 'settings' && book?.months.find((m) => m.id === monthId)) || book?.months.at(-1);
+  const shown = book ? shownMonths(book, view) : [];
+  const month = (view !== 'settings' && shown.find((x) => x.month.id === monthId)?.month) || book?.months.at(-1);
   const rows = useMemo(() => (book && month ? rowsOf(book, month) : []), [book, month]);
   const row = view === 'settings' ? undefined : rows.find((r) => r.unit.id === Number(route.params.get('unit')));
   const selected = row?.unit.id ?? null;
@@ -198,7 +199,10 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
     setSlide(to > at ? 'later' : 'earlier');
     setMonthId(to === now.current!.months.length - 1 ? null : id);
   }
-  const hop = (by: number) => book.months[at + by] && goMonth(book.months[at + by].id);
+  function hop(by: number) {
+    const to = shown[shown.findIndex((x) => x.month === month) + by];
+    if (to) goMonth(to.month.id);
+  }
 
   const next = nextMonth(book);
   /** The arrow after the latest month starts the next one, once it has begun. */
@@ -216,6 +220,7 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
   const desk: Desk = {
     book,
     month: month!,
+    shown,
     current: at === book.months.length - 1,
     waterOpen: at >= book.months.length - 2,
     rows,

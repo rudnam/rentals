@@ -1,6 +1,6 @@
 import { useRef, type CSSProperties, type HTMLAttributes, type ReactNode, type Ref } from 'react';
 import { t } from '../../i18n';
-import { datesLabel, monthLabel, nextMonth } from './book';
+import { datesLabel, nextMonth } from './book';
 import { useDesk, type View } from './desk';
 import { MonthsDialog } from './dialogs';
 import { History } from './History';
@@ -38,7 +38,7 @@ interface Props {
 
 /** Everything around the book on screen: the owner's, and the help's sample. */
 export function Shell({ view, email, toast, hop, later, slide = '', style, edge, notices, settings, main, children }: Props) {
-  const { book, month, current, rows, selected, go, ask, help } = useDesk();
+  const { book, month, current, shown, rows, selected, go, ask, help } = useDesk();
   const row = rows.find((r) => r.unit.id === selected);
   const next = nextMonth(book);
   return (
@@ -48,11 +48,11 @@ export function Shell({ view, email, toast, hop, later, slide = '', style, edge,
       <main {...main}>
         {view !== 'settings' && (
           <div className="month no-print">
-            <button type="button" className="round" aria-label={t('Previous month')} disabled={month === book.months[0]} onClick={() => hop(-1)}>
+            <button type="button" className="round" aria-label={t('Previous month')} disabled={month === shown[0].month} onClick={() => hop(-1)}>
               <Icon name="back" />
             </button>
             <button type="button" className="label" aria-haspopup="dialog" onClick={() => ask(<MonthsDialog />)}>
-              {monthLabel(month)}
+              {shown.find((x) => x.month === month)?.title}
               {!current && <small>{t('Past month')}</small>}
             </button>
             <button type="button" className="round" aria-label={current && next ? t('Start {dates}', { dates: datesLabel(next) }) : t('Next month')} disabled={current && !next} onClick={later}>

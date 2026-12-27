@@ -28,6 +28,8 @@ export interface Desk {
   /** The month on screen, and whether it's the latest: the only one that can change. */
   month: Month;
   current: boolean;
+  /** The months this screen can show, oldest first, and what it calls them. */
+  shown: { month: Month; title: string }[];
   /** Whether its readings and bills can: they often come in after the next month has started. */
   waterOpen: boolean;
   rows: Row[];

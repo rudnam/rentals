@@ -736,7 +736,7 @@ func (in MonthInput) label() (string, error) {
 }
 
 // startMonth opens the next month: present readings become previous ones, and
-// what's unpaid is carried over, each not late until its cut-off (dueBy).
+// what's unpaid is carried over, each not late until its last day (dueBy).
 func startMonth(c *change, _ int64, in MonthInput) error {
 	label, err := in.label()
 	if err != nil {
@@ -855,10 +855,8 @@ func removeMonth(c *change, id int64, _ none) error {
 		return bad("Your first month can't be deleted.")
 	}
 	before := c.book.Months[n-2].ID
-	for _, p := range c.book.Payments {
-		if p.MonthID == id {
-			return bad("This month has payments, so it can't be deleted.")
-		}
+	if c.book.stored[id] { // they'd be deleted with it
+		return bad("This month has payments, so it can't be deleted.")
 	}
 	for _, t := range c.book.tenancyRows {
 		if t.StartPeriodID.Int64 == id || t.EndPeriodID.Int64 == id {
@@ -1101,13 +1099,11 @@ func putBackPayment(c *change, in PaymentInput) error {
 	return c.recarry(c.book.short())
 }
 
-// stayMonth is the month a short stay's payment counts in: the one with its
-// date, or the latest when the unit wasn't for short stays then.
+// stayMonth is the month a short stay's payment counts in: the calendar month
+// of its date, as for all rent, or the latest when the unit wasn't for short stays then.
 func (c *change) stayMonth(unitID int64, paidOn string) int64 {
-	for _, m := range c.book.Months {
-		if m.StartsOn <= paidOn && paidOn <= m.EndsOn && c.book.monthRows[[2]int64{m.ID, unitID}].ShortStays != 0 {
-			return m.ID
-		}
+	if id, ok := c.book.stayMonth(unitID, paidOn); ok {
+		return id
 	}
 	return c.book.latest().ID
 }
