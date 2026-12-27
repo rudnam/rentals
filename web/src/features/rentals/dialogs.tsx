@@ -22,6 +22,7 @@ import {
   paysRent,
   peso,
   received,
+  rentName,
   round2,
   rowsOf,
   setSure,
@@ -76,7 +77,7 @@ function WhoPaid({ onPick }: { onPick: (unitId: number) => void }) {
   const [find, setFind] = useState('');
   const text = find.trim().toLowerCase();
   const list = rows
-    .map((r) => ({ r, unpaid: sum(owing(book, r, month).filter((o) => o.key !== 'next'), (o) => o.left) }))
+    .map((r) => ({ r, unpaid: sum(owing(book, r, month).filter((o) => !o.early), (o) => o.left) }))
     .filter(({ r, unpaid }) => unpaid || paysRent(r) || r.short)
     .filter(({ r }) => r.unit.code.toLowerCase().includes(text));
   return (
@@ -96,9 +97,9 @@ function WhoPaid({ onPick }: { onPick: (unitId: number) => void }) {
               {unpaid ? (
                 <b className="due">{t('{amount} unpaid', { amount: peso(unpaid) })}</b>
               ) : r.short ? (
-                <span className="muted">{t('{amount} received', { amount: peso(r.um.rent_charge.paid) })}</span>
+                <span className="muted">{t('{amount} received', { amount: peso(r.rent.paid) })}</span>
               ) : (
-                <span className="muted">{r.um.rent_charge.paid_on ? t('Rent paid {date}', { date: shortDate(r.um.rent_charge.paid_on) }) : t('Rent paid')}</span>
+                <span className="muted">{r.rent.paid_on ? t('Rent paid {date}', { date: shortDate(r.rent.paid_on) }) : t('Rent paid')}</span>
               )}
             </button>
           </li>
@@ -138,7 +139,7 @@ function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; o
   const ahead = items.filter((o) => o.kind !== 'deposit' && (!o.overdue || isCurrent(row, o.overdue)));
 
   const from = nextDates(month);
-  const nothing = t('Nothing is owed now. You can record rent for {dates} from {date}.', { dates: datesLabel(from), date: shortDate(from.starts_on) });
+  const nothing = t('Nothing is owed now. You can record rent for {dates} from {date}.', { dates: rentName(from), date: shortDate(from.starts_on) });
   if (!list.length) {
     return (
       <>
@@ -417,7 +418,8 @@ export function MoveOutDialog({ row, tenancy, date, onBack }: { row: Row; tenanc
   const owed = water ?? (Number.isInteger(final) ? String(final) : final.toFixed(2));
   const id = unit.id;
   const { rent_charge: rent, water_charge: used } = um;
-  const ahead = Math.max(0, round2(rent.paid + rent.credit - rent.due)) + (final ? 0 : Math.max(0, round2(used.paid + used.credit - used.due)));
+  const early = row.rentOf.month !== book.months.at(-1); // paid or not, that rent isn't owed yet
+  const ahead = Math.max(0, round2(rent.paid + rent.credit - (early ? 0 : rent.due))) + (final ? 0 : Math.max(0, round2(used.paid + used.credit - used.due)));
   return (
     <DialogForm
       title={t('Move out of {unit}', { unit: unit.code })}
@@ -437,7 +439,7 @@ export function MoveOutDialog({ row, tenancy, date, onBack }: { row: Row; tenanc
       <div className="fields">
         <Field label={t('Move-out date')} name="date" type="date" defaultValue={date || tenancy?.leaving_on || today()} required wide />
         {meter && <MoneyField label={t('Last meter reading')} value={reading} onChange={(e) => setReading(e.target.value)} required />}
-        <MoneyField label={t('Rent still owed (₱)')} name="rent" defaultValue={um.rent_charge.left} />
+        <MoneyField label={t('Rent still owed (₱)')} name="rent" defaultValue={early ? 0 : rent.left} />
         {um.water === 'billed' && <MoneyField label={t('Water still owed (₱)')} name="water" value={owed} onChange={(e) => setWater(e.target.value)} />}
       </div>
       <p className="hint">
@@ -682,8 +684,11 @@ export function UnitDialog({ row, propertyId, leavingOn }: { row?: Row; property
     reading: num(v.reading),
   });
   // A new rent is mostly agreed for the months to come. For someone who left it's the next tenant's.
-  const [from, setFrom] = useState<'this_month' | 'next_month'>('next_month');
+  const [from, setFrom] = useState<'this_month' | 'next_month'>(() =>
+    row && row.rentOf.month !== book.months.at(-1) && !row.um.rent_charge.paid ? 'this_month' : 'next_month',
+  );
   const um = row?.um;
+  const latest = book.months.at(-1)!;
   const isNew = (total: number) => !!tenancy && !!um && !short && !left && total !== um.rent + um.extra;
   async function edit(unit: Unit, v: Values) {
     const was = unitInput(unit, tenancy);
@@ -699,7 +704,7 @@ export function UnitDialog({ row, propertyId, leavingOn }: { row?: Row; property
     ];
     let after = book;
     if (!left || Object.entries(was).some(([k, value]) => now[k] !== value)) {
-      const done = later ? t('{name} saved. The new rent starts next month.', { name: v.code }) : t('{name} saved', { name: v.code });
+      const done = later ? t('{name} saved. The new rent starts in {month}.', { name: v.code, month: rentName(nextDates(latest)) }) : t('{name} saved', { name: v.code });
       after = await save(['PUT', path, { ...now, rent_from: left ? '' : later ? 'next_month' : 'this_month' }], done, undo);
     }
     const saved = left && rowsOf(after, after.months.at(-1)!).find((r) => r.unit.id === unit.id);
@@ -772,8 +777,8 @@ export function UnitDialog({ row, propertyId, leavingOn }: { row?: Row; property
                     className="wide"
                     label={t('The new rent starts')}
                     options={[
-                      ['this_month', t('This month')],
-                      ['next_month', t('Next month')],
+                      ['this_month', rentName(latest)],
+                      ['next_month', rentName(nextDates(latest))],
                     ]}
                     value={from}
                     onChange={setFrom}
@@ -918,7 +923,7 @@ export function DateFields({ dates }: { dates: MonthDates }) {
     <div className="fields">
       <Field label={t('From')} name="starts_on" type="date" defaultValue={dates.starts_on} required />
       <Field label={t('To')} name="ends_on" type="date" defaultValue={dates.ends_on} required />
-      <Field wide label={t('Last day to pay')} name="cut_off_on" type="date" defaultValue={dates.cut_off_on} required />
+      <Field wide label={t('Last day to pay the water')} name="cut_off_on" type="date" defaultValue={dates.cut_off_on} required />
     </div>
   );
 }
@@ -963,7 +968,7 @@ function DatesDialog({ month: m }: { month: Month }) {
 }
 
 export function MonthsDialog() {
-  const { book, month, ask, goMonth, tap } = useDesk();
+  const { book, month, shown, ask, goMonth, tap } = useDesk();
   const latest = book.months.at(-1)!;
   // One started early by mistake can go while nothing has been put in it.
   const untouched =
@@ -977,7 +982,7 @@ export function MonthsDialog() {
     <>
       <h2 id="dialog-title">{t('Months')}</h2>
       <div className="month-list">
-        {[...book.months].reverse().map((m) => (
+        {[...shown].reverse().map(({ month: m, title }) => (
           <button
             key={m.id}
             type="button"
@@ -987,7 +992,7 @@ export function MonthsDialog() {
               ask(null);
             }}
           >
-            {monthLabel(m)}
+            {title}
             <small>{m.total_bill ? t('{amount} water', { amount: peso(m.total_bill) }) : t('Not billed yet')}</small>
           </button>
         ))}

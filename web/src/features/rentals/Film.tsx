@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { BookChange } from '../../api';
-import { monthFor, rowsOf } from './book';
+import { monthFor, rowsOf, shownMonths } from './book';
 import { DeskContext, type Desk, type HistoryTab, type UnitsList, type View } from './desk';
 import { changed, type Sample } from './sample';
 import { Shell, type Toast } from './Shell';
@@ -174,7 +174,8 @@ function Stage({ sample }: { sample: () => Sample }) {
   const entering: Desk['entering'] = useRef(null);
   const stepBack: Desk['stepBack'] = useRef(null);
   const { book } = data;
-  const month = book.months.find((m) => m.id === monthId)!;
+  const shown = shownMonths(book, view);
+  const { month } = shown.find((x) => x.month.id === monthId) ?? shown.at(-1)!;
   const rows = useMemo(() => rowsOf(book, month), [book, month]);
 
   const make = (change: BookChange) => {
@@ -203,10 +204,10 @@ function Stage({ sample }: { sample: () => Sample }) {
     setPayFind('');
     setMonthId(id ?? monthFor(latest.current.book, to).id);
   };
-  const hop = (by: number) => setMonthId((book.months[book.months.indexOf(month) + by] ?? month).id);
+  const hop = (by: number) => setMonthId((shown[shown.findIndex((x) => x.month === month) + by]?.month ?? month).id);
   const nothing = () => {};
   const desk: Desk = {
-    book, month, rows, selected, list, history, payFind, entering, stepBack, save, go,
+    book, month, shown, rows, selected, list, history, payFind, entering, stepBack, save, go,
     current: month === book.months.at(-1), waterOpen: true, tap: save, open: setSelected, ask: setDialog,
     setList: (l) => setList((old) => ({ ...old, ...l })),
     setHistory, setPayFind, goMonth: setMonthId,

@@ -1,7 +1,6 @@
 import { t } from '../../i18n';
 import {
   chargePayments,
-  datesLabel,
   depositText,
   count,
   hasMeter,
@@ -10,10 +9,13 @@ import {
   odd,
   kindName,
   monthInYear,
+  monthLabel,
   nextDates,
   nextMonth,
   peso,
   received,
+  rentName,
+  rentStart,
   rowsOf,
   shortDate,
   sum,
@@ -101,7 +103,9 @@ function WaterPart({ row: r }: { row: Row }) {
     });
   return (
     <section className="part">
-      <h3>{t('Water')}</h3>
+      <h3>
+        {t('Water')} <span className="dates">{monthLabel(month)}</span>
+      </h3>
       <div className="readings">
         <label>
           {t('Present')}
@@ -163,13 +167,22 @@ function LastMonth({ row: r, kind }: { row: Row; kind: 'water' | 'rent' }) {
 function RentPart({ row: r }: { row: Row }) {
   const { book, month, current, ask } = useDesk();
   const next = current ? nextMonth(book) : undefined;
-  const { um, unit } = r;
-  const { due } = um.rent_charge;
+  const { unit } = r;
+  const { um } = r.rentOf;
+  const { due } = r.rent;
   const full = um.rent + um.extra;
-  const rent = unit.rent + unit.extra; // one raised from the next month
+  const early = r.rentOf.month !== month; // this month's rent isn't due yet, but can be paid
+  // One raised from the next month, or from the one after.
+  const later = nextDates(month);
+  const raised = [
+    { rent: r.um.rent + r.um.extra, from: rentStart(month) },
+    { rent: unit.rent + unit.extra, from: rentStart(later) || later.starts_on },
+  ].find((x) => x.rent !== full);
   return (
     <section className="part">
-      <h3>{t('Rent')}</h3>
+      <h3>
+        {t('Rent')} <span className="dates">{rentName(r.rentOf.month)}</span>
+      </h3>
       <div className="line">
         <span>
           {due !== full ? t('First month') : um.extra ? `${peso(um.rent)} + ${peso(um.extra)} ${(unit.extra_label || t('extra')).toLowerCase()}` : t('A month')}
@@ -177,14 +190,25 @@ function RentPart({ row: r }: { row: Row }) {
         <b>{peso(due)}</b>
         <RecordButton row={r} kind="rent" />
       </div>
-      {current && rent !== full && (
-        <p className="muted">{t('{amount} from {date}', { amount: peso(rent), date: shortDate(nextDates(month).starts_on) })}</p>
+      {current && raised && (
+        <p className="muted">{t('{amount} from {date}', { amount: peso(raised.rent), date: shortDate(raised.from) })}</p>
       )}
       <Paid row={r} kind="rent" />
-      <LastMonth row={r} kind="rent" />
+      {!early && <LastMonth row={r} kind="rent" />}
+      {early && r.um.rent_charge.paid + r.um.rent_charge.credit > 0 && (
+        <div className="last-bill">
+          <h4>{t('{month} rent', { month: month.name })}</h4>
+          <Paid row={{ ...r, rentOf: { month, um: r.um }, rent: r.um.rent_charge }} kind="rent" />
+        </div>
+      )}
+      {early && !r.rentLeft && r.um.rent_charge.left > 0 && (
+        <button type="button" className="btn full" onClick={() => ask(<PaymentDialog unitId={unit.id} owingKey="rent" />)}>
+          {t('Record rent for {dates}', { dates: rentName(month) })}
+        </button>
+      )}
       {next && !r.rentLeft && full > 0 && (
         <button type="button" className="btn full" onClick={() => ask(<PaymentDialog unitId={unit.id} owingKey="next" />)}>
-          {t('Record rent for {dates}', { dates: datesLabel(next) })}
+          {t('Record rent for {dates}', { dates: rentName(next) })}
         </button>
       )}
     </section>
@@ -217,15 +241,15 @@ function PaymentsPart({ row: { unit, um } }: { row: Row }) {
 
 /** What short stays brought in this month. */
 function StaysPart({ row: r }: { row: Row }) {
-  const { book, month, current, ask } = useDesk();
-  const { unit, um } = r;
-  const list = stayPayments(book, month, unit.id);
+  const { book, current, ask } = useDesk();
+  const { unit } = r;
+  const list = stayPayments(book, r.rentOf.month, unit.id);
   return (
     <section className="part">
       <h3>{t('Received this month')}</h3>
       <div className="line">
         <span>{count(list.length, 'payment')}</span>
-        <b>{peso(um.rent_charge.paid)}</b>
+        <b>{peso(r.rent.paid)}</b>
         {current && (
           <button type="button" className="btn" onClick={() => ask(<PaymentDialog unitId={unit.id} />)}>
             {t('Add payment')}
@@ -238,9 +262,12 @@ function StaysPart({ row: r }: { row: Row }) {
 
 function RecordButton({ row: r, kind }: { row: Row; kind: Kind }) {
   const { book, month, current, ask } = useDesk();
-  const { left } = kind === 'rent' ? r.um.rent_charge : r.um.water_charge;
+  const last = kind === 'rent' && r.rentOf.month !== month;
+  const left = last ? r.rentLeft : (kind === 'rent' ? r.um.rent_charge : r.um.water_charge).left;
   // What an earlier month left is a debt now, while the unit is still there to pay it.
-  const debt = !current && book.months.at(-1)!.units.some((u) => u.unit_id === r.unit.id)
+  const debt = last
+    ? r.rentDue[0]
+    : !current && book.months.at(-1)!.units.some((u) => u.unit_id === r.unit.id)
     ? book.overdue.find((o) => o.unit_id === r.unit.id && o.kind === kind && o.month === month.name && o.tenancy_id === r.um.tenancy_id)
     : undefined;
   if (!left || !(current || debt)) return null;
@@ -263,10 +290,14 @@ function PaidLine({ payment: p }: { payment: Payment }) {
 /** The month's payments, and what they leave. */
 function Paid({ row: r, kind }: { row: Row; kind: Kind }) {
   const { book, month, current } = useDesk();
-  const c = kind === 'rent' ? r.um.rent_charge : r.um.water_charge;
-  const list = book.payments.filter(
-    (p) => p.unit_id === r.unit.id && p.month_id === month.id && p.kind === kind && p.overdue_id === null && p.tenancy_id === r.um.tenancy_id,
-  );
+  const c = kind === 'rent' ? r.rent : r.um.water_charge;
+  const of = kind === 'rent' ? r.rentOf.month : month;
+  const early = of !== month;
+  const list = early
+    ? chargePayments(book, of, r.rentOf.um, 'rent')
+    : book.payments.filter(
+        (p) => p.unit_id === r.unit.id && p.month_id === month.id && p.kind === kind && p.overdue_id === null && p.tenancy_id === r.um.tenancy_id,
+      );
   const over = c.paid + c.credit - c.due;
   return (
     <>
@@ -281,11 +312,11 @@ function Paid({ row: r, kind }: { row: Row; kind: Kind }) {
       ))}
       {(list.length > 0 || c.credit > 0) && c.left > 0 && <p className="muted">{t('{amount} left', { amount: peso(c.left) })}</p>}
       {over >= 1 && c.due > 0 && <p className="muted">{t('{amount} extra, for the next month', { amount: peso(over) })}</p>}
-      {!current && c.due > 0 && c.left === 0 && c.paid + c.credit < c.due - 1 && (
+      {(!current || (early && !list.length)) && c.due > 0 && c.left === 0 && c.paid + c.credit < c.due - 1 && (
         <p className="paid">
           <Icon name="check" />
-          {c.paid_on && c.paid_on <= month.ends_on ? t('Paid {date}', { date: shortDate(c.paid_on) }) : t('Settled later')}
-          {c.paid_on > month.ends_on && `, ${shortDate(c.paid_on)}`}
+          {c.paid_on && c.paid_on <= of.ends_on ? t('Paid {date}', { date: shortDate(c.paid_on) }) : t('Settled later')}
+          {c.paid_on > of.ends_on && `, ${shortDate(c.paid_on)}`}
         </p>
       )}
       {!current && c.left > 0 && !list.length && <p className="due">{t('Not paid')}</p>}

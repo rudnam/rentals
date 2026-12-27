@@ -160,9 +160,9 @@ export interface OverdueItem {
   left: number /* float64 */;
   note: string;
   /**
-   * DueBy is the last day to pay it, until which it isn't late: the month's
-   * own cut-off for rent, and the next month's for water, which is billed
-   * after the month. Empty for older ones and what a tenant left owing.
+   * DueBy is the last day to pay it, until which it isn't late: for rent,
+   * the last day of its calendar month, and for water, billed after the
+   * month, the next one's cut-off. Empty for older ones and what a tenant left owing.
    */
   due_by: string;
 }

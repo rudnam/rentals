@@ -128,7 +128,7 @@ function Status({ row: r, kind }: { row: Row; kind: 'rent' | 'water' }) {
   // Until this month's water is billed, last month's is what's being paid.
   const last = kind === 'water' ? lastWater(book, month, r) : undefined;
   const settled = last && !last.left ? last : undefined;
-  const c = kind === 'rent' ? { ...r.um.rent_charge, left: r.rentLeft } : { ...(settled ?? r.um.water_charge), left: r.waterLeft };
+  const c = kind === 'rent' ? { ...r.rent, left: r.rentLeft } : { ...(settled ?? r.um.water_charge), left: r.waterLeft };
   const unbilled = !c.due || (!settled && !!collectingLast(book, month));
   const none =
     kind === 'rent'

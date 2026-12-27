@@ -1,10 +1,12 @@
 package rentals
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"time"
 )
@@ -41,6 +43,7 @@ type book struct {
 
 	// The same payments and overdue items by where each month looks for them.
 	monthPayments map[[2]int64][]Payment // by period and unit, not those for overdue items
+	stored        map[int64]bool         // periods with payments, as recorded (see placeStays)
 	unitOverdue   map[int64][]ListOverdueItemsRow
 	overduePaidOn map[int64]string // the last payment's date
 }
@@ -65,6 +68,7 @@ func loadBook(ctx context.Context, q *Queries, userID int64) (*book, error) {
 		aheadOn:     map[payer]string{},
 
 		monthPayments: map[[2]int64][]Payment{},
+		stored:        map[int64]bool{},
 		unitOverdue:   map[int64][]ListOverdueItemsRow{},
 		overduePaidOn: map[int64]string{},
 	}
@@ -134,6 +138,7 @@ func loadBook(ctx context.Context, q *Queries, userID int64) (*book, error) {
 				}
 			}
 		}
+		b.stored[r.PeriodID] = true
 		if r.OverdueID.Valid {
 			b.paid[r.OverdueID.Int64] += r.Amount
 			b.overduePaidOn[r.OverdueID.Int64] = r.PaidOn
@@ -171,8 +176,8 @@ func loadBook(ctx context.Context, q *Queries, userID int64) (*book, error) {
 }
 
 // dueBy is the last day to pay what a month left unpaid, or empty: for rent
-// the month's own cut-off, and for water, billed once the month is over, the
-// next one's.
+// the last day of its calendar month, and for water, billed once the period is
+// over, the next one's cut-off.
 func (b *book) dueBy(o *OverdueItem) string {
 	r := b.overdueRows[o.ID]
 	if r.Origin == originMoveOut {
@@ -181,7 +186,7 @@ func (b *book) dueBy(o *OverdueItem) string {
 	for i := 1; i < len(b.Months); i++ {
 		if m := &b.Months[i-1]; r.ChargePeriodID.Int64 == m.ID || o.Month == m.Name {
 			if o.Kind == kindRent {
-				return m.CutOffOn
+				return m.rentDueBy()
 			}
 			return b.Months[i].CutOffOn
 		}
@@ -218,6 +223,7 @@ func (b *book) loadMonths(ctx context.Context, q *Queries, userID int64) error {
 	for _, r := range rows {
 		b.monthRows[[2]int64{r.PeriodID, r.UnitID}] = r
 	}
+	b.placeStays()
 	for i := range b.Months {
 		m := &b.Months[i]
 		m.Name = m.name()
@@ -403,6 +409,48 @@ func (m *Month) name() string {
 	}
 	month, _, _ := strings.Cut(end, " ")
 	return month
+}
+
+// placeStays counts each short stay's payment in the calendar month of its
+// date, whichever period it was recorded in.
+func (b *book) placeStays() {
+	for i := range b.Payments {
+		p := &b.Payments[i]
+		from := [2]int64{p.MonthID, p.UnitID}
+		if p.Kind != kindRent || p.TenancyID != nil || p.OverdueID != nil || b.monthRows[from].ShortStays == 0 {
+			continue
+		}
+		month, ok := b.stayMonth(p.UnitID, p.PaidOn)
+		if !ok || month == p.MonthID {
+			continue
+		}
+		b.monthPayments[from] = slices.DeleteFunc(b.monthPayments[from], func(x Payment) bool { return x.ID == p.ID })
+		p.MonthID = month
+		to := [2]int64{month, p.UnitID}
+		b.monthPayments[to] = append(b.monthPayments[to], *p)
+		slices.SortStableFunc(b.monthPayments[to], func(x, y Payment) int { return cmp.Compare(x.ID, y.ID) })
+	}
+}
+
+// stayMonth is the month whose rent is for the calendar month of a date, if
+// the unit was for short stays then.
+func (b *book) stayMonth(unitID int64, paidOn string) (int64, bool) {
+	for _, m := range b.Months {
+		if len(m.EndsOn) >= 7 && strings.HasPrefix(paidOn, m.EndsOn[:7]) && b.monthRows[[2]int64{m.ID, unitID}].ShortStays != 0 {
+			return m.ID, true
+		}
+	}
+	return 0, false
+}
+
+// rentDueBy is the last day of the calendar month the rent is for. The dates
+// and the cut-off are the water's: Nov 11 - Dec 10 has December's rent.
+func (m *Month) rentDueBy() string {
+	d, err := time.Parse(time.DateOnly, m.EndsOn)
+	if err != nil {
+		return m.CutOffOn
+	}
+	return time.Date(d.Year(), d.Month()+1, 0, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
 }
 
 func ptr(v sql.NullInt64) *int64 {

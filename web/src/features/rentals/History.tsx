@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import { t } from '../../i18n';
-import { hasMeter, monthShort, rowsOf } from './book';
+import { hasMeter, monthShort, rentWaits, rowsOf } from './book';
 import { useDesk } from './desk';
 import { Changes } from './Changes';
 import { NoUnits } from './dialogs';
@@ -42,6 +42,7 @@ function Months({ kind }: { kind: 'rent' | 'water' }) {
     table.current?.scrollTo({ left: table.current.scrollWidth });
   }, []);
   const months = book.months.slice(-12).map((m) => ({ m, rows: new Map(rowsOf(book, m).map((r) => [r.unit.id, r])) }));
+  const now = kind === 'rent' && rentWaits(book, month) ? book.months.at(-2) : month;
   const units = rows.filter((r) => (kind === 'rent' ? r.um.rent > 0 || r.short : hasMeter(r)));
   if (!units.length) return <p className="muted">{kind === 'water' ? t('No unit has an in-house meter.') : t('No rent set')}</p>;
   return (
@@ -51,7 +52,7 @@ function Months({ kind }: { kind: 'rent' | 'water' }) {
           <tr>
             <th>{t('Unit')}</th>
             {months.map(({ m }) => (
-              <th key={m.id} data-now={m.id === month.id || undefined}>
+              <th key={m.id} data-now={m === now || undefined}>
                 {monthShort(m)}
               </th>
             ))}
@@ -68,7 +69,7 @@ function Months({ kind }: { kind: 'rent' | 'water' }) {
               {months.map(({ m, rows }) => {
                 const r = rows.get(unit.id);
                 return (
-                  <td key={m.id} data-now={m.id === month.id || undefined}>
+                  <td key={m.id} data-now={m === now || undefined}>
                     {r && (kind === 'rent' || r.um.water === 'billed') && <PaidCell row={r} month={m} kind={kind} />}
                     {r && kind === 'water' && hasMeter(r) && <small>{r.um.present === null ? t('Not read') : `${r.um.usage} ${t('cu.m')}`}</small>}
                   </td>

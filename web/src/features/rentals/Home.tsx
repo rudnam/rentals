@@ -10,6 +10,7 @@ import {
   paysRent,
   peso,
   round2,
+  rentWaits,
   rowsOf,
   shortDate,
   sum,
@@ -27,7 +28,8 @@ export function Home() {
   const task = nextTask(book, month, rows);
   // Money ahead isn't part of it: it would hide what others still owe.
   const got = (list: Row[], of: 'rent_charge' | 'water_charge') => sum(list, (r) => r.um[of].due - r.um[of].left);
-  const renters = rows.filter(paysRent);
+  // What came in for the rent also counts of who has left since.
+  const renters = [...(rentWaits(book, month) ? rowsOf(book, book.months.at(-2)!) : []), ...rows.filter((r) => r.rentOf.month === month)].filter(paysRent);
   const rentGot = got(renters, 'rent_charge');
   const unpaid = rows.filter((r) => r.rentLeft);
   const rentLeft = sum(unpaid, (r) => r.rentLeft);
@@ -181,7 +183,7 @@ function Buildings({ onProperty }: { onProperty: (id: number) => void }) {
               const left = sum(p.rows, (r) => r.rentLeft);
               const pay = p.rows.filter(paysRent).length;
               const stays = p.rows.every((r) => r.short);
-              const received = t('{amount} received', { amount: peso(sum(p.rows, (r) => r.um.rent_charge.paid)) });
+              const received = t('{amount} received', { amount: peso(sum(p.rows, (r) => r.rent.paid)) });
               return (
                 <button key={p.id} type="button" className={`tile ${left ? 'owes' : pay || stays ? '' : 'plain'}`} onClick={() => onProperty(p.id)}>
                   <strong>{p.name}</strong>
@@ -198,7 +200,7 @@ function Buildings({ onProperty }: { onProperty: (id: number) => void }) {
 
 function UnitTile({ row: r }: { row: Row }) {
   const { open, selected } = useDesk();
-  const c = r.um.rent_charge;
+  const c = r.rent;
   const [kind, text] = r.vacant
     ? ['vacant', t('Vacant')]
     : r.short

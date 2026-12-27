@@ -1,7 +1,7 @@
 // A made-up building for the help's pictures, and what the server would make
 // of the changes they show. Its ids are negative, so none are the owner's.
 import type { BookChange } from '../../api';
-import { dateOf, months, nextDates, round2, shortDate, sum, today, type Book, type Kind, type Month, type OverdueItem, type Payment, type UnitMonth } from './book';
+import { addMonth, dateOf, months, nextDates, round2, shortDate, sum, today, type Book, type Kind, type Month, type OverdueItem, type Payment, type UnitMonth } from './book';
 
 export interface Sample {
   book: Book;
@@ -26,14 +26,16 @@ function day(from: string, by: number) {
   d.setDate(d.getDate() + by);
   return dateOf(d);
 }
-function back(date: string) {
-  const d = new Date(date + 'T12:00');
-  d.setMonth(d.getMonth() - 1);
-  return dateOf(d);
+const back = (date: string) => addMonth(date, -1);
+/** Dates whose rent and water are both this month's, whatever day it is. */
+function thisMonth() {
+  const dates = nextDates();
+  const end = today();
+  return dates.ends_on.slice(0, 7) === end.slice(0, 7) ? dates : { starts_on: day(back(end), 1), ends_on: end, cut_off_on: day(end, 10) };
 }
 
 export function sample(): Sample {
-  const dates = nextDates();
+  const dates = thisMonth();
   const month = (id: number, starts_on: string, ends_on: string, cut_off_on: string, units: UnitMonth[]): Month => {
     const [y, m] = ends_on.split('-');
     return {

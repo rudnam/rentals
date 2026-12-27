@@ -92,7 +92,7 @@ export function PaidCell({ row: r, month, kind }: { row: Row; month: Month; kind
   const { book, ask, seePayments } = useDesk();
   const { code, id } = r.unit;
   const list = r.short ? (kind === 'rent' ? stayPayments(book, month, id) : []) : paidBy(book, month, r.um, kind);
-  const what = <When row={r} kind={kind} />;
+  const what = <When row={r} kind={kind} early={kind === 'rent' && r.rentOf.month !== month} />;
   const undated = !list.length && (kind === 'rent' ? r.um.rent_charge : r.um.water_charge).undated_id;
   if (!list.length && !undated) return what;
   const tap = () => {
@@ -108,11 +108,12 @@ export function PaidCell({ row: r, month, kind }: { row: Row; month: Month; kind
 }
 
 /** The date a month's charge was paid, or why there isn't one. */
-function When({ row: r, kind }: { row: Row; kind: Kind }) {
+function When({ row: r, kind, early }: { row: Row; kind: Kind; early: boolean }) {
   const c = kind === 'rent' ? r.um.rent_charge : r.um.water_charge;
   if (r.short) return kind === 'rent' && c.paid ? <>{peso(c.paid)}</> : <span className="muted">{t('None')}</span>;
   if (r.vacant) return c.paid_on ? <>{shortDate(c.paid_on)}</> : <span className="muted">{t('Vacant')}</span>;
   if (!c.due && !c.paid && !c.credit) return kind === 'water' && r.um.present === null ? null : <span className="muted">{t('None')}</span>;
+  if (early && c.left && !c.paid && !c.credit) return null;
   if (c.left) return <span className="due">{c.paid + c.credit ? t('Part paid') : t('Unpaid')}</span>;
   return <>{shortDate(c.paid_on) || t('Paid')}</>;
 }
