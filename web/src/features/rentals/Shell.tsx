@@ -1,5 +1,6 @@
 import { useRef, type CSSProperties, type HTMLAttributes, type ReactNode, type Ref } from 'react';
 import { t } from '../../i18n';
+import { useUnseen } from '../../updates';
 import { datesLabel, nextMonth } from './book';
 import { useDesk, type View } from './desk';
 import { MonthsDialog } from './dialogs';
@@ -39,6 +40,7 @@ interface Props {
 /** Everything around the book on screen: the owner's, and the help's sample. */
 export function Shell({ view, email, toast, hop, later, slide = '', style, edge, notices, settings, main, children }: Props) {
   const { book, month, current, shown, rows, selected, go, ask, help } = useDesk();
+  const unseen = useUnseen();
   const row = rows.find((r) => r.unit.id === selected);
   const next = nextMonth(book);
   return (
@@ -61,7 +63,7 @@ export function Shell({ view, email, toast, hop, later, slide = '', style, edge,
             <button type="button" className="round phone-only" aria-label={t('How to use')} aria-haspopup="dialog" onClick={help}>
               <Icon name="help" />
             </button>
-            <button type="button" className="round phone-only" aria-label={t('Settings')} onClick={() => go('settings')}>
+            <button type="button" className={unseen ? 'round phone-only has-new' : 'round phone-only'} aria-label={t('Settings')} onClick={() => go('settings')}>
               <Icon name="settings" />
             </button>
           </div>

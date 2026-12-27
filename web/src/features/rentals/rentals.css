@@ -376,6 +376,15 @@ li + li > .item.payment { border-top: 1px solid var(--border); }
 .first-month h2, .desk dialog h2 { margin-bottom: 10px; font-size: 1.4375rem; }
 .first-month h2 { font-size: 1.875rem; font-weight: 700; line-height: 1.25; }
 
+/* A dot while a note about the app is unread. */
+.has-new { position: relative; }
+.has-new::after { content: ''; width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--fresh); }
+.desk nav .has-new::after { margin-left: auto; }
+.desk .round.has-new::after { position: absolute; top: 9px; right: 9px; box-shadow: 0 0 0 2px var(--surface); }
+.whats-new li { position: relative; padding: 9px 0; line-height: 1.45; text-wrap: pretty; }
+.whats-new li + li { border-top: 1px solid var(--border); }
+.whats-new .fresh::before { content: ''; position: absolute; left: -14px; top: 17px; width: 7px; height: 7px; border-radius: 50%; background: var(--fresh); }
+
 /* ---- dialogs and the message at the bottom ---- */
 .desk dialog { width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 24px); padding: 24px; overflow: auto; border: 0; border-radius: 18px; background: var(--surface); color: var(--text); box-shadow: 0 20px 60px #0004; }
 .desk dialog[open]:not(:has(> .zoom)) { animation: rise 0.2s var(--ease); }

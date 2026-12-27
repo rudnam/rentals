@@ -1,5 +1,7 @@
 # verify: on every push and pull request, ./verify.sh, with the browser
 #   tests' screenshots kept as the e2e-results artifact.
+# update-note: on pull requests, whether the branch says what users are told
+#   about it, or that they needn't be (scripts/update_note.py).
 # android: on every push and pull request, the native Android app: its JVM
 #   tests, which also draw every screen (kept a week as the native-screenshots
 #   artifact), Android Lint, an unsigned release APK (R8 checked) kept a week
@@ -82,6 +84,19 @@ jobs:
             --title "Web screenshots" \
             --mode web \
             --root e2e/test-results
+
+  update-note:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the branch's commit messages
+      - run: python3 scripts/update_note_test.py
+      # HEAD is the pull request merged into its base, HEAD^1.
+      - run: python3 scripts/update_note.py HEAD^1
 
   # Signs in as the github-deploy IAM user (secrets AWS_ACCESS_KEY_ID and
   # AWS_SECRET_ACCESS_KEY), which can do nothing but assume the deploy role
