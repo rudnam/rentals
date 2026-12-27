@@ -4,6 +4,9 @@ const { test, expect, openSample } = require('./fixtures');
 const dots = (page) => page.locator('.has-new');
 const settings = (page) => page.locator('.month').getByRole('button', { name: 'Settings' });
 
+// Closing a dialog goes back in the history, which a reload would cut short.
+const closed = (page) => page.waitForFunction(() => !document.querySelector('dialog[open]') && !history.state?.dialog);
+
 test('a dot leads to what’s new, and goes once it’s read', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openSample(page); // a browser that used the app before there were notes
@@ -16,7 +19,7 @@ test('a dot leads to what’s new, and goes once it’s read', async ({ page }) 
   await expect(log.getByRole('heading', { level: 3 }).last()).toHaveText('Dec 24, 2026');
   await expect(log.locator('.fresh')).toHaveCount(await notes.count());
   await log.getByRole('button', { name: 'Close' }).click();
-  await expect(log).toBeHidden();
+  await closed(page);
   await expect(dots(page)).toHaveCount(0);
 
   await page.reload();
@@ -24,6 +27,7 @@ test('a dot leads to what’s new, and goes once it’s read', async ({ page }) 
   await expect(notes.first()).toBeVisible();
   await expect(log.locator('.fresh')).toHaveCount(0);
   await log.getByRole('button', { name: 'Close' }).click();
+  await closed(page);
 
   // A note added since is the only one marked.
   await page.evaluate(() => {
@@ -31,7 +35,7 @@ test('a dot leads to what’s new, and goes once it’s read', async ({ page }) 
     localStorage.setItem('rentals.updates', JSON.stringify(seen.slice(1)));
   });
   await page.reload();
-  await expect(dots(page).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'What’s new' })).toHaveClass(/has-new/);
   await page.getByRole('button', { name: 'What’s new' }).click();
   await expect(log.locator('.fresh')).toHaveCount(1);
 });
@@ -39,6 +43,7 @@ test('a dot leads to what’s new, and goes once it’s read', async ({ page }) 
 test('nothing is new to someone new', async ({ page }) => {
   await openSample(page, { howTo: true });
   await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await closed(page);
   await expect(dots(page)).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('heading', { name: /units still owe rent/, level: 1 })).toBeVisible();
