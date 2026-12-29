@@ -644,6 +644,76 @@ test('a tenant leaves and another moves in', async ({ page }) => {
   await expect(details(page)).toContainText('Previous tenant');
 });
 
+test('a vacant month shows the rent added for it later, and what a former tenant owed', async ({ page }) => {
+  await page.setViewportSize({ width: 344, height: 882 });
+  await openSample(page);
+  const dialog = page.getByRole('dialog');
+  const leave = async (code, owed) => {
+    await page.locator('.tile', { hasText: code }).click();
+    await details(page).getByRole('button', { name: 'Move tenant out' }).click();
+    await dialog.getByLabel('Rent still owed (₱)').fill(owed);
+    await dialog.getByLabel('Water still owed (₱)').fill('0');
+    await dialog.getByRole('button', { name: 'Mark as vacant' }).click();
+    await expect(details(page)).toContainText('Vacant since');
+    await page.getByRole('button', { name: 'Close details' }).click();
+  };
+  await leave('BA-1A', '0');
+  await leave('BA-2A', '1500');
+  await page.clock.setFixedTime(new Date('2027-01-02T09:00:00'));
+  await page.reload();
+  await expect(dates(page, 'January 2027')).toBeVisible();
+
+  const december = (code) => page.getByRole('row', { name: new RegExp(`^${code}`) }).getByRole('cell').nth(1);
+  const history = async () => {
+    await section(page, 'History');
+    await page.locator('.choice').getByRole('button', { name: 'Rent' }).click();
+  };
+  const pay = async (code, amount) => {
+    await section(page, 'Home');
+    await page.locator('.tile', { hasText: code }).click();
+    await details(page).getByRole('button', { name: "Record payment of rent for Dec '26" }).click();
+    await dialog.getByLabel('Amount (₱)').fill(amount);
+    await dialog.getByRole('button', { name: 'Save payment' }).click();
+    await expect(dialog).toBeHidden();
+    await page.getByRole('button', { name: 'Close details' }).click();
+    await history();
+  };
+  await history();
+  await expect(december('BA-1A')).toHaveText('Vacant');
+  await expect(december('BA-2A')).toHaveText('Unpaid');
+
+  // Someone lived there after all: December's rent goes in as an older debt.
+  await section(page, 'Home');
+  await page.locator('.tile', { hasText: 'BA-1A' }).click();
+  await details(page).getByRole('button', { name: 'Move in a tenant' }).click();
+  await dialog.getByRole('button', { name: 'Move in', exact: true }).click();
+  await details(page).getByRole('button', { name: 'Add an older debt' }).click();
+  await dialog.getByLabel('Month').selectOption("Dec '26");
+  await dialog.getByLabel('Amount (₱)').fill('5000');
+  await dialog.getByRole('button', { name: 'Add debt' }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole('button', { name: 'Close details' }).click();
+  await history();
+  await expect(december('BA-1A')).toHaveText('Unpaid');
+  await pay('BA-1A', '2000');
+  await expect(december('BA-1A')).toHaveText('Part paid');
+  await pay('BA-1A', '3000');
+  await expect(december('BA-1A')).toHaveText('Jan 2');
+  await pay('BA-2A', '1500');
+  await expect(december('BA-2A')).toHaveText('Jan 2');
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: test.info().outputPath('phone-vacant-month-paid.png') });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: test.info().outputPath('desktop-vacant-month-paid.png') });
+
+  // It opens the payment, to correct it.
+  await december('BA-2A').getByRole('button').click();
+  await dialog.getByLabel('Date paid').fill('2026-12-30');
+  await dialog.getByRole('button', { name: 'Save payment' }).click();
+  await expect(december('BA-2A')).toHaveText('Dec 30');
+});
+
 test('a tenant says when they leave, then does', async ({ page }) => {
   await page.setViewportSize({ width: 344, height: 882 });
   await openSample(page);
