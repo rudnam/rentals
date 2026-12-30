@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { t } from '../../i18n';
-import { full, paidBy, paidDay, paidFor, peso, received, shortDate, stayPayments, sum, type Kind, type Month, type Payment, type Row } from './book';
+import { full, paidBy, paidDay, paidFor, peso, received, rentPaid, shortDate, stayPayments, sum, type Kind, type Month, type Payment, type Row } from './book';
 import { useDesk } from './desk';
 import { DatePaidDialog, EditPaymentDialog } from './dialogs';
 import { Icon } from './ui';
@@ -87,12 +87,17 @@ export function AllPayments() {
   );
 }
 
-/** When a month's charge was paid, to tap for the payment, the list when there were several, or to add when it was. */
-export function PaidCell({ row: r, month, kind }: { row: Row; month: Month; kind: 'rent' | 'water' }) {
+/** When a month's charge was paid (or how much, with amount set), to tap for the payment, the list when there were several, or to add when it was. */
+export function PaidCell({ row: r, month, kind, amount }: { row: Row; month: Month; kind: 'rent' | 'water'; amount?: boolean }) {
   const { book, ask, seePayments } = useDesk();
   const { code, id } = r.unit;
   const list = r.short ? (kind === 'rent' ? stayPayments(book, month, id) : []) : paidBy(book, month, r.um, kind);
-  const what = r.vacant ? <VacantWhen row={r} month={month} kind={kind} list={list} /> : <When row={r} kind={kind} early={kind === 'rent' && r.rentOf.month !== month} />;
+  const paid = amount ? rentPaid(book, month, r) : 0;
+  const what = r.vacant ? (
+    <VacantWhen row={r} month={month} kind={kind} list={list} amount={amount} paid={paid} />
+  ) : (
+    <When row={r} kind={kind} early={kind === 'rent' && r.rentOf.month !== month} amount={amount} paid={paid} />
+  );
   const undated = !list.length && (kind === 'rent' ? r.um.rent_charge : r.um.water_charge).undated_id;
   if (!list.length && !undated) return what;
   const tap = () => {
@@ -107,22 +112,22 @@ export function PaidCell({ row: r, month, kind }: { row: Row; month: Month; kind
   );
 }
 
-/** The date a month's charge was paid, or why there isn't one. */
-function When({ row: r, kind, early }: { row: Row; kind: Kind; early: boolean }) {
+/** The date (or amount) a month's charge was paid, or why there isn't one. */
+function When({ row: r, kind, early, amount, paid }: { row: Row; kind: Kind; early: boolean; amount?: boolean; paid: number }) {
   const c = kind === 'rent' ? r.um.rent_charge : r.um.water_charge;
   if (r.short) return kind === 'rent' && c.paid ? <>{peso(c.paid)}</> : <span className="muted">{t('None')}</span>;
   if (!c.due && !c.paid && !c.credit) return kind === 'water' && r.um.present === null ? null : <span className="muted">{t('None')}</span>;
   if (early && c.left && !c.paid && !c.credit) return null;
-  if (c.left) return <span className="due">{c.paid + c.credit ? t('Part paid') : t('Unpaid')}</span>;
-  return <>{shortDate(c.paid_on) || t('Paid')}</>;
+  if (c.left) return <span className="due">{amount ? (paid ? peso(paid) : t('Unpaid')) : c.paid + c.credit ? t('Part paid') : t('Unpaid')}</span>;
+  return <>{amount ? peso(paid) : shortDate(c.paid_on) || t('Paid')}</>;
 }
 
 /** The same for a month nobody is billed for: what a tenant who left had paid or owes, or an older debt added for it. */
-function VacantWhen({ row: r, month, kind, list }: { row: Row; month: Month; kind: Kind; list: Payment[] }) {
+function VacantWhen({ row: r, month, kind, list, amount, paid }: { row: Row; month: Month; kind: Kind; list: Payment[]; amount?: boolean; paid: number }) {
   const { book } = useDesk();
   const last = list.at(-1);
   if (book.overdue.some((o) => o.unit_id === r.unit.id && o.kind === kind && o.month === month.name)) {
-    return <span className="due">{last ? t('Part paid') : t('Unpaid')}</span>;
+    return <span className="due">{amount ? (paid ? peso(paid) : t('Unpaid')) : last ? t('Part paid') : t('Unpaid')}</span>;
   }
-  return last ? <>{shortDate(last.paid_on)}</> : <span className="muted">{t('Vacant')}</span>;
+  return last ? <>{amount ? peso(paid) : shortDate(last.paid_on)}</> : <span className="muted">{t('Vacant')}</span>;
 }

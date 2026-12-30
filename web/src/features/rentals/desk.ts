@@ -15,7 +15,7 @@ export interface UnitsList {
   find: string;
 }
 
-export type HistoryTab = 'payments' | 'rent' | 'water' | 'changes';
+export type HistoryTab = 'payments' | 'rent' | 'amounts' | 'water' | 'changes';
 
 /** Where to go on the Water page: a unit's reading, or the first one that's empty. */
 export interface Entering {

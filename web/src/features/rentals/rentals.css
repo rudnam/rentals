@@ -302,6 +302,7 @@ li + li > .item.payment { border-top: 1px solid var(--border); }
 .history td .when:has(+ small) { min-height: 34px; padding-top: 6px; }
 .history td button:not(.when):hover { text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; }
 .history [data-now] { background: color-mix(in oklab, var(--bg), var(--accent) 8%); }
+.history tfoot td { border-top: 2px solid var(--border); font-weight: 650; }
 
 /* ---- Slips: black on white, as they print ---- */
 .slip-size { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 20px; }
@@ -503,6 +504,7 @@ form > :is(.fields, .hint) + .picks { margin-top: 20px; }
   .desk .round.phone-only { display: grid !important; }
   .choice button { flex: 1; padding: 0 4px; font-size: 0.9375rem; }
   .choice.four button { font-size: 0.875rem; line-height: 1.25; white-space: normal; }
+  .choice.five button { flex: 1 1 auto; padding: 0 3px; font-size: 0.8125rem; line-height: 1.2; white-space: normal; }
   .tools select, .find { flex: 1 1 40%; min-width: 0; max-width: none; }
   .history { scroll-snap-type: x proximity; scroll-padding-left: 88px; }
   .history th:not(:first-child) { scroll-snap-align: start; }
@@ -542,6 +544,7 @@ form > :is(.fields, .hint) + .picks { margin-top: 20px; }
 /* A folding phone, closed. */
 @media (max-width: 380px) {
   .choice button { padding: 0 2px; font-size: 0.875rem; }
+  .choice.five button { padding: 0 2px; font-size: 0.75rem; }
   .desk dialog { padding: 18px 16px; }
   /* Half of it cuts off a date. */
   .fields:has([name='leaving_on']) label:has([type='date']) { grid-column: 1 / -1; }
