@@ -298,6 +298,16 @@ export function chargePayments(book: Book, month: Month, um: UnitMonth, kind: Ki
   );
 }
 
+/** How much rent was paid for a unit's month, counting late payments and credit without double-counting advances. */
+export function rentPaid(book: Book, month: Month, r: Row): number {
+  if (r.short) return r.um.rent_charge.paid;
+  if (r.vacant) return sum(chargePayments(book, month, r.um, 'rent'), (p) => p.amount);
+  const c = r.um.rent_charge;
+  if (!c.due && !c.paid && !c.credit) return 0;
+  if (c.due > 0) return Math.max(0, round2(c.due - c.left));
+  return round2(c.paid + c.credit);
+}
+
 /** What paid a month's rent or water, or paid too much for an earlier one and so covered it. */
 export function paidBy(book: Book, month: Month, um: UnitMonth, kind: 'rent' | 'water') {
   const list = chargePayments(book, month, um, kind);

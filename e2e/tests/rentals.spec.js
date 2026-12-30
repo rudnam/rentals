@@ -1455,3 +1455,37 @@ test('an admin opens the records from their own account', async ({ page, browser
   await expect(helper.getByRole('heading', { name: 'Bring in your spreadsheet' })).toBeVisible();
   await other.close();
 });
+
+test('History Amounts tab shows rent paid per unit and totals per month', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-08T09:00:00'));
+  await openSample(page);
+  await section(page, 'History');
+  await page.locator('.choice').getByRole('button', { name: 'Amounts', exact: true }).click();
+  const table = page.locator('.history table');
+  await expect(table.locator('tfoot td').first()).toHaveText('Total');
+
+  // Every month column total in tfoot equals the sum of the peso amounts shown in that column.
+  const totals = await table.evaluate((el) => {
+    const bodyRows = [...el.querySelectorAll('tbody tr')];
+    const footCells = [...el.querySelectorAll('tfoot td')].slice(1);
+    const parse = (s) => {
+      const m = s.match(/₱([\d,]+(?:\.\d+)?)/);
+      return m ? Number(m[1].replace(/,/g, '')) : 0;
+    };
+    return footCells.map((cell, i) => ({
+      shown: parse(cell.textContent ?? ''),
+      summed: Math.round(bodyRows.reduce((s, r) => s + parse(r.querySelectorAll('td')[i + 1]?.textContent ?? ''), 0) * 100) / 100,
+    }));
+  });
+  expect(totals.length).toBeGreaterThan(0);
+  for (const { shown, summed } of totals) {
+    expect(shown).toBe(summed);
+    expect(shown).toBeGreaterThan(0);
+  }
+
+  // Tapping a paid amount cell opens its payment dialog, just like on the Rent tab.
+  await table.locator('tbody button.when').first().click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await page.screenshot({ path: test.info().outputPath('desktop-history-amounts.png'), fullPage: true });
+});

@@ -380,6 +380,8 @@ export const fil = {
   'Old meter’s usage': 'Konsumo sa lumang metro',
   Usage: 'Konsumo',
   Amount: 'Halaga',
+  Amounts: 'Halaga',
+  Total: 'Kabuuan',
   // History and slips
   'No payments from a unit with that name.': 'Walang bayad mula sa unit na may ganyang pangalan.',
   Older: 'Mas luma',
