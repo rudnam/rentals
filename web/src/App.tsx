@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError, bookSoon, errorMessage, openAccount, type Access, type Me, type Owner } from './api';
+import { clearOfflineData, isNetworkError, loadSession, saveSession } from './offline';
 import { AuthForm } from './components/AuthForm';
 import { ResetPasswordForm } from './components/ResetPasswordForm';
 import { RentalsPage } from './features/rentals/RentalsPage';
@@ -43,17 +44,33 @@ export function App() {
   useEffect(() => {
     if (guess.get()) bookSoon();
     else api.authOptions().catch(() => {});
-    api
-      .me()
-      // e.g. "Your email address is confirmed", after opening the emailed link.
-      .then((me) => setSession({ status: 'signed-in', me, notice: initialNotice }))
-      .catch((err) => {
-        if (!(err instanceof ApiError && err.status === 401)) {
+    const check = () =>
+      api
+        .me()
+        // e.g. "Your email address is confirmed", after opening the emailed link.
+        .then((me) => {
+          void saveSession(me);
+          setSession({ status: 'signed-in', me, notice: initialNotice });
+        })
+        .catch(async (err) => {
+          if (err instanceof ApiError && err.status === 401) {
+            await clearOfflineData(true);
+            setSession({ status: 'signed-out', notice: initialNotice });
+            return;
+          }
+          if (isNetworkError(err)) {
+            const cached = await loadSession();
+            if (cached) {
+              setSession({ status: 'signed-in', me: cached, notice: initialNotice });
+              return;
+            }
+          }
           setSession({ status: 'error', message: errorMessage(err) });
-          return;
-        }
-        setSession({ status: 'signed-out', notice: initialNotice });
-      });
+        });
+    void check();
+    const back = () => void check();
+    window.addEventListener('online', back);
+    return () => window.removeEventListener('online', back);
   }, []);
 
   useEffect(() => {
@@ -84,7 +101,12 @@ export function App() {
   }
 
   async function signOut() {
-    await api.signOut();
+    try {
+      await api.signOut();
+    } catch (err) {
+      if (!isNetworkError(err)) throw err;
+    }
+    await clearOfflineData();
     replaceRoute('home');
     setSession({ status: 'signed-out' });
   }

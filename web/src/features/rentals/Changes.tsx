@@ -3,6 +3,7 @@ import { api, errorMessage } from '../../api';
 import type { Change, ChangeField } from '../../gen/rentals';
 import { t, tn, type Key } from '../../i18n';
 import { language } from '../../language';
+import { isNetworkError, loadChanges, saveChanges } from '../../offline';
 import { dateOf, kindName, peso, shortDate, today, type Kind } from './book';
 import { useDesk } from './desk';
 import { Icon } from './ui';
@@ -22,10 +23,24 @@ export function Changes({ email }: { email: string }) {
     api.changes(after.at(-1)?.id, find.trim()).then(
       (part) => {
         if (n !== asked.current) return;
-        setList([...after, ...part.changes]);
+        const merged = [...after, ...part.changes];
+        setList(merged);
         setMore(part.more);
+        if (!after.length && !find.trim()) void saveChanges(null, part);
       },
-      (err) => n === asked.current && setError(errorMessage(err)),
+      async (err) => {
+        if (n !== asked.current) return;
+        if (isNetworkError(err) && !after.length) {
+          const cached = await loadChanges(null);
+          if (cached && n === asked.current) {
+            const q = find.trim().toLowerCase();
+            setList(q ? cached.changes.filter((c) => c.unit.toLowerCase().includes(q)) : cached.changes);
+            setMore(false);
+            return;
+          }
+        }
+        setError(errorMessage(err));
+      },
     );
   }
   // Again after an undo at the bottom, or another change.

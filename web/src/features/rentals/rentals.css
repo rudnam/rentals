@@ -303,6 +303,10 @@ li + li > .item.payment { border-top: 1px solid var(--border); }
 .history td button:not(.when):hover { text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; }
 .history [data-now] { background: color-mix(in oklab, var(--bg), var(--accent) 8%); }
 .history tfoot td { border-top: 2px solid var(--border); font-weight: 650; }
+.offline-bar.warn { border-color: var(--danger); }
+.pending-list { margin: 12px 0 18px !important; }
+.pending-list li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.pending-list small { display: block; font-size: 0.875rem; }
 
 /* ---- Slips: black on white, as they print ---- */
 .slip-size { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 20px; }

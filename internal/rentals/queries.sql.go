@@ -11,6 +11,26 @@ import (
 	"time"
 )
 
+const claimIdempotencyKey = `-- name: ClaimIdempotencyKey :execrows
+INSERT INTO idempotency_keys (user_id, key, created_at)
+VALUES (?1, ?2, ?3)
+ON CONFLICT (user_id, key) DO NOTHING
+`
+
+type ClaimIdempotencyKeyParams struct {
+	UserID    int64
+	Key       string
+	CreatedAt string
+}
+
+func (q *Queries) ClaimIdempotencyKey(ctx context.Context, arg ClaimIdempotencyKeyParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimIdempotencyKey, arg.UserID, arg.Key, arg.CreatedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const createChange = `-- name: CreateChange :exec
 
 INSERT INTO changes (user_id, made_at, made_by, what, action, unit, name, fields)

@@ -62,8 +62,31 @@ type change struct {
 // Change makes one change in a transaction, saves what it changed and who made
 // it (an email address) in the history, and returns the book after it.
 func (s *Store) Change(ctx context.Context, userID int64, by string, fn func(c *change) error) (Book, error) {
+	return s.ChangeIdempotent(ctx, userID, by, "", fn)
+}
+
+// ChangeIdempotent is Change with an optional Idempotency-Key: if the same user
+// already committed this key, fn is skipped and the current book is returned.
+func (s *Store) ChangeIdempotent(ctx context.Context, userID int64, by, key string, fn func(c *change) error) (Book, error) {
 	var out Book
 	err := s.inTx(ctx, func(q *Queries) error {
+		if key != "" {
+			n, err := q.ClaimIdempotencyKey(ctx, ClaimIdempotencyKeyParams{
+				UserID:    userID,
+				Key:       key,
+				CreatedAt: db.Now().Format(time.RFC3339),
+			})
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				b, err := loadBook(ctx, q, userID)
+				if err == nil {
+					out = b.Book
+				}
+				return err
+			}
+		}
 		b, err := loadBook(ctx, q, userID)
 		if err != nil {
 			return err
