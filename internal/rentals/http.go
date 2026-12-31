@@ -141,7 +141,11 @@ func write[T any](h *Handler, fn func(c *change, id int64, in T) error) httpx.Ha
 				return err
 			}
 		}
-		b, err := h.store.Change(r.Context(), account.UserFrom(r).ID, account.SignedIn(r).Email, func(c *change) error { return fn(c, id, in) })
+		key := r.Header.Get("Idempotency-Key")
+		if len(key) > 128 {
+			return httpx.Errorf(http.StatusBadRequest, "Idempotency-Key is too long.")
+		}
+		b, err := h.store.ChangeIdempotent(r.Context(), account.UserFrom(r).ID, account.SignedIn(r).Email, key, func(c *change) error { return fn(c, id, in) })
 		if err != nil {
 			return err
 		}

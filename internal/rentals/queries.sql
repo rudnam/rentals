@@ -211,3 +211,8 @@ FROM changes
 WHERE user_id = sqlc.arg(user_id) AND id < sqlc.arg(before) AND LOWER(unit) LIKE sqlc.arg(unit)
 ORDER BY id DESC
 LIMIT sqlc.arg(most);
+
+-- name: ClaimIdempotencyKey :execrows
+INSERT INTO idempotency_keys (user_id, key, created_at)
+VALUES (sqlc.arg(user_id), sqlc.arg(key), sqlc.arg(created_at))
+ON CONFLICT (user_id, key) DO NOTHING;

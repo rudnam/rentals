@@ -1,12 +1,25 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type TouchEvent } from 'react';
-import { api, errorMessage, type BookChange } from '../../api';
-import { t } from '../../i18n';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type TouchEvent } from 'react';
+import { api, ApiError, errorMessage, type BookChange } from '../../api';
+import { t, tn } from '../../i18n';
+import {
+  enqueueChange,
+  isNetworkError,
+  listQueue,
+  loadBook,
+  newKey,
+  removeQueueItem,
+  rewriteQueueId,
+  saveBook,
+  updateQueueItem,
+  type QueuedChange,
+} from '../../offline';
 import { navigate, useRoute } from '../../router';
 import { datesLabel, monthFor, nextDates, nextMonth, rowsOf, shownMonths, startsItself, unclosed, type Book } from './book';
 import { DeskContext, useDesk, type Desk, type HistoryTab, type UnitsList, type View } from './desk';
 import { ImportSheet } from './Import';
 import { DateFields, StartMonthDialog, undoMonth } from './dialogs';
 import { firstVisit, HowTo } from './HowTo';
+import { applyLocal, findCreatedId } from './localBook';
 import './rentals.css';
 import { Settings, type Account } from './Settings';
 import { SidebarEdge, useSidebar } from './SidebarEdge';
@@ -32,6 +45,16 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
   const [sidebar, setSidebar] = useSidebar();
   const route = useRoute();
   const main = useRef<HTMLElement>(null);
+  const accountId = account.owner?.id ?? null;
+  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  const [pending, setPending] = useState<QueuedChange[]>([]);
+  const [syncing, setSyncing] = useState(false);
+  const pendingRef = useRef<QueuedChange[]>([]);
+  const syncingRef = useRef(false);
+  const setQueue = useCallback((items: QueuedChange[]) => {
+    pendingRef.current = items;
+    setPending(items);
+  }, []);
 
   // One request at a time, so an earlier answer never replaces a later one.
   const now = useRef<Book | null>(null);
@@ -53,36 +76,145 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
   function welcome(b: Book) {
     if (b.units.length && firstVisit()) setDialog(<HowTo view="home" />);
   }
-  const load = useRef(() => {
+
+  /** Replays queued offline changes in FIFO order, remapping temporary IDs. */
+  const sync = useCallback(
+    async (retryFailed = false) => {
+      if (syncingRef.current || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+      const initial = await listQueue(accountId);
+      setQueue(initial);
+      const runnable = initial.filter((x) => x.status === 'pending' || retryFailed);
+      if (!runnable.length) return;
+
+      syncingRef.current = true;
+      setSyncing(true);
+      let serverBook: Book | null = null;
+      let syncedAny = false;
+      try {
+        // Fetch authoritative server book before replaying so temp-ID diffs are exact.
+        serverBook = await api.book();
+        setOnline(true);
+
+        for (const item of runnable) {
+          // Re-read in case an earlier iteration remapped a temp ID in this item.
+          const freshList = await listQueue(accountId);
+          const current = freshList.find((x) => x.id === item.id);
+          if (!current) continue;
+          try {
+            const beforeBook = serverBook;
+            const afterBook = await api.changeBook(current.change, current.key, accountId);
+            if (current.temp) {
+              const realId = findCreatedId(current.temp.kind, beforeBook, afterBook);
+              if (realId !== null) await rewriteQueueId(accountId, current.temp.kind, current.temp.id, realId);
+            }
+            if (current.id !== undefined) await removeQueueItem(current.id);
+            serverBook = afterBook;
+            syncedAny = true;
+            setQueue(await listQueue(accountId));
+          } catch (err) {
+            if (isNetworkError(err)) {
+              setOnline(false);
+              break;
+            }
+            if (err instanceof ApiError && err.status === 401) break;
+            await updateQueueItem({ ...current, status: 'failed', error: errorMessage(err) });
+            setQueue(await listQueue(accountId));
+          }
+        }
+
+        const rest = await listQueue(accountId);
+        setQueue(rest);
+        if (serverBook) {
+          let finalBook = serverBook;
+          for (const rem of rest) finalBook = applyLocal(finalBook, rem.change).book;
+          now.current = finalBook;
+          setBook(finalBook);
+          void saveBook(accountId, finalBook);
+          if (syncedAny && !rest.length) {
+            setToast({ text: t('All changes synced') });
+          }
+        }
+      } catch (err) {
+        if (isNetworkError(err)) setOnline(false);
+      } finally {
+        syncingRef.current = false;
+        setSyncing(false);
+      }
+    },
+    [accountId, setQueue],
+  );
+
+  const load = useCallback(async () => {
+    const queued = await listQueue(accountId);
+    setQueue(queued);
+    if (queued.length) {
+      await sync(false);
+      return;
+    }
     const first = !now.current;
     enqueue(() => api.book()).then(
       (b) => {
+        setOnline(true);
         setFailed('');
+        void saveBook(accountId, b);
         if (first) welcome(b);
       },
-      (err) => setFailed(errorMessage(err)),
+      (err) => {
+        if (isNetworkError(err)) {
+          setOnline(false);
+          if (now.current) return;
+        }
+        setFailed(errorMessage(err));
+      },
     );
-  }).current;
+  }, [accountId, enqueue, setQueue, sync]);
+
   useEffect(() => {
-    load();
-    // Pick up what another device changed.
-    const back = () => document.visibilityState === 'visible' && load();
+    let alive = true;
+    (async () => {
+      const [cached, queued] = await Promise.all([loadBook(accountId), listQueue(accountId)]);
+      if (!alive) return;
+      setQueue(queued);
+      if (cached?.book && !now.current) {
+        now.current = cached.book;
+        setBook(cached.book);
+      }
+      void load();
+    })();
+    // Pick up what another device changed, or sync when back online.
+    const back = () => document.visibilityState === 'visible' && void load();
+    const wentOnline = () => {
+      setOnline(true);
+      void load();
+    };
+    const wentOffline = () => setOnline(false);
     document.addEventListener('visibilitychange', back);
-    return () => document.removeEventListener('visibilitychange', back);
-  }, [load]);
+    window.addEventListener('online', wentOnline);
+    window.addEventListener('offline', wentOffline);
+    return () => {
+      alive = false;
+      document.removeEventListener('visibilitychange', back);
+      window.removeEventListener('online', wentOnline);
+      window.removeEventListener('offline', wentOffline);
+    };
+  }, [accountId, load, setQueue]);
 
   // A new month starts by itself on its first day. A refusal means another
   // device was first, whose month the next load brings.
   const tried = useRef('');
   useEffect(() => {
+    if (!online || pending.length) return;
     const dates = book && !dialog ? startsItself(book) : undefined;
     if (!dates || tried.current === dates.starts_on) return;
     tried.current = dates.starts_on;
     enqueue(() => api.changeBook(['POST', '/months', dates])).then(
-      () => setToast((shown) => shown ?? { text: t('{dates} started', { dates: datesLabel(dates) }) }),
+      (b) => {
+        void saveBook(accountId, b);
+        setToast((shown) => shown ?? { text: t('{dates} started', { dates: datesLabel(dates) }) });
+      },
       () => {},
     );
-  }, [book, dialog, enqueue]);
+  }, [accountId, book, dialog, enqueue, online, pending.length]);
 
   useEffect(() => {
     if (!toast) return;
@@ -161,15 +293,49 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
   const save: Desk['save'] = async (change, done, undo) => {
     let before = book;
     setSaving((n) => n + 1);
-    const after = await enqueue((b) => {
+    const key = newKey();
+    const applyOffline = async (b: Book, c: BookChange) => {
+      const local = applyLocal(b, c);
+      await enqueueChange({
+        key,
+        accountId,
+        change: c,
+        label: local.label,
+        temp: local.temp,
+        createdAt: Date.now(),
+        status: 'pending',
+      });
+      await saveBook(accountId, local.book);
+      setQueue(await listQueue(accountId));
+      return local.book;
+    };
+    const after = await enqueue(async (b) => {
       before = b!;
-      return api.changeBook(typeof change === 'function' ? change(b!) : change);
+      const c = typeof change === 'function' ? change(b!) : change;
+      if ((typeof navigator !== 'undefined' && !navigator.onLine) || pendingRef.current.length > 0) {
+        const next = await applyOffline(b!, c);
+        if (typeof navigator === 'undefined' || navigator.onLine) void sync(false);
+        return next;
+      }
+      try {
+        const res = await api.changeBook(c, key, accountId);
+        setOnline(true);
+        void saveBook(accountId, res);
+        return res;
+      } catch (err) {
+        if (isNetworkError(err)) {
+          setOnline(false);
+          return applyOffline(b!, c);
+        }
+        throw err;
+      }
     }).finally(() => setSaving((n) => n - 1));
     if (done) setToast({ text: done, undo: undo && (() => void takeBack(undo(before, after))) });
     return after;
   };
   const replace: Desk['replace'] = async (request, done) => {
     const after = await enqueue(request);
+    void saveBook(accountId, after);
     chosen.current = false;
     setMonthId(null);
     setToast({ text: done(after) });
@@ -179,7 +345,7 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
   async function takeBack(changes: BookChange[]) {
     setToast(null);
     try {
-      for (const c of changes) await enqueue(() => api.changeBook(c));
+      for (const c of changes) await save(c);
     } catch (err) {
       fail(err);
     }
@@ -262,10 +428,54 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
     replace,
   };
 
+  async function discardPending(id: number) {
+    await removeQueueItem(id);
+    const rest = await listQueue(accountId);
+    setQueue(rest);
+    if (!rest.length && online) void load();
+  }
+
+  const failedCount = pending.filter((x) => x.status === 'failed').length;
+  const offlineBanner = (!online || pending.length > 0) && (
+    <div className={`notice row offline-bar${failedCount ? ' warn' : ''}`} role="status">
+      <span className="grow">
+        {failedCount
+          ? tn(failedCount, '{n} change couldn’t sync.', '{n} changes couldn’t sync.')
+          : syncing
+            ? t('Syncing changes…')
+            : !online && pending.length
+              ? t('Offline — {what} waiting for signal.', { what: tn(pending.length, '{n} change', '{n} changes') })
+              : !online
+                ? t('Offline — showing saved records. Changes will sync once you’re back online.')
+                : tn(pending.length, '{n} change waiting to sync.', '{n} changes waiting to sync.')}
+      </span>
+      {pending.length > 0 && (
+        <button
+          type="button"
+          className="secondary"
+          onClick={() =>
+            setDialog(
+              <PendingDialog
+                items={pending}
+                online={online}
+                syncing={syncing}
+                onSync={() => void sync(true)}
+                onDiscard={discardPending}
+                onClose={() => setDialog(null)}
+              />,
+            )
+          }
+        >
+          {t('Review')} ({pending.length})
+        </button>
+      )}
+    </div>
+  );
+
   if (!month) {
     return (
       <DeskContext value={desk}>
-        <FirstMonth account={account} notices={<>{notices}{reminder}</>} />
+        <FirstMonth account={account} notices={<>{offlineBanner}{notices}{reminder}</>} />
       </DeskContext>
     );
   }
@@ -283,6 +493,7 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
         main={{ ref: main, ...swipe(hop, view !== 'settings') }}
         notices={
           <div className="notices no-print">
+            {offlineBanner}
             {notices}
             {['home', 'settings'].includes(view) && reminder}
           </div>
@@ -293,6 +504,62 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
         {dialog && <Modal onClose={() => setDialog(null)}>{dialog}</Modal>}
       </Shell>
     </DeskContext>
+  );
+}
+
+/** Lists offline changes waiting to sync (or rejected by the server). */
+function PendingDialog(props: {
+  items: QueuedChange[];
+  online: boolean;
+  syncing: boolean;
+  onSync: () => void;
+  onDiscard: (id: number) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [list, setList] = useState(props.items);
+  async function drop(id: number) {
+    await props.onDiscard(id);
+    const next = list.filter((x) => x.id !== id);
+    setList(next);
+    if (!next.length) props.onClose();
+  }
+  return (
+    <div className="pending-dialog">
+      <h2 id="dialog-title">{t('Pending changes')}</h2>
+      <ul className="pending-list">
+        {list.map((item) => (
+          <li key={item.id ?? item.key}>
+            <div className="grow">
+              <strong>{item.label}</strong>
+              <small className={item.status === 'failed' ? 'error' : 'muted'}>
+                {item.status === 'failed' ? item.error || t('Couldn’t sync') : t('Waiting for signal')}
+              </small>
+            </div>
+            {item.id !== undefined && (
+              <button type="button" className="text warn" onClick={() => void drop(item.id!)}>
+                {t('Discard')}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      <div className="dialog-buttons">
+        <button
+          type="button"
+          className="btn main"
+          disabled={!props.online || props.syncing}
+          onClick={() => {
+            props.onSync();
+            props.onClose();
+          }}
+        >
+          {t('Sync now')}
+        </button>
+        <button type="button" className="btn" onClick={props.onClose}>
+          {t('Close')}
+        </button>
+      </div>
+    </div>
   );
 }
 

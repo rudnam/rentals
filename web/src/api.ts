@@ -25,7 +25,7 @@ export function openAccount(id: number | null) {
   owner = id;
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
   const file = body instanceof Blob;
   const sent = fetch(path, {
     method,
@@ -33,6 +33,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       'Accept-Language': language(),
       ...(body === undefined ? {} : { 'Content-Type': file ? 'application/octet-stream' : 'application/json' }),
       ...(owner !== null && path.startsWith('/api/rentals') ? { 'X-Account': String(owner) } : {}),
+      ...headers,
     },
     body: file ? body : body === undefined ? undefined : JSON.stringify(body),
   });
@@ -81,7 +82,11 @@ export const api = {
     return early ?? request<Book>('GET', '/api/rentals/book');
   },
   /** Every change to the book answers with the whole book after it. */
-  changeBook: ([method, path, input]: BookChange) => request<Book>(method, `/api/rentals${path}`, input),
+  changeBook: ([method, path, input]: BookChange, idempotencyKey?: string, accountId?: number | null) =>
+    request<Book>(method, `/api/rentals${path}`, input, {
+      ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+      ...(accountId !== undefined ? (accountId === null ? {} : { 'X-Account': String(accountId) }) : {}),
+    }),
   /** The history of changes: older than an entry, and for units whose name has the text. */
   changes: (before = 0, unit = '') => request<Changes>('GET', `/api/rentals/changes?before=${before}&unit=${encodeURIComponent(unit)}`),
   exportLink: () => `/api/rentals/export${owner === null ? '' : `?account=${owner}`}`,
