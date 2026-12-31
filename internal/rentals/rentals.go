@@ -1031,7 +1031,11 @@ func recordPayment(c *change, _ int64, in PaymentInput) error {
 	}
 	if um := c.book.unitMonth(in.UnitID); um != nil && um.ShortStays && in.OverdueID == nil &&
 		!slices.ContainsFunc(in.Items, func(x PaymentItem) bool { return x.OverdueID != nil }) {
-		return c.addPayment(in, c.stayMonth(in.UnitID, in.PaidOn), share{PaymentItem{Kind: kindRent}, nil, in.Amount})
+		month, err := c.stayMonth(in.UnitID, in.PaidOn)
+		if err != nil {
+			return err
+		}
+		return c.addPayment(in, month, share{PaymentItem{Kind: kindRent}, nil, in.Amount})
 	}
 	items := in.Items
 	if len(items) == 0 && in.Next == nil {
@@ -1124,11 +1128,23 @@ func putBackPayment(c *change, in PaymentInput) error {
 
 // stayMonth is the month a short stay's payment counts in: the calendar month
 // of its date, as for all rent, or the latest when the unit wasn't for short stays then.
-func (c *change) stayMonth(unitID int64, paidOn string) int64 {
-	if id, ok := c.book.stayMonth(unitID, paidOn); ok {
-		return id
+// If the unit wasn't in that month yet, a short-stays row is added for it.
+func (c *change) stayMonth(unitID int64, paidOn string) (int64, error) {
+	id, ok := c.book.stayMonth(unitID, paidOn)
+	if !ok {
+		return c.book.latest().ID, nil
 	}
-	return c.book.latest().ID
+	key := [2]int64{id, unitID}
+	if row, exists := c.book.monthRows[key]; !exists || row.ID == 0 {
+		water := c.book.unitRows[unitID].Water
+		if err := c.CreateUnitMonth(c.ctx, CreateUnitMonthParams{
+			UserID: c.user, PeriodID: id, UnitID: unitID, Water: water, ShortStays: 1,
+		}); err != nil {
+			return 0, err
+		}
+		c.book.monthRows[key] = ListUnitMonthsRow{ID: 1, PeriodID: id, UnitID: unitID, Water: water, ShortStays: 1}
+	}
+	return id, nil
 }
 
 func isDeposit(x PaymentItem) bool { return x.OverdueID == nil && x.Kind == kindDeposit }
@@ -1293,8 +1309,12 @@ func editPayment(c *change, id int64, in PaymentInput) error {
 			}
 		}
 		month := p.MonthID
-		if p.TenancyID == nil && p.OverdueID == nil && in.PaidOn != p.PaidOn && c.book.monthRows[[2]int64{month, p.UnitID}].ShortStays != 0 {
-			month = c.stayMonth(p.UnitID, in.PaidOn)
+		if row := c.book.monthRows[[2]int64{month, p.UnitID}]; p.TenancyID == nil && p.OverdueID == nil && row.ShortStays != 0 && (in.PaidOn != p.PaidOn || row.ID == 0) {
+			var err error
+			month, err = c.stayMonth(p.UnitID, in.PaidOn)
+			if err != nil {
+				return err
+			}
 		}
 		if err := c.UpdatePayment(c.ctx, UpdatePaymentParams{ID: p.ID, UserID: c.user, PeriodID: month, Amount: amount, PaidOn: in.PaidOn, Note: in.Note}); err != nil {
 			return err

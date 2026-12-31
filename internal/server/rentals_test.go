@@ -840,3 +840,42 @@ func TestShortStays(t *testing.T) {
 	in.ShortStays = &yes
 	l.refused(400, "PUT", fmt.Sprintf("/units/%d", id), in)
 }
+
+// A short-stays unit added in a later month still places payments by their date
+// in earlier months, creating the missing month rows as needed.
+func TestShortStaysEarlierMonth(t *testing.T) {
+	ts, conn := newTestServerDB(t)
+	l := newLandlord(t, newClient(t, ts), "stays-earlier@example.com")
+	l.ok("POST", "/months", january)
+	yes := true
+	in := rentals.UnitInput{Code: "Ph502", PropertyID: l.b.Properties[0].ID, Water: "own", ShortStays: &yes}
+	l.ok("POST", "/units", in)
+	id := l.b.Units[0].ID
+
+	// Recording a December payment creates Ph502's December row instead of falling back to January.
+	l.ok("POST", "/payments", rentals.PaymentInput{UnitID: id, Kind: "rent", Amount: 5000, PaidOn: "2026-12-20"})
+	eq(t, "December", l.unit(l.b.Months[0], id).RentCharge.Paid, 5000.0)
+	eq(t, "January", l.unit(l.month(), id).RentCharge.Paid, 0.0)
+
+	// Editing a January payment to a December date moves it to December.
+	l.ok("POST", "/payments", rentals.PaymentInput{UnitID: id, Kind: "rent", Amount: 3000, PaidOn: "2027-01-05"})
+	eq(t, "January after pay", l.unit(l.month(), id).RentCharge.Paid, 3000.0)
+	p := l.b.Payments[len(l.b.Payments)-1]
+	l.ok("PUT", fmt.Sprintf("/payments/%d", p.ID), rentals.PaymentInput{Amount: 3000, PaidOn: "2026-12-28"})
+	eq(t, "December after edit", l.unit(l.b.Months[0], id).RentCharge.Paid, 8000.0)
+	eq(t, "January after edit", l.unit(l.month(), id).RentCharge.Paid, 0.0)
+
+	// Even an existing payment stored in January with a December date is shown
+	// in December when the unit had no December row yet.
+	in.Code = "Ph503"
+	l.ok("POST", "/units", in)
+	id2 := l.b.Units[1].ID
+	l.ok("POST", "/payments", rentals.PaymentInput{UnitID: id2, Kind: "rent", Amount: 4200, PaidOn: "2027-01-10"})
+	p2 := l.b.Payments[len(l.b.Payments)-1]
+	if _, err := conn.Exec(`UPDATE payments SET paid_on = '2026-12-15' WHERE id = ?`, p2.ID); err != nil {
+		t.Fatal(err)
+	}
+	l.ok("GET", "/book", nil)
+	eq(t, "Ph503 placed in December", l.unit(l.b.Months[0], id2).RentCharge.Paid, 4200.0)
+	eq(t, "Ph503 not in January", l.unit(l.month(), id2).RentCharge.Paid, 0.0)
+}

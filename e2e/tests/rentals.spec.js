@@ -930,6 +930,42 @@ test('a unit for short stays only keeps what comes in', async ({ page }) => {
   await section(page, 'Units');
   await expect(page.locator('.unit-row', { hasText: 'Suite' })).toContainText('₱0 received');
   await expect(page.locator('.unit-row', { hasText: 'Suite' })).toContainText('None');
+
+  // A short-stays unit added in January still places a December payment in December,
+  // and past months allow adding short-stay payments directly.
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Add unit', exact: true }).click();
+  await dialog.getByLabel('Unit name').fill('Ph502');
+  await dialog.getByLabel('Property').selectOption({ label: 'Shop' });
+  await dialog.getByRole('button', { name: 'Short stays' }).click();
+  await dialog.getByRole('button', { name: 'Add unit' }).click();
+
+  await section(page, 'Units');
+  await unit(page, 'Ph502');
+  await details(page).getByRole('button', { name: 'Add payment' }).click();
+  await dialog.getByLabel('Amount (₱)').fill('5000');
+  await dialog.getByLabel('Date paid').fill('2026-12-20');
+  await dialog.getByRole('button', { name: 'Save payment' }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole('button', { name: 'Close details' }).click();
+
+  // Switch to December and add a payment from the past month's unit details.
+  await page.getByRole('button', { name: 'Previous month' }).click();
+  await unit(page, 'Ph502');
+  await expect(details(page)).toContainText('₱5,000');
+  await details(page).getByRole('button', { name: 'Add payment' }).click();
+  await expect(dialog.getByLabel('Date paid')).toHaveValue('2026-12-01');
+  await dialog.getByLabel('Amount (₱)').fill('2500');
+  await dialog.getByRole('button', { name: 'Save payment' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(details(page)).toContainText('₱7,500');
+  await page.getByRole('button', { name: 'Close details' }).click();
+
+  await section(page, 'History');
+  await page.getByRole('button', { name: 'Amounts' }).click();
+  const ph502Row = page.locator('.history tbody tr', { hasText: 'Ph502' });
+  await expect(ph502Row.locator('td').nth(1)).toHaveText('₱7,500');
+  await expect(ph502Row.locator('td').nth(2)).toHaveText('None');
 });
 
 test('a past month is only to look at, and starting one can be undone', async ({ page }) => {
