@@ -62,13 +62,13 @@ export const undoMonth = removeLast('/months', (b) => b.months);
 // ---------- money ----------
 
 /** For one unit from its details, or any unit from Home: first who paid, then for what. */
-export function PaymentDialog({ unitId, owingKey }: { unitId?: number; owingKey?: string }) {
+export function PaymentDialog({ unitId, owingKey, paidOn }: { unitId?: number; owingKey?: string; paidOn?: string }) {
   const { book } = useDesk();
   const [unit, setUnit] = useState(unitId);
   // What's owed is the latest month's to pay, also while looking at an earlier one.
   const row = rowsOf(book, book.months.at(-1)!).find((r) => r.unit.id === unit);
   if (!row) return <WhoPaid onPick={setUnit} />;
-  if (row.short && !owingKey) return <StayPaymentForm row={row} onBack={unitId ? undefined : () => setUnit(undefined)} />;
+  if (row.short && !owingKey) return <StayPaymentForm row={row} paidOn={paidOn} onBack={unitId ? undefined : () => setUnit(undefined)} />;
   return <PaymentForm row={row} owingKey={owingKey} onBack={unitId ? undefined : () => setUnit(undefined)} />;
 }
 
@@ -243,7 +243,7 @@ function AlreadyPaid({ list, code }: { list: ReturnType<typeof alreadyPaid>; cod
 }
 
 /** Short stays owe nothing beforehand, so there's nothing to choose. */
-function StayPaymentForm({ row: { unit }, onBack }: { row: Row; onBack?: () => void }) {
+function StayPaymentForm({ row: { unit }, paidOn, onBack }: { row: Row; paidOn?: string; onBack?: () => void }) {
   const { save } = useDesk();
   return (
     <DialogForm
@@ -262,7 +262,7 @@ function StayPaymentForm({ row: { unit }, onBack }: { row: Row; onBack?: () => v
     >
       <div className="fields">
         <MoneyField label={t('Amount (₱)')} name="amount" autoFocus required />
-        <Field label={t('Date paid')} name="paid_on" type="date" defaultValue={today()} required />
+        <Field label={t('Date paid')} name="paid_on" type="date" defaultValue={paidOn ?? today()} required />
       </div>
       <NoteField />
     </DialogForm>

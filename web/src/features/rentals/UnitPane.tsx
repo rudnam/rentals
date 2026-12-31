@@ -244,14 +244,17 @@ function StaysPart({ row: r }: { row: Row }) {
   const { book, current, ask } = useDesk();
   const { unit } = r;
   const list = stayPayments(book, r.rentOf.month, unit.id);
+  const canAdd = current || book.months.at(-1)!.units.some((u) => u.unit_id === unit.id && u.short_stays);
+  const start = rentStart(r.rentOf.month);
+  const defaultDate = !current && start && !today().startsWith(start.slice(0, 7)) ? start : undefined;
   return (
     <section className="part">
       <h3>{t('Received this month')}</h3>
       <div className="line">
         <span>{count(list.length, 'payment')}</span>
         <b>{peso(r.rent.paid)}</b>
-        {current && (
-          <button type="button" className="btn" onClick={() => ask(<PaymentDialog unitId={unit.id} />)}>
+        {canAdd && (
+          <button type="button" className="btn" onClick={() => ask(<PaymentDialog unitId={unit.id} paidOn={defaultDate} />)}>
             {t('Add payment')}
           </button>
         )}

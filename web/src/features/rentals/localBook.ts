@@ -48,6 +48,34 @@ function emptyCharge(): Charge {
   return { due: 0, paid: 0, left: 0, credit: 0, paid_on: '', undated_id: null };
 }
 
+/** Finds or creates the short-stays month matching a payment's calendar date. */
+function ensureStayMonth(b: Book, unitId: number, paidOn: string): Month {
+  const latest = b.months.at(-1)!;
+  const target = b.months.find((m) => m.ends_on.length >= 7 && paidOn.startsWith(m.ends_on.slice(0, 7)));
+  if (!target) return latest;
+  const existing = target.units.find((x) => x.unit_id === unitId);
+  if (existing) return existing.short_stays ? target : latest;
+  const u = b.units.find((x) => x.id === unitId);
+  if (!u) return latest;
+  target.units.push({
+    unit_id: unitId,
+    tenancy_id: null,
+    short_stays: true,
+    water: u.water,
+    rent: 0,
+    extra: 0,
+    previous: 0,
+    present: null,
+    replaced_usage: 0,
+    usage: 0,
+    before: 0,
+    billed_usage: 0,
+    water_charge: { due: 0, paid: 0, credit: 0, left: 0, paid_on: '', undated_id: null },
+    rent_charge: { due: 0, paid: 0, credit: 0, left: 0, paid_on: '', undated_id: null },
+  });
+  return target;
+}
+
 /** Recomputes usage, water rate, and rent/water charges for a month from payments. */
 function recomputeMonth(b: Book, m: Month) {
   m.total_bill = sum(m.bills, (x) => x.amount);
@@ -518,6 +546,11 @@ export function applyLocal(prev: Book, change: BookChange): LocalResult {
     const note = String(input.note ?? '');
     const firstId = nextTempId(b);
     let nextId = firstId;
+    const isStay =
+      Boolean(um?.short_stays) &&
+      input.overdue_id === undefined &&
+      !(Array.isArray(input.items) && (input.items as { overdue_id?: number | null }[]).some((x) => x.overdue_id !== null && x.overdue_id !== undefined));
+    const targetMonth = isStay ? ensureStayMonth(b, uid, paidOn) : latest;
 
     const addPart = (kind: Payment['kind'], amount: number, overdueId: number | null, paidWith: number | null) => {
       if (!(amount > 0)) return;
@@ -526,7 +559,7 @@ export function applyLocal(prev: Book, change: BookChange): LocalResult {
       b.payments.push({
         id: pid,
         unit_id: uid,
-        month_id: latest.id,
+        month_id: targetMonth.id,
         tenancy_id: um?.tenancy_id ?? null,
         overdue_id: overdueId,
         overdue_month: o?.month ?? '',
@@ -571,7 +604,8 @@ export function applyLocal(prev: Book, change: BookChange): LocalResult {
       addPart((input.kind as Payment['kind']) ?? 'rent', Number(input.amount ?? 0), typeof input.overdue_id === 'number' ? input.overdue_id : null, null);
     }
 
-    recomputeMonth(b, latest);
+    recomputeMonth(b, targetMonth);
+    if (targetMonth !== latest) recomputeMonth(b, latest);
     temp = { kind: 'payment', id: firstId };
     return { book: b, label, temp };
   }
@@ -586,14 +620,23 @@ export function applyLocal(prev: Book, change: BookChange): LocalResult {
         b.payments = b.payments.filter((x) => (x.paid_with ?? x.id) !== groupId);
         if (m) recomputeMonth(b, m);
       } else if (method === 'PUT') {
+        const affected = new Set<Month>();
+        if (m) affected.add(m);
         for (const p of group) {
+          const prevPaidOn = p.paid_on;
           if (typeof input.paid_on === 'string') p.paid_on = input.paid_on;
           if (typeof input.note === 'string') p.note = input.note;
+          const pm = b.months.find((x) => x.id === p.month_id);
+          if (p.tenancy_id === null && p.overdue_id === null && p.paid_on !== prevPaidOn && pm?.units.find((x) => x.unit_id === p.unit_id)?.short_stays) {
+            const nextM = ensureStayMonth(b, p.unit_id, p.paid_on);
+            p.month_id = nextM.id;
+            affected.add(nextM);
+          }
         }
         if (typeof input.amount === 'number' && group.length === 1) {
           group[0].amount = input.amount;
         }
-        if (m) recomputeMonth(b, m);
+        for (const am of affected) recomputeMonth(b, am);
       }
     }
     return { book: b, label };

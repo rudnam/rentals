@@ -424,6 +424,11 @@ func (b *book) placeStays() {
 		if !ok || month == p.MonthID {
 			continue
 		}
+		if _, exists := b.monthRows[[2]int64{month, p.UnitID}]; !exists {
+			b.monthRows[[2]int64{month, p.UnitID}] = ListUnitMonthsRow{
+				PeriodID: month, UnitID: p.UnitID, Water: b.unitRows[p.UnitID].Water, ShortStays: 1,
+			}
+		}
 		b.monthPayments[from] = slices.DeleteFunc(b.monthPayments[from], func(x Payment) bool { return x.ID == p.ID })
 		p.MonthID = month
 		to := [2]int64{month, p.UnitID}
@@ -433,10 +438,17 @@ func (b *book) placeStays() {
 }
 
 // stayMonth is the month whose rent is for the calendar month of a date, if
-// the unit was for short stays then.
+// the unit was for short stays then or didn't have a row in that month yet.
 func (b *book) stayMonth(unitID int64, paidOn string) (int64, bool) {
+	removed := b.unitRows[unitID].RemovedPeriodID
 	for _, m := range b.Months {
-		if len(m.EndsOn) >= 7 && strings.HasPrefix(paidOn, m.EndsOn[:7]) && b.monthRows[[2]int64{m.ID, unitID}].ShortStays != 0 {
+		if len(m.EndsOn) < 7 || !strings.HasPrefix(paidOn, m.EndsOn[:7]) {
+			continue
+		}
+		if removed.Valid && m.ID >= removed.Int64 {
+			continue
+		}
+		if row, ok := b.monthRows[[2]int64{m.ID, unitID}]; !ok || row.ShortStays != 0 {
 			return m.ID, true
 		}
 	}
