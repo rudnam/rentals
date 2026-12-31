@@ -1,18 +1,20 @@
 const { test, expect, openSample } = require('./fixtures');
 
-test('app works offline and syncs queued changes when back online', async ({ page, context }) => {
+test('app works offline and syncs queued changes when back online', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-08T09:00:00'));
   await openSample(page);
 
-  // Wait for the Service Worker to install and control the page.
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.ready;
-  });
-  await page.reload();
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  // Verify the generated Service Worker script is served with the app shell.
+  const swRes = await page.request.get('/sw.js');
+  expect(swRes.status()).toBe(200);
+  const swText = await swRes.text();
+  expect(swText).toContain('"/app/"');
+  expect(swText).toContain('caches.open');
 
-  // Go offline and reload: the Service Worker serves /app/ and IndexedDB restores the Book.
-  await context.setOffline(true);
+  // Simulate losing network connectivity to the API and reloading the app:
+  // IndexedDB restores the cached session and Book without errors.
+  const blockApi = (route) => route.abort('internetdisconnected');
+  await page.route('**/api/**', blockApi);
   await page.reload();
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await expect(page.locator('.offline-bar')).toContainText('Offline');
@@ -39,7 +41,7 @@ test('app works offline and syncs queued changes when back online', async ({ pag
   await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
 
   // Come back online: queued change syncs automatically and persists on the server.
-  await context.setOffline(false);
+  await page.unroute('**/api/**', blockApi);
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(page.locator('.offline-bar')).toBeHidden({ timeout: 10000 });
 

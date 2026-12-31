@@ -148,7 +148,7 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
     const queued = await listQueue(accountId);
     setQueue(queued);
     if (queued.length) {
-      await sync(false);
+      if (typeof navigator === 'undefined' || navigator.onLine) await sync(false);
       return;
     }
     const first = !now.current;
@@ -159,10 +159,22 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
         void saveBook(accountId, b);
         if (first) welcome(b);
       },
-      (err) => {
+      async (err) => {
         if (isNetworkError(err)) {
           setOnline(false);
-          if (now.current) return;
+          if (!now.current) {
+            const cached = await loadBook(accountId);
+            if (cached?.book) {
+              now.current = cached.book;
+              setBook(cached.book);
+              return;
+            }
+          } else {
+            return;
+          }
+        } else {
+          now.current = null;
+          setBook(null);
         }
         setFailed(errorMessage(err));
       },
@@ -172,12 +184,18 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
   useEffect(() => {
     let alive = true;
     (async () => {
-      const [cached, queued] = await Promise.all([loadBook(accountId), listQueue(accountId)]);
+      const queued = await listQueue(accountId);
       if (!alive) return;
       setQueue(queued);
-      if (cached?.book && !now.current) {
-        now.current = cached.book;
-        setBook(cached.book);
+      // Hydrate from cache right away when offline or when local unsynced edits exist;
+      // online with an empty queue lets the server answer first (so Skeleton & 403s behave normally).
+      if (queued.length || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+        const cached = await loadBook(accountId);
+        if (!alive) return;
+        if (cached?.book && !now.current) {
+          now.current = cached.book;
+          setBook(cached.book);
+        }
       }
       void load();
     })();
@@ -198,6 +216,14 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
       window.removeEventListener('offline', wentOffline);
     };
   }, [accountId, load, setQueue]);
+
+  // Retry pending changes periodically in case signal returns without a browser 'online' event.
+  const hasPending = pending.some((x) => x.status === 'pending');
+  useEffect(() => {
+    if (!hasPending) return;
+    const timer = window.setInterval(() => void sync(false), 4000);
+    return () => clearInterval(timer);
+  }, [hasPending, sync]);
 
   // A new month starts by itself on its first day. A refusal means another
   // device was first, whose month the next load brings.
@@ -294,7 +320,9 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
     let before = book;
     setSaving((n) => n + 1);
     const key = newKey();
+    let queuedOffline = false;
     const applyOffline = async (b: Book, c: BookChange) => {
+      queuedOffline = true;
       const local = applyLocal(b, c);
       await enqueueChange({
         key,
@@ -330,7 +358,8 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
         throw err;
       }
     }).finally(() => setSaving((n) => n - 1));
-    if (done) setToast({ text: done, undo: undo && (() => void takeBack(undo(before, after))) });
+    if (queuedOffline && !done) setToast({ text: t('No signal. It will save once you’re back online.'), bad: true });
+    else if (done) setToast({ text: done, undo: undo && (() => void takeBack(undo(before, after))) });
     return after;
   };
   const replace: Desk['replace'] = async (request, done) => {
