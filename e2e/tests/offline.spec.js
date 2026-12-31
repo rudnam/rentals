@@ -2,6 +2,11 @@ const { test, expect, openSample } = require('./fixtures');
 
 test('app works offline and syncs queued changes when back online', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-08T09:00:00'));
+  // Simulate no signal across reloads without triggering Chromium network console errors.
+  await page.addInitScript(() => {
+    const real = window.fetch;
+    window.fetch = (...a) => (sessionStorage.getItem('test:offline') ? Promise.reject(new TypeError('Failed to fetch')) : real(...a));
+  });
   await openSample(page);
 
   // Verify the generated Service Worker script is served with the app shell.
@@ -11,10 +16,8 @@ test('app works offline and syncs queued changes when back online', async ({ pag
   expect(swText).toContain('"/app/"');
   expect(swText).toContain('caches.open');
 
-  // Simulate losing network connectivity to the API and reloading the app:
-  // IndexedDB restores the cached session and Book without errors.
-  const blockApi = (route) => route.abort('internetdisconnected');
-  await page.route('**/api/**', blockApi);
+  // Go offline and reload: IndexedDB restores the cached session and Book without errors.
+  await page.evaluate(() => sessionStorage.setItem('test:offline', '1'));
   await page.reload();
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await expect(page.locator('.offline-bar')).toContainText('Offline');
@@ -41,8 +44,10 @@ test('app works offline and syncs queued changes when back online', async ({ pag
   await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
 
   // Come back online: queued change syncs automatically and persists on the server.
-  await page.unroute('**/api/**', blockApi);
-  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.evaluate(() => {
+    sessionStorage.removeItem('test:offline');
+    window.dispatchEvent(new Event('online'));
+  });
   await expect(page.locator('.offline-bar')).toBeHidden({ timeout: 10000 });
 
   // Verify the payment is really on the server.
