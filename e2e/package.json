@@ -3,6 +3,6 @@
   "private": true,
   "description": "Browser tests. Run them with ../verify.sh, not directly.",
   "devDependencies": {
-    "@playwright/test": "1.66.0"
+    "@playwright/test": "1.66.1"
   }
 }
