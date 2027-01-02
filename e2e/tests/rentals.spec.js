@@ -1496,6 +1496,8 @@ test('an admin opens the records from their own account', async ({ page, browser
   await expect(helper.getByRole('note')).toContainText(ownerEmail);
   await helper.screenshot({ path: test.info().outputPath('desktop-helper.png') });
   await helper.setViewportSize({ width: 390, height: 844 });
+  await expect(helper.getByRole('navigation', { name: 'Sections' })).toBeInViewport();
+  await helper.waitForTimeout(400); // laid out again at the new size
   await helper.screenshot({ path: test.info().outputPath('phone-helper.png') });
 
   // The next visit starts there, and a lost signal doesn't leave it.

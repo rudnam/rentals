@@ -533,6 +533,8 @@ form > :is(.fields, .hint, .amount) + .picks { margin-top: 20px; }
 .toast button:hover { background: #8883; }
 
 @media (max-width: 1180px) {
+  .home { grid-template-columns: minmax(0, 640px); }
+  .home > .latest .title-row { margin-top: 16px; }
   .desk { --pane: 380px; grid-template-columns: var(--side, 216px) minmax(0, 1fr) 0px; }
   .desk.with-pane { grid-template-columns: var(--side, 216px) minmax(0, 1fr) var(--pane); }
   .edge { left: calc(var(--side, 216px) - 6px); }
