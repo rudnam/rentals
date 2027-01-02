@@ -1,4 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
+import type { Owner } from '../../api';
 import { t } from '../../i18n';
 import { navigate, useRoute } from '../../router';
 import { isMonthly, type View } from './desk';
@@ -6,13 +7,14 @@ import { Nav, viewName, viewOf } from './Nav';
 import './rentals.css';
 import { useSidebar } from './SidebarEdge';
 import { Icon } from './ui';
+import { Whose } from './Whose';
 
 /**
  * The app while the records load: the real navigation, and a shape where
  * each thing will be. It uses the screens' own classes, so nothing moves
  * when they arrive.
  */
-export function Skeleton() {
+export function Skeleton({ owner }: { owner: Owner | null }) {
   const view = viewOf(useRoute().page);
   const [sidebar] = useSidebar();
   // Keeps the light in step when one of these takes over from another.
@@ -22,6 +24,7 @@ export function Skeleton() {
     <div className="desk" style={style}>
       <Nav view={view} onGo={(v) => navigate(v)} />
       <main>
+        <Whose owner={owner} />
         <p role="status" className="unseen">
           {t('Loading…')}
         </p>

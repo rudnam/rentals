@@ -32,6 +32,8 @@ interface Props {
   slide?: string;
   style?: CSSProperties;
   edge?: ReactNode;
+  /** For an admin: whose records these are. */
+  whose?: ReactNode;
   notices?: ReactNode;
   settings?: ReactNode;
   main?: HTMLAttributes<HTMLElement> & { ref?: Ref<HTMLElement> };
@@ -40,7 +42,7 @@ interface Props {
 }
 
 /** Everything around the book on screen: the owner's, and the help's sample. */
-export function Shell({ view, email, toast, hop, later, slide = '', style, edge, notices, settings, main, children }: Props) {
+export function Shell({ view, email, toast, hop, later, slide = '', style, edge, whose, notices, settings, main, children }: Props) {
   const { book, month, current, shown, rows, selected, go, ask, help } = useDesk();
   const unseen = useUnseen();
   const row = rows.find((r) => r.unit.id === selected);
@@ -55,6 +57,7 @@ export function Shell({ view, email, toast, hop, later, slide = '', style, edge,
       />
       {edge}
       <main {...main}>
+        {whose}
         {isMonthly(view) && (
           <div className="month no-print">
             <button type="button" className="round" aria-label={t('Previous month')} disabled={month === shown[0].month} onClick={() => hop(-1)}>

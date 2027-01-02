@@ -1495,8 +1495,26 @@ test('an admin opens the records from their own account', async ({ page, browser
   await expect(helper.getByRole('heading', { name: /to collect from/ })).toBeVisible();
   await expect(helper.getByRole('note')).toContainText(ownerEmail);
   await helper.screenshot({ path: test.info().outputPath('desktop-helper.png') });
-  await helper.getByRole('button', { name: 'Back to my account' }).click();
+  await helper.setViewportSize({ width: 390, height: 844 });
+  await helper.screenshot({ path: test.info().outputPath('phone-helper.png') });
+
+  // The next visit starts there, and a lost signal doesn't leave it.
+  await helper.reload();
+  await expect(helper.getByRole('heading', { name: /to collect from/ })).toBeVisible();
+  await expect(helper.getByRole('note')).toContainText(ownerEmail);
+  await other.setOffline(true);
+  await expect(helper.getByText('Offline', { exact: false }).first()).toBeVisible();
+  const checked = helper.waitForResponse('**/api/me');
+  await other.setOffline(false);
+  await checked;
+  await expect(helper.getByRole('note')).toContainText(ownerEmail);
+
+  // Their own stays open too, once they go back to it.
+  await helper.getByRole('button', { name: 'My account' }).click();
   await expect(helper.getByRole('heading', { name: 'Bring in your spreadsheet' })).toBeVisible();
+  await helper.reload();
+  await expect(helper.getByRole('heading', { name: 'Bring in your spreadsheet' })).toBeVisible();
+  await expect(helper.getByRole('button', { name: 'Open', exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: `Remove ${helperEmail}` }).click();
   await page.getByRole('button', { name: 'Remove admin' }).click();
@@ -1505,6 +1523,12 @@ test('an admin opens the records from their own account', async ({ page, browser
   await expect(helper.getByRole('alert')).toContainText('You can no longer open this account.');
   await helper.getByRole('button', { name: 'Back to my account' }).click();
   await expect(helper.getByRole('heading', { name: 'Bring in your spreadsheet' })).toBeVisible();
+  // Left open there, the next visit goes back to their own.
+  await helper.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(helper.getByRole('alert')).toContainText('You can no longer open this account.');
+  await helper.reload();
+  await expect(helper.getByRole('heading', { name: 'Bring in your spreadsheet' })).toBeVisible();
+  await expect(helper.getByRole('button', { name: 'Open', exact: true })).toBeHidden();
   await other.close();
 });
 

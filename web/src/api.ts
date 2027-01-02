@@ -48,9 +48,11 @@ async function request<T>(method: string, path: string, body?: unknown, headers?
 
 // What the first screen needs, asked for before it's shown.
 let earlyBook: Promise<Book> | null = null;
+let earlyOwner: number | null = null;
 let options: Promise<AuthOptions> | null = null;
 /** Asks for the records at once, for someone who was signed in last time. */
 export function bookSoon() {
+  earlyOwner = owner;
   earlyBook = request<Book>('GET', '/api/rentals/book');
   earlyBook.catch(() => (earlyBook = null)); // signed out since, or no signal: ask again when it's needed
 }
@@ -77,7 +79,7 @@ export const api = {
   removeHelper: (email: string) => request<Access>('DELETE', '/api/access', { email }),
 
   book: () => {
-    const early = owner === null ? earlyBook : null;
+    const early = owner === earlyOwner ? earlyBook : null;
     earlyBook = null;
     return early ?? request<Book>('GET', '/api/rentals/book');
   },

@@ -28,6 +28,7 @@ import { Shell, type Toast } from './Shell';
 import { swipe } from './swipe';
 import { Skeleton } from './Skeleton';
 import { DialogForm, Modal } from './ui';
+import { Whose } from './Whose';
 
 /** The whole app once signed in: a landlord's book, month by month. */
 export function RentalsPage({ account, notices, reminder }: { account: Account; notices: ReactNode; reminder: ReactNode }) {
@@ -292,7 +293,7 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
     return () => removeEventListener('keydown', key);
   });
 
-  if (!book && !failed) return <Skeleton />;
+  if (!book && !failed) return <Skeleton owner={account.owner} />;
   if (!book) {
     return (
       <div className="page">
@@ -500,10 +501,11 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
     </div>
   );
 
+  const whose = <Whose owner={account.owner} onBack={() => account.onOpen(null)} />;
   if (!month) {
     return (
       <DeskContext value={desk}>
-        <FirstMonth account={account} notices={<>{offlineBanner}{notices}{reminder}</>} />
+        <FirstMonth account={account} notices={<>{whose}{offlineBanner}{notices}{reminder}</>} />
       </DeskContext>
     );
   }
@@ -519,6 +521,7 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
         style={sidebar ? ({ '--side': `${sidebar}px` } as CSSProperties) : undefined}
         edge={<SidebarEdge width={sidebar} onResize={setSidebar} />}
         main={{ ref: main, ...swipe(hop, isMonthly(view)) }}
+        whose={whose}
         notices={
           <div className="notices no-print">
             {offlineBanner}

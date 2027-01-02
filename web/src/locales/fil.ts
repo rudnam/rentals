@@ -45,7 +45,7 @@ export const fil = {
   "You'll be signed out on your other devices.": 'Masa-sign out ka sa iba mong device.',
   'Your new password is saved.': 'Na-save na ang bagong password mo.',
   or: 'o',
-  'You’re in {email}’s records. What you change here changes for them.': 'Nasa records ka ni {email}. Ang babaguhin mo rito ay mababago rin sa kanila.',
+  'My account': 'Account ko',
   'Back to my account': 'Bumalik sa account ko',
   // Words used all over
   Home: 'Home',

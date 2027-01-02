@@ -79,7 +79,7 @@ a.btn { justify-content: center; color: var(--text); text-decoration: none; }
 /* The shapes shown while the records load. */
 .soon { color: var(--edge); }
 .month .label:has(.bone) { display: grid; place-items: center; }
-.soon-big { display: grid; align-content: space-between; height: 72px; margin: 8px 0 20px; }
+.soon-big { grid-column: 1 / -1; display: grid; align-content: space-between; height: 72px; margin: 8px 0 20px; }
 .soon-card { border-radius: 24px; }
 .soon-pie { width: 100%; height: 220px; margin-bottom: 16px; border-radius: 24px; }
 .soon-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 48px; border-bottom: 1px solid var(--border); }
@@ -118,8 +118,13 @@ a.btn { justify-content: center; color: var(--text); text-decoration: none; }
 .month small { display: block; margin-top: 2px; font-size: 0.8125rem; letter-spacing: 0; font-weight: 400; color: var(--muted); }
 .month .label:hover { text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; }
 .desk main { padding: 0 32px 48px; overflow: auto; scrollbar-gutter: stable; touch-action: pan-y; }
+.whose { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: -8px; font-size: 0.875rem; color: var(--muted); }
+.whose .icon { width: 18px; height: 18px; }
+.whose span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desk .whose .text { min-height: 44px; flex: none; color: var(--text); font-size: inherit; font-weight: 600; }
+.first-month .whose { margin: 0; }
 .notices { display: grid; gap: 8px; }
-.notices:not(:empty) { padding-top: 16px; }
+.notices:not(:empty) { padding: 16px 0 8px; }
 .notices .grow { text-wrap: pretty; }
 .notices .notice { background: var(--surface); border: 1px solid var(--border); }
 .notices .secondary { padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-weight: 600; }
