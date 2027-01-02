@@ -93,7 +93,7 @@ type Place = ReturnType<typeof byProperty>[number] & { got: number };
 const few = 6;
 const whole = new Set<number>();
 
-/** A property: how many have paid, what came in, and who hasn't yet, each with one tap to record it. */
+/** A property: what came in under its name, what's left on the right, and who owes it, each with one tap to record it. */
 function PropertyCard({ place: p, half }: { place: Place; half: boolean }) {
   const { book, current, ask, open, go, setList } = useDesk();
   const codes = shortCodes(p.rows);
@@ -102,17 +102,15 @@ function PropertyCard({ place: p, half }: { place: Place; half: boolean }) {
   const [showAll, setAll] = useState(whole.has(p.id));
   const all = showAll || owing.length <= few + 2;
   const stays = p.rows.filter((r) => r.short);
-  const note = owing.length
-    ? t('{n} of {total} paid', { n: paying - owing.length, total: paying })
-    : paying > 1
-      ? t('All {n} paid', { n: paying })
-      : paying
-        ? t('Paid')
-        : stays.length
-          ? count(sum(stays, (r) => stayPayments(book, r.rentOf.month, r.unit.id).length), 'payment')
-          : p.rows.every((r) => r.vacant)
-            ? t('Vacant')
-            : count(p.rows.length, 'unit');
+  const note = paying
+    ? paying > 1
+      ? t('All paid')
+      : t('Paid')
+    : stays.length
+      ? count(sum(stays, (r) => stayPayments(book, r.rentOf.month, r.unit.id).length), 'payment')
+      : p.rows.every((r) => r.vacant)
+        ? t('Vacant')
+        : count(p.rows.length, 'unit');
   return (
     <section className={half ? 'card-of half' : 'card-of'} data-c={p.color % 9} data-k={`property ${p.id}`}>
       <button
@@ -125,11 +123,23 @@ function PropertyCard({ place: p, half }: { place: Place; half: boolean }) {
       >
         <span>
           <b>{p.name}</b>
-          <small>{note}</small>
+          <small>{t('{amount} received', { amount: peso(p.got) })}</small>
         </span>
-        <b className="got">
-          <Counted value={p.got} />
-        </b>
+        <span className="left">
+          {owing.length ? (
+            <>
+              <b>
+                <Counted value={sum(owing, dueNow)} />
+              </b>
+              <small>{current ? t('to collect') : t('unpaid')}</small>
+            </>
+          ) : (
+            <b>
+              {paying > 0 && <Icon name="check" />}
+              {note}
+            </b>
+          )}
+        </span>
       </button>
       {owing.length > 0 && (
         <ul>

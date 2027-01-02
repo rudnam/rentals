@@ -11,14 +11,23 @@ test('everything a unit owes now is paid in one tap', async ({ page }) => {
   const big = page.getByRole('heading', { level: 1 });
   const card = page.locator('.card-of', { hasText: 'Hill' });
   await expect(big).toHaveText('₱25,210 to collect from 26 units');
-  await expect(card).toContainText('1 of 2 paid');
+  await expect(card.locator('.top')).toHaveText('Hill₱7,000 received₱7,000to collect');
   await card.getByRole('button', { name: 'Hill-B paid ₱7,000' }).click();
   await expect(message(page)).toContainText('Hill-B ₱7,000 recorded');
   await expect(big).toHaveText('₱18,210 to collect from 25 units');
-  await expect(card).toContainText('All 2 paid');
+  await expect(card.locator('.top')).toHaveText('Hill₱14,000 receivedAll paid');
   await expect(page.locator('.latest .payment').first()).toHaveText('Dec 10Hill-B rent₱7,000');
   await message(page).getByRole('button', { name: 'Undo' }).click();
   await expect(big).toHaveText('₱25,210 to collect from 26 units');
+
+  // On Units only unpaid rent is filled; water alone is a number in colour, and what's paid steps back.
+  await section(page, 'Units');
+  const tile = (code) => page.locator(`.tile[aria-label^="${code},"]`);
+  await expect(tile('BA-4B')).toHaveClass(/owes-rent/);
+  await expect(tile('Hill-B')).toHaveClass(/owes-rent/);
+  await expect(tile('BA-4A')).toHaveClass(/owes-water/);
+  await expect(tile('Hill-A')).toHaveClass(/settled/);
+  await section(page, 'Home');
 
   // A long card starts short. A unit's name opens the whole form, for part of it or another day.
   const long = page.locator('.card-of').first();
