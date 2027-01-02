@@ -71,7 +71,7 @@ export default defineConfig({
       closeBundle() {
         writeFileSync('dist/.gitkeep', '');
         const built = readdirSync('dist/assets').sort().map((f) => `/assets/${f}`);
-        const shell = ['/app/', '/manifest.webmanifest', '/theme.js', '/icon.svg', '/icon-192.png', '/icon-512.png', ...built];
+        const shell = ['/app/', '/manifest.webmanifest', '/theme.js', '/icon-64.png', '/icon-192.png', '/icon-512.png', ...built];
         writeFileSync('dist/sw.js', serviceWorker(shell));
       },
     },

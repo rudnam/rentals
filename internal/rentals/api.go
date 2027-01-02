@@ -19,6 +19,9 @@ type Book struct {
 	// Overdue holds what is still owed from earlier months.
 	Overdue  []OverdueItem `json:"overdue"`
 	Payments []Payment     `json:"payments"`
+	// Money is the income and expenses typed in by hand. Rent and water aren't
+	// in it: those are the payments and the months' bills.
+	Money []MoneyItem `json:"money"`
 }
 
 type Property struct {
@@ -151,6 +154,22 @@ type Payment struct {
 	PaidWith *int64 `json:"paid_with" tstype:"number | null,required"`
 }
 
+// MoneyItem is income or an expense that isn't from a unit, such as a pension
+// or repairs.
+type MoneyItem struct {
+	ID   int64  `json:"id"`
+	Kind string `json:"kind" tstype:"'income' | 'expense'"`
+	// Name is where it came from or what it was for; items with the same name add up.
+	Name   string  `json:"name"`
+	Amount float64 `json:"amount"`
+	// On is its date, and for a monthly one the first.
+	On string `json:"on"`
+	// Monthly ones come again every month, until LastMonth (YYYY-MM) if it isn't empty.
+	Monthly   bool   `json:"monthly"`
+	LastMonth string `json:"last_month"`
+	Note      string `json:"note"`
+}
+
 // ImportCheck is what importing a spreadsheet would save.
 type ImportCheck struct {
 	From     string `json:"from"`
@@ -179,12 +198,12 @@ type Change struct {
 	At time.Time `json:"at"`
 	// By is the email address of who made it.
 	By     string `json:"by"`
-	What   string `json:"what" tstype:"'provider' | 'property' | 'unit' | 'tenant' | 'month' | 'bill' | 'reading' | 'debt' | 'payment' | 'import'"`
+	What   string `json:"what" tstype:"'provider' | 'property' | 'unit' | 'tenant' | 'month' | 'bill' | 'reading' | 'debt' | 'payment' | 'import' | 'money'"`
 	Action string `json:"action" tstype:"'added' | 'changed' | 'removed' | 'restored'"`
 	// Unit is the unit's name then, if it's about one.
 	Unit string `json:"unit"`
 	// Name is a bill's, property's or month's; a payment's or debt's kind; or
-	// a reading's month.
+	// a reading's month; or what an income or expense is called.
 	Name string `json:"name"`
 	// Fields are those that changed, or all of what was added or removed.
 	Fields []ChangeField `json:"fields"`

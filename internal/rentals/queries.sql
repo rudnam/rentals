@@ -48,6 +48,12 @@ FROM payments
 WHERE user_id = sqlc.arg(user_id)
 ORDER BY id;
 
+-- name: ListMoneyItems :many
+SELECT id, kind, name, amount, happened_on, monthly, last_month, note
+FROM money_items
+WHERE user_id = sqlc.arg(user_id)
+ORDER BY id;
+
 -- Settings.
 
 -- name: SetWaterProvider :exec
@@ -195,6 +201,24 @@ UPDATE payments SET period_id = sqlc.arg(period_id), amount = sqlc.arg(amount), 
 
 -- name: DeletePayment :exec
 DELETE FROM payments WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
+
+-- Income and expenses typed in by hand.
+
+-- name: CreateMoneyItem :exec
+INSERT INTO money_items (user_id, kind, name, amount, happened_on, monthly, last_month, note, created_at)
+VALUES (
+    sqlc.arg(user_id), sqlc.arg(kind), sqlc.arg(name), sqlc.arg(amount), sqlc.arg(happened_on),
+    sqlc.arg(monthly), sqlc.arg(last_month), sqlc.arg(note), sqlc.arg(created_at)
+);
+
+-- name: UpdateMoneyItem :exec
+UPDATE money_items
+SET kind = sqlc.arg(kind), name = sqlc.arg(name), amount = sqlc.arg(amount), happened_on = sqlc.arg(happened_on),
+    monthly = sqlc.arg(monthly), last_month = sqlc.arg(last_month), note = sqlc.arg(note)
+WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
+
+-- name: DeleteMoneyItem :exec
+DELETE FROM money_items WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
 
 -- The history of changes.
 

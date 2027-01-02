@@ -74,6 +74,7 @@ export function sample(): Sample {
       })),
       months: [last, month(now, dates.starts_on, dates.ends_on, dates.cut_off_on, units(true))],
       overdue: [],
+      money: [],
       payments: [
         ...codes.map((code, i) => pay(-99 + i, code, before, 'rent', code === '2B' ? 3000 : rents[i], day(last.starts_on, 14 + i))),
         pay(-90, '1A', now, 'rent', rents[0], lately(2)),
@@ -160,6 +161,12 @@ export function changed(old: Sample, [method, path, body]: BookChange): Sample {
       book.payments = book.payments.filter((p) => first(p) !== it);
       break;
     }
+    case 'POST money':
+      book.money.push({ ...input, id: -400 - book.money.length });
+      break;
+    case 'DELETE money':
+      book.money = book.money.filter((m) => m.id !== id);
+      break;
     case 'DELETE overdue':
       s.gone.push(id);
       break;

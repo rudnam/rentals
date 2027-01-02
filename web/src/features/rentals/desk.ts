@@ -1,21 +1,28 @@
 import { createContext, useContext, type MutableRefObject, type ReactNode } from 'react';
 import type { BookChange } from '../../api';
+import type { MoneyItem } from '../../gen/rentals';
 import type { Book, Month, Row } from './book';
 
-export type View = 'home' | 'units' | 'water' | 'history' | 'slips' | 'settings';
-export type Filter = 'all' | 'rent' | 'water' | 'overdue';
-export type Sort = 'unit' | 'rent' | 'water' | 'overdue';
+/** The four sections, and the screens inside them. */
+export type View = 'home' | 'units' | 'water' | 'money' | 'history' | 'slips' | 'changes' | 'settings';
+/** The ones about a month of the book; Money has its own months. */
+export const isMonthly = (v: View) => ['home', 'units', 'water', 'slips'].includes(v);
 
-/** How the Units list is shown; kept while moving between screens. */
+export type Filter = 'all' | 'owes' | 'overdue';
+/** How Units is shown; kept while moving between screens. */
 export interface UnitsList {
   filter: Filter;
-  sort: Sort;
-  up: boolean;
+  /** What the table of months shows, or none for the units as they are now. */
+  table: '' | 'rent' | 'amounts' | 'water';
+  /** A property to go to once it opens. */
   property: number;
-  find: string;
 }
 
-export type HistoryTab = 'payments' | 'rent' | 'amounts' | 'water' | 'changes';
+/** What Money shows: a month (YYYY-MM) or a year (YYYY). */
+export interface MoneyView {
+  kind: MoneyItem['kind'];
+  time: string;
+}
 
 /** Where to go on the Water page: a unit's reading, or the first one that's empty. */
 export interface Entering {
@@ -36,8 +43,8 @@ export interface Desk {
   selected: number | null;
   list: UnitsList;
   setList: (l: Partial<UnitsList>) => void;
-  history: HistoryTab;
-  setHistory: (tab: HistoryTab) => void;
+  money: MoneyView;
+  setMoney: (m: Partial<MoneyView>) => void;
   /** What the list of payments is searched for. */
   payFind: string;
   setPayFind: (find: string) => void;

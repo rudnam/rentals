@@ -21,6 +21,11 @@ export interface Book {
    */
   overdue: OverdueItem[];
   payments: Payment[];
+  /**
+   * Money is the income and expenses typed in by hand. Rent and water aren't
+   * in it: those are the payments and the months' bills.
+   */
+  money: MoneyItem[];
 }
 export interface Property {
   id: number /* int64 */;
@@ -186,6 +191,29 @@ export interface Payment {
   paid_with: number | null;
 }
 /**
+ * MoneyItem is income or an expense that isn't from a unit, such as a pension
+ * or repairs.
+ */
+export interface MoneyItem {
+  id: number /* int64 */;
+  kind: 'income' | 'expense';
+  /**
+   * Name is where it came from or what it was for; items with the same name add up.
+   */
+  name: string;
+  amount: number /* float64 */;
+  /**
+   * On is its date, and for a monthly one the first.
+   */
+  on: string;
+  /**
+   * Monthly ones come again every month, until LastMonth (YYYY-MM) if it isn't empty.
+   */
+  monthly: boolean;
+  last_month: string;
+  note: string;
+}
+/**
  * ImportCheck is what importing a spreadsheet would save.
  */
 export interface ImportCheck {
@@ -225,7 +253,7 @@ export interface Change {
    * By is the email address of who made it.
    */
   by: string;
-  what: 'provider' | 'property' | 'unit' | 'tenant' | 'month' | 'bill' | 'reading' | 'debt' | 'payment' | 'import';
+  what: 'provider' | 'property' | 'unit' | 'tenant' | 'month' | 'bill' | 'reading' | 'debt' | 'payment' | 'import' | 'money';
   action: 'added' | 'changed' | 'removed' | 'restored';
   /**
    * Unit is the unit's name then, if it's about one.
@@ -233,7 +261,7 @@ export interface Change {
   unit: string;
   /**
    * Name is a bill's, property's or month's; a payment's or debt's kind; or
-   * a reading's month.
+   * a reading's month; or what an income or expense is called.
    */
   name: string;
   /**

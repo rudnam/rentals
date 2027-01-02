@@ -6,6 +6,8 @@ import {
   alreadyPaid,
   datesLabel,
   depositText,
+  dueItems,
+  dueNow,
   finalWater,
   hasMeter,
   guess,
@@ -44,7 +46,7 @@ import {
 import { CopyLink } from '../../components/CopyLink';
 import { useDesk } from './desk';
 import { ImportSheet } from './Import';
-import { Choice, Empty, DialogForm, Field, Icon, MoneyField, toNumber, type Values } from './ui';
+import { BigAmount, Choice, DialogTop, Empty, DialogForm, Field, Icon, MoneyField, toNumber, type Values } from './ui';
 
 const num = (s: string | undefined) => toNumber(s ?? '') ?? 0;
 /** The change that takes back the last thing added. */
@@ -56,6 +58,27 @@ export function undoPayment(before: Book, after: Book): BookChange[] {
   const first = after.payments.find((p) => !before.payments.some((x) => x.id === p.id))!; // the rest go with it
   const started = before.months.at(-1)!.id !== after.months.at(-1)!.id;
   return [['DELETE', `/payments/${first.id}`], ...(started ? undoMonth(before, after) : [])];
+}
+/** Everything a unit has to pay now, in one tap. */
+export function PaidButton({ row: r }: { row: Row }) {
+  const { book, tap } = useDesk();
+  const [busy, setBusy] = useState(false);
+  const amount = dueNow(r);
+  const { code } = r.unit;
+  const pay = async () => {
+    setBusy(true);
+    await tap(
+      ['POST', '/payments', { unit_id: r.unit.id, items: dueItems(book, book.months.at(-1)!, r), amount, paid_on: today(), note: '' }],
+      t('{unit} {amount} recorded', { unit: code, amount: peso(amount) }),
+      undoPayment,
+    );
+    setBusy(false);
+  };
+  return (
+    <button type="button" className="btn main paid-button" data-pay={r.unit.id} disabled={busy} aria-label={t('{unit} paid {amount}', { unit: code, amount: peso(amount) })} onClick={pay}>
+      {t('Paid')}
+    </button>
+  );
 }
 export const undoMonth = removeLast('/months', (b) => b.months);
 
@@ -73,7 +96,10 @@ export function PaymentDialog({ unitId, owingKey, paidOn }: { unitId?: number; o
 }
 
 function WhoPaid({ onPick }: { onPick: (unitId: number) => void }) {
-  const { book, month, rows, ask } = useDesk();
+  const { book } = useDesk();
+  // Money that comes in is for the latest month, whichever is on screen.
+  const month = book.months.at(-1)!;
+  const rows = rowsOf(book, month);
   const [find, setFind] = useState('');
   const text = find.trim().toLowerCase();
   const list = rows
@@ -82,12 +108,7 @@ function WhoPaid({ onPick }: { onPick: (unitId: number) => void }) {
     .filter(({ r }) => r.unit.code.toLowerCase().includes(text));
   return (
     <div className="who-paid">
-      <div className="dialog-top">
-        <h2 id="dialog-title">{t('Who paid?')}</h2>
-        <button type="button" className="text" onClick={() => ask(null)}>
-          {t('Cancel')}
-        </button>
-      </div>
+      <DialogTop title={t('Who paid?')} />
       <input type="search" aria-label={t('Find a unit')} placeholder={t('Find a unit')} autoComplete="off" value={find} onChange={(e) => setFind(e.target.value)} />
       <ul>
         {list.map(({ r, unpaid }) => (
@@ -117,9 +138,11 @@ function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; o
   const list = owing(book, row, month);
   const paid = alreadyPaid(book, row, month);
   const given = list.find((o) => o.key === owingKey);
-  const [amount, setAmount] = useState(given ? String(given.left) : '');
+  // It opens with what was tapped, or all there is to collect now.
+  const [first] = useState(() => (given ? [given.key] : dueItems(book, month, row).map((i) => (i.overdue_id ? String(i.overdue_id) : i.kind))));
+  const [amount, setAmount] = useState(given ? String(given.left) : String(dueNow(row) || ''));
   const [typed, setTyped] = useState(false);
-  const [picked, setPicked] = useState<string[] | null>(given ? [given.key] : null); // once chosen by hand
+  const [picked, setPicked] = useState<string[] | null>(first.length ? first : null); // once chosen by hand
   const { code } = row.unit;
   const total = num(amount);
   const keys = picked ?? guess(list, total);
@@ -180,20 +203,16 @@ function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; o
   }
   return (
     <DialogForm title={t('{unit} payment', { unit: code })} save={t('Save payment')} onSave={record} onBack={onBack}>
-      <div className="fields">
-        <MoneyField
-          label={t('Amount (₱)')}
-          name="amount"
-          value={amount}
-          autoFocus={!given}
-          onChange={(e) => {
-            setAmount(e.target.value);
-            setTyped(e.target.value !== '');
-          }}
-          required
-        />
-        <Field label={t('Date paid')} name="paid_on" type="date" defaultValue={today()} required />
-      </div>
+      <BigAmount
+        value={amount}
+        autoFocus={!amount}
+        onChange={(e) => {
+          setAmount(e.target.value);
+          setTyped(e.target.value !== '');
+          if (picked === first && !given) setPicked(null); // the amount says what it's for
+        }}
+        required
+      />
       {list.every((o) => o.open) && <p className="hint">{nothing}</p>}
       <fieldset className="picks">
         <legend>{t('Pays for')}</legend>
@@ -218,6 +237,7 @@ function PaymentForm({ row, owingKey, onBack }: { row: Row; owingKey?: string; o
           {t('{dates} isn’t finished: {left}. After this, its water can’t be entered any more.', { dates: monthLabel(closes), left: missing(closes) })}
         </p>
       )}
+      <DateLine label={t('Date paid')} name="paid_on" defaultValue={today()} />
       <NoteField />
     </DialogForm>
   );
@@ -260,17 +280,25 @@ function StayPaymentForm({ row: { unit }, paidOn, onBack }: { row: Row; paidOn?:
         );
       }}
     >
-      <div className="fields">
-        <MoneyField label={t('Amount (₱)')} name="amount" autoFocus required />
-        <Field label={t('Date paid')} name="paid_on" type="date" defaultValue={paidOn ?? today()} required />
-      </div>
+      <BigAmount autoFocus required />
+      <DateLine label={t('Date paid')} name="paid_on" defaultValue={paidOn ?? today()} />
       <NoteField />
     </DialogForm>
   );
 }
 
+/** A date on a line of its own, its name on the left. */
+export function DateLine({ label, name, defaultValue }: { label: string; name: string; defaultValue: string }) {
+  return (
+    <label className="date-line">
+      {label}
+      <input type="date" name={name} defaultValue={defaultValue} required />
+    </label>
+  );
+}
+
 /** A note beside a payment, out of the way until it's wanted. */
-function NoteField({ note = '' }: { note?: string }) {
+export function NoteField({ note = '' }: { note?: string }) {
   const [open, setOpen] = useState(note !== '');
   if (open) return <Field label={t('Note')} name="note" defaultValue={note} maxLength={100} autoFocus={!note} />;
   return (
@@ -306,13 +334,19 @@ export function EditPaymentDialog({ payment, code }: { payment: Payment; code: s
       remove={t('Delete payment')}
       onRemove={() => save(['DELETE', path], t('{unit} payment deleted', { unit: code }), canUndo ? () => [['POST', '/payments', { ...old, parts: parts.map(part) }]] : undefined)}
     >
-      {!together && <p className="muted">{partLabel(book, first)}</p>}
-      <div className="fields">
-        {parts.map((p) => (
-          <MoneyField key={p.id} label={together ? `${partLabel(book, p)} (₱)` : t('Amount (₱)')} name={`amount ${p.id}`} defaultValue={p.amount} required wide={together} />
-        ))}
-        <Field label={t('Date paid')} name="paid_on" type="date" defaultValue={inputDate(first.paid_on)} required wide={together} />
-      </div>
+      {together ? (
+        <div className="fields">
+          {parts.map((p) => (
+            <MoneyField key={p.id} label={`${partLabel(book, p)} (₱)`} name={`amount ${p.id}`} defaultValue={p.amount} required wide />
+          ))}
+        </div>
+      ) : (
+        <>
+          <p className="muted">{partLabel(book, first)}</p>
+          <BigAmount name={`amount ${first.id}`} defaultValue={first.amount} required />
+        </>
+      )}
+      <DateLine label={t('Date paid')} name="paid_on" defaultValue={inputDate(first.paid_on)} />
       <NoteField note={first.note} />
     </DialogForm>
   );

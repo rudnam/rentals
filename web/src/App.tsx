@@ -36,9 +36,36 @@ const guess = {
   },
 };
 
+// Whose records were open here last, for an admin who mostly looks at someone
+// else's: the next visit starts there. Signing out forgets it.
+const last = {
+  key: 'rentals:account',
+  get: (): Owner | null => {
+    try {
+      const o = JSON.parse(localStorage.getItem(last.key) ?? 'null');
+      return typeof o?.id === 'number' && typeof o.email === 'string' ? o : null;
+    } catch {
+      return null;
+    }
+  },
+  set: (o: Owner | null) => {
+    try {
+      if (o) localStorage.setItem(last.key, JSON.stringify(o));
+      else localStorage.removeItem(last.key);
+    } catch {
+      // The next visit starts with their own.
+    }
+  },
+};
+
 export function App() {
   const [session, setSession] = useState<Session>({ status: 'loading' });
   const route = useRoute();
+  const [owner, setOwner] = useState(() => {
+    const o = guess.get() ? last.get() : null;
+    openAccount(o?.id ?? null);
+    return o;
+  });
   useLanguage(); // redraw everything when the language changes
 
   useEffect(() => {
@@ -75,28 +102,53 @@ export function App() {
 
   useEffect(() => {
     if (session.status === 'signed-in') guess.set(true);
-    if (session.status === 'signed-out') guess.set(false);
+    if (session.status === 'signed-out') {
+      guess.set(false);
+      show(null);
+    }
   }, [session.status]);
 
   const me = session.status === 'signed-in' ? session.me : null;
   const [access, setAccess] = useState<Access | null>(null);
-  const [owner, setOwner] = useState<Owner | null>(null);
   useEffect(() => {
     if (!me) return;
     let on = true;
     // Without it, the settings simply don't offer it.
-    api.access().then((a) => on && setAccess(a), () => {});
+    api.access().then(
+      (a) => {
+        if (!on) return;
+        setAccess(a);
+        // No longer let in: back to their own.
+        setOwner((o) => {
+          if (!o || a.owners.some((x) => x.id === o.id)) return o;
+          openAccount(null);
+          last.set(null);
+          return null;
+        });
+      },
+      () => {},
+    );
     return () => {
       on = false;
-      setAccess(null);
-      openAccount(null);
-      setOwner(null);
     };
   }, [me]);
+  // Someone else signed in.
+  const email = me?.email;
+  useEffect(() => {
+    if (!email) return;
+    return () => {
+      setAccess(null);
+      show(null);
+    };
+  }, [email]);
+  function show(o: Owner | null) {
+    openAccount(o?.id ?? null);
+    last.set(o);
+    setOwner(o);
+  }
   /** Opens the records of someone who let this account in, or its own again. */
   function open(o: Owner | null) {
-    openAccount(o?.id ?? null);
-    setOwner(o);
+    show(o);
     replaceRoute('home');
   }
 
@@ -123,16 +175,6 @@ export function App() {
         reminder={me.confirm_email && <ConfirmEmail email={me.email} />}
         notices={
           <>
-            {owner && (
-              <div className="notice row" role="note">
-                <span className="grow">
-                  {tx('You’re in {email}’s records. What you change here changes for them.', { email: <strong>{owner.email}</strong> })}
-                </span>
-                <button type="button" className="secondary" onClick={() => open(null)}>
-                  {t('Back to my account')}
-                </button>
-              </div>
-            )}
             {notice && (
               <p role={notice.ok ? 'status' : 'alert'} className={notice.ok ? 'notice' : 'notice error'}>
                 {notice.message}
@@ -144,11 +186,11 @@ export function App() {
     );
   }
 
-  if (session.status === 'loading' && guess.get() && route.page !== 'reset') return <Skeleton />;
+  if (session.status === 'loading' && guess.get() && route.page !== 'reset') return <Skeleton owner={owner} />;
   return (
     <main className="page signing-in">
       <a className="brand" href="/">
-        <img src="/icon.svg" alt="" />
+        <img src="/icon-192.png" alt="" />
         Rentals
       </a>
       {session.status === 'loading' && <p className="muted">{t('Loading…')}</p>}

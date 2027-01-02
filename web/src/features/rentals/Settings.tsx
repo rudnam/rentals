@@ -22,7 +22,7 @@ export interface Account {
 }
 
 export function Settings({ account }: { account: Account }) {
-  const { book, month, rows, ask } = useDesk();
+  const { book, month, rows, ask, go } = useDesk();
   const { properties } = book;
   const unseen = useUnseen();
   const [look, setLook] = useState(theme);
@@ -132,6 +132,15 @@ export function Settings({ account }: { account: Account }) {
             <a className="btn" href={api.exportLink()} download>
               {t('Download')}
             </a>
+          </section>
+          <section>
+            <div className="section-head">
+              <h2>{t('History')}</h2>
+            </div>
+            <button type="button" className="item" onClick={() => go('changes')}>
+              <strong>{t('Changes')}</strong>
+              <Icon name="next" />
+            </button>
           </section>
           {account.access && !account.owner && <Sharing account={account} access={account.access} />}
           <section>

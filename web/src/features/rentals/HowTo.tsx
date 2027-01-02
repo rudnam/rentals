@@ -33,7 +33,7 @@ interface Answer {
 
 const step = (text: string, ...acts: Step['acts']): Step => ({ text, acts });
 const see = (desk: Desk, filter: Filter = 'all') => {
-  desk.setList({ filter, sort: filter === 'overdue' ? 'overdue' : 'unit', up: false, property: 0, find: '' });
+  desk.setList({ filter, table: '', property: 0 });
   desk.go('units');
 };
 const last = (s: Sample): Month => s.book.months[0];
@@ -53,25 +53,35 @@ function moved() {
 
 function answers() {
   const record = { button: t('Record a payment'), go: (d: Desk) => (d.go('home'), d.ask(<PaymentDialog />)) };
-  const payments = { button: t('Open History'), go: (d: Desk) => d.go('history') };
+  const payments = { button: t('Open Payments'), go: (d: Desk) => d.go('history') };
+  const money = { button: t('Open Money'), go: (d: Desk) => d.go('money') };
   const units = { button: t('Open Units'), go: (d: Desk) => see(d) };
   const water = { button: t('Open Water'), go: (d: Desk) => d.go('water') };
   const who = ['tap', t('Record a payment')] as const;
   const save = ['tap', t('Save payment')] as const;
-  const history = ['tap', t('History')] as const;
+  const history = ['tap', t('All payments')] as const;
   const toUnits = ['tap', t('Units')] as const;
   // Two days after it was recorded.
   const paid = sample().book.payments.find((p) => p.unit_id === sampleUnit('1C'))!.paid_on;
   const other = new Date(inputDate(paid) + 'T12:00');
   other.setDate(other.getDate() + 2);
   const date = `${other.getFullYear()}-${String(other.getMonth() + 1).padStart(2, '0')}-${String(other.getDate()).padStart(2, '0')}`;
-  const quote = { save: t('Save payment'), record: t('Record a payment'), history: t('History'), units: t('Units'), water: t('Water') };
+  const quote = { save: t('Save payment'), record: t('Record'), all: t('All payments'), money: t('Money'), units: t('Units'), water: t('Water') };
   return {
+    paid: {
+      title: t('Someone paid all they owe'),
+      button: t('Open Home'),
+      go: (d: Desk) => d.go('home'),
+      steps: [
+        step(t('On Home, tap “{paid}” beside the unit.', { paid: t('Paid') }), ['tap', `[data-pay="${sampleUnit('2A')}"]`]),
+        step(t('The wrong one? Tap “{undo}”.', { undo: t('Undo') }), ['tap', t('Undo')]),
+      ],
+    },
     record: {
       ...record,
       title: t('Record a payment'),
       steps: [
-        step(t('On Home, tap “{record}”.', quote), [...who]),
+        step(t('Tap “{record}”.', quote), [...who]),
         step(t('Choose who paid.'), ['tap', '2A']),
         step(t('Type the amount. The app ticks what it pays for.'), ['type', '[name=amount]', '6500']),
         step(t('Tap “{save}”.', quote), [...save]),
@@ -81,8 +91,8 @@ function answers() {
       ...payments,
       title: t('Change a payment’s date or amount'),
       steps: [
-        step(t('Open {history}. Every payment is there.', quote), [...history]),
-        step(t('Find the unit and tap the payment.'), ['type', '.find input', '1C'], ['tap', '.payment']),
+        step(t('On Home, tap “{all}”.', quote), [...history]),
+        step(t('Find the unit and tap the payment.'), ['type', '.find input', '1C'], ['tap', '.changes .payment']),
         step(t('Change the date or the amount.'), ['type', '[name=paid_on]', date]),
         step(t('Tap “{save}”.', quote), [...save]),
       ],
@@ -91,7 +101,7 @@ function answers() {
       ...payments,
       title: t('Delete a payment'),
       steps: [
-        step(t('Open {history} and tap the payment.', quote), [...history], ['tap', '.payment']),
+        step(t('On Home, tap “{all}”, then the payment.', quote), [...history], ['tap', '.changes .payment']),
         step(t('Tap “{button}”. What it paid shows as unpaid again.', { button: t('Delete payment') }), ['tap', t('Delete payment')]),
         step(t('The wrong one? Tap “{undo}”.', { undo: t('Undo') }), ['tap', t('Undo')]),
       ],
@@ -102,7 +112,7 @@ function answers() {
       steps: [
         step(t('Tap “{record}” and choose who paid.', quote), [...who], ['tap', '2C']),
         step(t('Type what they gave. The rest stays unpaid.'), ['type', '[name=amount]', '3000']),
-        step(t('Tap “{save}”. The unit shows what’s left.', quote), [...save], ['show', `[data-unit="${sampleUnit('2C')}"]`]),
+        step(t('Tap “{save}”. Home shows what’s left.', quote), [...save], ['show', `[data-unit="${sampleUnit('2C')}"]`]),
       ],
     },
     both: {
@@ -118,17 +128,17 @@ function answers() {
       ...payments,
       title: t('See what a unit has paid'),
       steps: [
-        step(t('Open {history}.', quote), [...history]),
+        step(t('On Home, tap “{all}”.', quote), [...history]),
         step(t('Type the unit’s name. Its payments show, newest first.'), ['type', '.find input', '1A']),
       ],
     },
     unpaid: {
       title: t('See who hasn’t paid'),
       button: t('Open Units'),
-      go: (d: Desk) => see(d, 'rent'),
+      go: (d: Desk) => see(d, 'owes'),
       steps: [
         step(t('Open {units}.', quote), [...toUnits]),
-        step(t('Tap “{rent}” or “{water}”.', { rent: t('Rent due'), water: t('Water due') }), ['tap', t('Rent due')]),
+        step(t('Tap “{owes}”.', { owes: t('Owes') }), ['tap', '.filter button:nth-child(2)']),
         step(t('Tap a unit to see what it owes.'), ['tap', '2A']),
       ],
     },
@@ -163,11 +173,11 @@ function answers() {
     },
     slips: {
       title: t('Print the slips'),
-      button: t('Open Slips'),
-      go: (d: Desk) => d.go('slips'),
+      button: t('Open Water'),
+      go: (d: Desk) => d.go('water'),
       sample: () => unread('1C', 203),
       steps: [
-        step(t('Open {slips}.', { slips: t('Slips') }), ['tap', t('Slips')]),
+        step(t('Open {water}, then tap the button that prints the slips.', quote), ['tap', t('Water')], ['tap', '.to-slips']),
         step(t('Choose their size, then tap “{print}”.', { print: t('Print all {n}', { n: 6 }) }), ['show', '.head .btn']),
       ],
     },
@@ -211,26 +221,49 @@ function answers() {
         step(t('Every screen now shows that month. Tap “›” to come back.'), ['tap', t('Next month')]),
       ],
     },
+    earn: {
+      ...money,
+      title: t('Add a pension or other income'),
+      steps: [
+        step(t('Open {money}, then tap “{add}”.', { ...quote, add: t('Add') }), ['tap', t('Money')], ['tap', t('Add income or expense')]),
+        step(t('Type the amount, and where it’s from.'), ['type', '[name=amount]', '10650'], ['tap', t('Pension')]),
+        step(t('If it comes every month, turn on “{every}”.', { every: t('Every month') }), ['tap', '[role=switch]']),
+        step(t('Tap “{save}”.', { save: t('Save') }), ['tap', t('Save')]),
+      ],
+    },
+    spend: {
+      ...money,
+      title: t('Add an expense'),
+      steps: [
+        step(t('Open {money}, then tap “{add}”.', { ...quote, add: t('Add') }), ['tap', t('Money')], ['tap', t('Add income or expense')]),
+        step(t('Tap “{expense}”.', { expense: t('Expense') }), ['tap', t('Expense')]),
+        step(t('Type the amount, and what it was for.'), ['type', '[name=amount]', '1500'], ['tap', t('Repairs')]),
+        step(t('Tap “{save}”.', { save: t('Save') }), ['tap', t('Save')]),
+      ],
+    },
   } satisfies Record<string, Answer>;
 }
 type Id = keyof ReturnType<typeof answers>;
 
 const groups = {
-  pay: ['record', 'edit', 'remove', 'part', 'both', 'seen'],
+  pay: ['paid', 'record', 'edit', 'remove', 'part', 'both', 'seen'],
   owe: ['unpaid', 'debt'],
   water: ['bills', 'reading', 'slips'],
   tenants: ['out', 'in', 'raise'],
+  money: ['earn', 'spend'],
   months: ['month'],
 } satisfies Record<string, Id[]>;
 type Group = keyof typeof groups;
 /** What's asked about most where it was opened comes first. */
 const order: Record<View, Group[]> = {
-  home: ['pay', 'owe', 'water', 'tenants', 'months'],
-  units: ['tenants', 'owe', 'pay', 'water', 'months'],
-  water: ['water', 'pay', 'owe', 'tenants', 'months'],
-  history: ['pay', 'months', 'owe', 'water', 'tenants'],
-  slips: ['water', 'pay', 'owe', 'tenants', 'months'],
-  settings: ['tenants', 'pay', 'owe', 'water', 'months'],
+  home: ['pay', 'owe', 'water', 'money', 'tenants', 'months'],
+  units: ['tenants', 'owe', 'pay', 'water', 'money', 'months'],
+  water: ['water', 'pay', 'owe', 'money', 'tenants', 'months'],
+  money: ['money', 'pay', 'owe', 'water', 'tenants', 'months'],
+  history: ['pay', 'money', 'owe', 'water', 'tenants', 'months'],
+  slips: ['water', 'pay', 'owe', 'money', 'tenants', 'months'],
+  changes: ['pay', 'owe', 'water', 'money', 'tenants', 'months'],
+  settings: ['tenants', 'pay', 'owe', 'water', 'money', 'months'],
 };
 
 export function HowTo({ view }: { view: View }) {
@@ -238,7 +271,7 @@ export function HowTo({ view }: { view: View }) {
   const [open, setOpen] = useState<Id | null>(null);
   const was = useRef<Id | null>(null); // to come back to in the list
   const all: Record<Id, Answer> = answers();
-  const names: Record<Group, string> = { pay: t('Payments'), owe: t('Unpaid and debts'), water: t('Water and slips'), tenants: t('Tenants'), months: t('Months') };
+  const names: Record<Group, string> = { pay: t('Payments'), owe: t('Unpaid and debts'), water: t('Water and slips'), tenants: t('Tenants'), money: t('Money'), months: t('Months') };
   useEffect(() => {
     if (!open) return;
     was.current = open;

@@ -3,6 +3,7 @@ import { t } from '../../i18n';
 import { isBilled, isCurrent, missing, odd, round2, sections, unfinished, type OverdueItem, type Row } from './book';
 import { useDesk } from './desk';
 import { CantPrintDialog, NoMeters, NoUnits } from './dialogs';
+import { BackTo } from './Shell';
 import { SlipZoom } from './SlipZoom';
 import { Choice, Icon } from './ui';
 
@@ -66,6 +67,7 @@ export function Slips() {
   return (
     <>
       <div className="head">
+        <BackTo view="water" />
         <h1>{t('Slips')}</h1>
         {slips > 0 && (
           <button type="button" className={left || strange ? 'btn' : 'btn main'} onClick={print}>

@@ -68,7 +68,11 @@ func WriteSpreadsheet(b Book) ([]byte, error) {
 	if len(b.Months) > 0 {
 		pages = append(pages, e.detail(b.Months[slips]))
 	}
-	return xlsx.Write(append(pages, e.payments()), active)
+	pages = append(pages, e.payments())
+	if len(b.Money) > 0 {
+		pages = append(pages, e.money())
+	}
+	return xlsx.Write(pages, active)
 }
 
 type exporter struct {
@@ -466,6 +470,31 @@ func (e *exporter) payments() xlsx.Page {
 		p.Set("D", n, month, cellBox)
 		p.Set("E", n, pay.Amount, cellMoney)
 		p.Set("F", n, pay.Note, cellNote)
+	}
+	return p
+}
+
+// money lists the income and expenses typed in by hand.
+func (e *exporter) money() xlsx.Page {
+	p := xlsx.Page{Name: "Income and expenses", Freeze: 1, Widths: map[string]float64{"A": 14, "B": 11, "C": 24, "D": 12, "E": 20, "F": 30}}
+	for i, name := range []string{"Date", "Type", "For", "Amount", "Every month", "Note"} {
+		p.Set(string(rune('A'+i)), 1, name, cellHead)
+	}
+	kinds := map[string]string{moneyIncome: "Income", moneyExpense: "Expense"}
+	for i, m := range e.b.Money {
+		n, every := i+2, ""
+		if m.Monthly {
+			every = "Yes"
+			if m.LastMonth != "" {
+				every = "Until " + m.LastMonth
+			}
+		}
+		p.Set("A", n, dateCell(m.On), cellDate)
+		p.Set("B", n, kinds[m.Kind], cellBox)
+		p.Set("C", n, m.Name, cellBox)
+		p.Set("D", n, m.Amount, cellMoney)
+		p.Set("E", n, every, cellBox)
+		p.Set("F", n, m.Note, cellNote)
 	}
 	return p
 }

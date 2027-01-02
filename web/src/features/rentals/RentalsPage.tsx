@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type TouchEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { api, ApiError, errorMessage, type BookChange } from '../../api';
 import { t, tn } from '../../i18n';
 import {
@@ -14,8 +14,8 @@ import {
   type QueuedChange,
 } from '../../offline';
 import { navigate, useRoute } from '../../router';
-import { datesLabel, monthFor, nextDates, nextMonth, rowsOf, shownMonths, startsItself, unclosed, type Book } from './book';
-import { DeskContext, useDesk, type Desk, type HistoryTab, type UnitsList, type View } from './desk';
+import { datesLabel, monthFor, nextDates, nextMonth, rowsOf, shownMonths, startsItself, today, unclosed, type Book } from './book';
+import { DeskContext, useDesk, isMonthly, type Desk, type MoneyView, type UnitsList, type View } from './desk';
 import { ImportSheet } from './Import';
 import { DateFields, StartMonthDialog, undoMonth } from './dialogs';
 import { firstVisit, HowTo } from './HowTo';
@@ -25,8 +25,10 @@ import { Settings, type Account } from './Settings';
 import { SidebarEdge, useSidebar } from './SidebarEdge';
 import { viewOf } from './Nav';
 import { Shell, type Toast } from './Shell';
+import { swipe } from './swipe';
 import { Skeleton } from './Skeleton';
 import { DialogForm, Modal } from './ui';
+import { Whose } from './Whose';
 
 /** The whole app once signed in: a landlord's book, month by month. */
 export function RentalsPage({ account, notices, reminder }: { account: Account; notices: ReactNode; reminder: ReactNode }) {
@@ -37,8 +39,8 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
   const [dialog, setDialog] = useState<ReactNode>(null);
   const [saving, setSaving] = useState(0); // changes on their way
   const [toast, setToast] = useState<Toast | null>(null);
-  const [list, setList] = useState<UnitsList>({ filter: 'all', sort: 'unit', up: false, property: 0, find: '' });
-  const [history, setHistory] = useState<HistoryTab>('payments');
+  const [list, setList] = useState<UnitsList>({ filter: 'all', table: '', property: 0 });
+  const [money, setMoney] = useState<MoneyView>({ kind: 'income', time: today().slice(0, 7) });
   const [payFind, setPayFind] = useState('');
   const entering: Desk['entering'] = useRef(null);
   const stepBack: Desk['stepBack'] = useRef(null);
@@ -258,9 +260,9 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
     if (book && months && !chosen.current && !given.current) showFor(view, book);
     given.current = false;
   }, [view, months]);
-  // Settings are always the latest month's.
+  // The screens that aren't about a month have the latest.
   const shown = book ? shownMonths(book, view) : [];
-  const month = (view !== 'settings' && shown.find((x) => x.month.id === monthId)?.month) || book?.months.at(-1);
+  const month = (isMonthly(view) && shown.find((x) => x.month.id === monthId)?.month) || book?.months.at(-1);
   const rows = useMemo(() => (book && month ? rowsOf(book, month) : []), [book, month]);
   const row = view === 'settings' ? undefined : rows.find((r) => r.unit.id === Number(route.params.get('unit')));
   const selected = row?.unit.id ?? null;
@@ -291,7 +293,7 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
     return () => removeEventListener('keydown', key);
   });
 
-  if (!book && !failed) return <Skeleton />;
+  if (!book && !failed) return <Skeleton owner={account.owner} />;
   if (!book) {
     return (
       <div className="page">
@@ -422,8 +424,8 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
     selected,
     list,
     setList: (l) => setList((old) => ({ ...old, ...l })),
-    history,
-    setHistory,
+    money,
+    setMoney: (m) => setMoney((old) => ({ ...old, ...m })),
     payFind,
     setPayFind,
     seePayments: (unit = '') => {
@@ -438,10 +440,8 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
     },
     go: (v, id) => {
       setSlide('');
-      if (v === 'history') {
-        setHistory('payments');
-        setPayFind('');
-      }
+      if (v === 'history') setPayFind('');
+      if (v === 'units') setList((old) => ({ ...old, table: '' }));
       given.current = !!id && v !== view;
       if (id || !chosen.current) showFor(v, book, id);
       navigate(v);
@@ -501,10 +501,11 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
     </div>
   );
 
+  const whose = <Whose owner={account.owner} onBack={() => account.onOpen(null)} />;
   if (!month) {
     return (
       <DeskContext value={desk}>
-        <FirstMonth account={account} notices={<>{offlineBanner}{notices}{reminder}</>} />
+        <FirstMonth account={account} notices={<>{whose}{offlineBanner}{notices}{reminder}</>} />
       </DeskContext>
     );
   }
@@ -519,7 +520,8 @@ export function RentalsPage({ account, notices, reminder }: { account: Account; 
         slide={slide}
         style={sidebar ? ({ '--side': `${sidebar}px` } as CSSProperties) : undefined}
         edge={<SidebarEdge width={sidebar} onResize={setSidebar} />}
-        main={{ ref: main, ...swipe(hop, view !== 'settings') }}
+        main={{ ref: main, ...swipe(hop, isMonthly(view)) }}
+        whose={whose}
         notices={
           <div className="notices no-print">
             {offlineBanner}
@@ -599,7 +601,7 @@ function FirstMonth({ account, notices }: { account: Account; notices: ReactNode
   return (
     <main className="desk first-month">
       <div className="notices">{notices}</div>
-      <img src="/icon.svg" alt="" />
+      <img src="/icon-192.png" alt="" />
       {empty ? (
         <>
           <DialogForm title={t('Start your first month')} save={t('Start')} cancel={null} onSave={(v) => save(['POST', '/months', v])}>
@@ -640,23 +642,4 @@ function FirstMonth({ account, notices }: { account: Account; notices: ReactNode
       </p>
     </main>
   );
-}
-
-/** On a phone, a swipe across the page goes to the next or previous month. */
-function swipe(hop: (by: number) => void, on: boolean) {
-  if (!on) return {};
-  return {
-    onTouchStart(e: TouchEvent<HTMLElement>) {
-      const el = e.target as HTMLElement;
-      const start = e.touches.length === 1 && !el.closest('input, select, .history');
-      e.currentTarget.dataset.from = start ? `${e.touches[0].clientX},${e.touches[0].clientY}` : '';
-    },
-    onTouchEnd(e: TouchEvent<HTMLElement>) {
-      const from = e.currentTarget.dataset.from;
-      if (!from) return;
-      const [x, y] = from.split(',').map(Number);
-      const [dx, dy] = [e.changedTouches[0].clientX - x, e.changedTouches[0].clientY - y];
-      if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) hop(dx < 0 ? 1 : -1);
-    },
-  };
 }
