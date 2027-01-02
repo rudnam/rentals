@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { t, tn } from '../../i18n';
-import { byProperty, count, dueNow, isBilled, nextTask, paysRent, peso, received, rentWaits, shortCodes, stayPayments, sum, type Row, type Task } from './book';
+import { alreadyPaid, byProperty, count, dueNow, isBilled, months, nextTask, paidDay, paysRent, peso, received, rentWaits, shortCodes, stayPayments, sum, type Row, type Task } from './book';
 import { useDesk } from './desk';
 import { NoUnits, PaidButton, PaymentDialog } from './dialogs';
 import { entries, propertyIncome } from './money';
@@ -20,7 +20,7 @@ export function Home() {
   const latest = received(book, current ? book.payments : book.payments.filter((p) => p.month_id === month.id)).slice(0, 4);
   const calendar = (rentWaits(book, month) ? book.months.at(-2)! : month).ends_on.slice(0, 7);
   const all = entries(book);
-  const places = byProperty(book, rows).map((p) => ({ ...p, got: propertyIncome(all, p.name, calendar) }));
+  const places = byProperty(book, rows).map((p) => ({ ...p, got: propertyIncome(all, p.name, calendar), calendar }));
   // One unit that has paid needs only half the width, when there's another to stand beside it.
   const small = places.filter((p) => p.rows.length === 1 && !dueNow(p.rows[0]));
   if (small.length % 2) small.pop();
@@ -87,7 +87,7 @@ export function Home() {
   );
 }
 
-type Place = ReturnType<typeof byProperty>[number] & { got: number };
+type Place = ReturnType<typeof byProperty>[number] & { got: number; calendar: string };
 
 /** At the start of a month everyone owes: a card starts with a few, and remembers being opened. */
 const few = 6;
@@ -95,7 +95,7 @@ const whole = new Set<number>();
 
 /** A property: what came in under its name, what's left on the right, and who owes it, each with one tap to record it. */
 function PropertyCard({ place: p, half }: { place: Place; half: boolean }) {
-  const { book, current, ask, open, go, setList } = useDesk();
+  const { book, month, current, ask, open, go, setList } = useDesk();
   const codes = shortCodes(p.rows);
   const owing = p.rows.filter((r) => dueNow(r) > 0);
   const paying = p.rows.filter((r) => dueNow(r) > 0 || paysRent(r) || (isBilled(r) && r.um.water_charge.due > 0)).length;
@@ -111,6 +111,15 @@ function PropertyCard({ place: p, half }: { place: Place; half: boolean }) {
       : p.rows.every((r) => r.vacant)
         ? t('Vacant')
         : count(p.rows.length, 'unit');
+  // Paid, though nothing came in this month: it came in another one, unless nobody wrote down when.
+  const paidIn = owing.length || p.got || p.rows.some((r) => r.rent.undated_id !== null) ? [] : [...new Set(p.rows.flatMap((r) => alreadyPaid(book, r, month)).flatMap((c) => (c.payment ? paidDay(book, c.payment).slice(0, 7) : [])))].filter(Boolean);
+  const came = !paidIn.length
+    ? t('{amount} received', { amount: peso(p.got) })
+    : paidIn.length === 1
+      ? t('Received in {month}', { month: months[Number(paidIn[0].slice(5)) - 1] })
+      : paidIn.every((m) => m < p.calendar)
+        ? t('Received earlier')
+        : t('Received later');
   return (
     <section className={half ? 'card-of half' : 'card-of'} data-c={p.color % 9} data-k={`property ${p.id}`}>
       <button
@@ -123,7 +132,7 @@ function PropertyCard({ place: p, half }: { place: Place; half: boolean }) {
       >
         <span>
           <b>{p.name}</b>
-          <small>{t('{amount} received', { amount: peso(p.got) })}</small>
+          <small>{came}</small>
         </span>
         <span className="left">
           {owing.length ? (
