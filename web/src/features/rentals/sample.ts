@@ -164,6 +164,9 @@ export function changed(old: Sample, [method, path, body]: BookChange): Sample {
     case 'POST money':
       book.money.push({ ...input, id: -400 - book.money.length });
       break;
+    case 'PUT money':
+      Object.assign(book.money.find((m) => m.id === id)!, input);
+      break;
     case 'DELETE money':
       book.money = book.money.filter((m) => m.id !== id);
       break;

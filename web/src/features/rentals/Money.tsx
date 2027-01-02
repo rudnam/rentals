@@ -72,7 +72,7 @@ export function Money() {
           {list.length > 0 ? (
             <div className="box">
               {list.map((s) => (
-                <button key={s.key} type="button" className="go-to source" onClick={() => ask(<SourceDialog sourceKey={s.key} />)}>
+                <button key={s.key} type="button" className="go-to source" data-source={s.name} onClick={() => ask(<SourceDialog sourceKey={s.key} />)}>
                   <i className="swatch" style={{ background: pieColor(s, list) }} />
                   <span>
                     <b>{s.name}</b>

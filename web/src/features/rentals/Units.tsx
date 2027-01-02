@@ -117,13 +117,13 @@ function Tile({ row: r, code }: { row: Row; code: string }) {
   const due = dueNow(r);
   const pays = paysRent(r) || isBilled(r);
   const [kind, text, says] = due
-    ? ['owes', Math.round(due).toLocaleString('en-PH'), t('{amount} due', { amount: peso(due) })]
+    ? [r.rentLeft > 0 ? 'owes-rent' : 'owes-water', Math.round(due).toLocaleString('en-PH'), t('{amount} due', { amount: peso(due) })]
     : r.vacant
       ? ['vacant', t('Vacant'), t('Vacant')]
       : r.short
         ? ['', Math.round(r.rent.paid).toLocaleString('en-PH'), t('{amount} received', { amount: peso(r.rent.paid) })]
         : pays
-          ? ['', <Icon name="check" />, t('Paid')]
+          ? ['settled', <Icon name="check" />, t('Paid')]
           : ['plain', '', t('No rent set')];
   return (
     <button type="button" className={`tile ${kind}`} data-unit={r.unit.id} aria-pressed={r.unit.id === selected} aria-label={`${r.unit.code}, ${says}`} onClick={() => open(r.unit.id === selected ? null : r.unit.id)}>

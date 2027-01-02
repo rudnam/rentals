@@ -1421,8 +1421,8 @@ for (const lang of ['en', 'fil']) {
       await page.locator('.month .round.phone-only').first().click();
       const help = page.getByRole('dialog');
       const questions = help.locator('.questions .item');
-      await expect(questions).toHaveCount(18);
-      for (let i = part; i < 18; i += 3) {
+      await expect(questions).toHaveCount(21);
+      for (let i = part; i < 21; i += 3) {
         await questions.nth(i).click();
         const last = help.locator('li button').last();
         await last.click();
