@@ -2,10 +2,11 @@
 // app's own screens. Opens by itself the first time, and from "?".
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { t } from '../../i18n';
-import { inputDate, nextDates, rentName, type Month } from './book';
+import { addMonth, inputDate, nextDates, rentName, today, type Month } from './book';
 import { useDesk, type Desk, type Filter, type View } from './desk';
 import { PaymentDialog } from './dialogs';
 import { Film, type Step } from './Film';
+import { yearMonth } from './money';
 import { changed, sample, sampleUnit, type Sample } from './sample';
 import { Icon } from './ui';
 
@@ -50,6 +51,8 @@ function moved() {
   const at = s.book.months.at(-1)!;
   return changed(s, ['POST', `/units/${sampleUnit('2C')}/move-out`, { date: at.starts_on, reading: 313, rent_owed: 0 }]);
 }
+/** The sample with a pension that has been coming since last month. */
+const pension = () => changed(sample(), ['POST', '/money', { kind: 'income', name: t('Pension'), amount: 10650, on: addMonth(today(), -1), monthly: true, last_month: '', note: '' }]);
 
 function answers() {
   const record = { button: t('Record a payment'), go: (d: Desk) => (d.go('home'), d.ask(<PaymentDialog />)) };
@@ -142,6 +145,16 @@ function answers() {
         step(t('Tap a unit to see what it owes.'), ['tap', '2A']),
       ],
     },
+    colours: {
+      ...units,
+      title: t('What the colours on Units mean'),
+      steps: [
+        step(t('Open {units}.', quote), [...toUnits]),
+        step(t('Filled orange: rent isn’t paid.'), ['show', '.tile.owes-rent']),
+        step(t('Only the number is orange: the rent is paid, but not the water.'), ['show', '.tile.owes-water']),
+        step(t('Grey with a check: everything is paid.'), ['show', '.tile.settled']),
+      ],
+    },
     debt: {
       title: t('Remove an old debt'),
       button: t('Open Units'),
@@ -221,6 +234,19 @@ function answers() {
         step(t('Every screen now shows that month. Tap “›” to come back.'), ['tap', t('Next month')]),
       ],
     },
+    months: {
+      title: t('See payments month by month'),
+      button: t('Open Units'),
+      go: (d: Desk) => {
+        d.setList({ filter: 'all', table: 'rent', property: 0 });
+        d.go('units');
+      },
+      steps: [
+        step(t('Open {units}, then tap “{months}”. It shows when each unit paid its rent.', { ...quote, months: t('By month') }), [...toUnits], ['tap', t('By month')]),
+        step(t('Tap “{amounts}” to see how much rent each paid.', { amounts: t('Amounts') }), ['tap', t('Amounts')]),
+        step(t('Tap “{water}” to see when the water was paid, and how much was used.', quote), ['tap', '.choice.wide button:nth-child(3)']),
+      ],
+    },
     earn: {
       ...money,
       title: t('Add a pension or other income'),
@@ -241,17 +267,31 @@ function answers() {
         step(t('Tap “{save}”.', { save: t('Save') }), ['tap', t('Save')]),
       ],
     },
+    fix: {
+      ...money,
+      title: t('Change or delete income or an expense'),
+      sample: pension,
+      steps: [
+        step(t('Open {money} and tap what you want to change.', quote), ['tap', t('Money')], ['tap', `[data-source="${t('Pension')}"]`]),
+        step(t('Tap it again in the list.'), ['tap', '.source-dialog .item']),
+        step(t('To change it, type the right amount, then tap “{save}”.', { save: t('Save') }), ['show', '[name=amount]']),
+        step(t('To remove it, tap “{delete}”. If it came in earlier months too, tap “{stop}”: those months keep it.', { delete: t('Delete'), stop: t('Stop from {month}', { month: yearMonth(today().slice(0, 7)) }) }), [
+          'tap',
+          t('Stop from {month}', { month: yearMonth(today().slice(0, 7)) }),
+        ]),
+      ],
+    },
   } satisfies Record<string, Answer>;
 }
 type Id = keyof ReturnType<typeof answers>;
 
 const groups = {
   pay: ['paid', 'record', 'edit', 'remove', 'part', 'both', 'seen'],
-  owe: ['unpaid', 'debt'],
+  owe: ['unpaid', 'colours', 'debt'],
   water: ['bills', 'reading', 'slips'],
   tenants: ['out', 'in', 'raise'],
-  money: ['earn', 'spend'],
-  months: ['month'],
+  money: ['earn', 'spend', 'fix'],
+  months: ['month', 'months'],
 } satisfies Record<string, Id[]>;
 type Group = keyof typeof groups;
 /** What's asked about most where it was opened comes first. */
