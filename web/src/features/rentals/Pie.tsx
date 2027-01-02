@@ -40,11 +40,15 @@ export function Pie({ list, onPick }: { list: Source[]; onPick: (s: Source) => v
     const text = lines(s.name);
     return { ...s, path, middle, text, right: Math.sin(middle) >= 0, y: Y - (R + 18) * Math.cos(middle), tall: (text.length + 1) * lineHeight + 6, percent: `${((100 * s.amount) / whole).toFixed(1)}%` };
   });
-  // Names on a side stay clear of each other: pushed down, then back up from the bottom.
+  // Names on a side stay clear of each other, and above the bottom.
   const bottom = 2 * Y;
   for (const side of [true, false]) {
     const names = drawn.filter((d) => d.right === side).sort((a, b) => a.y - b.y);
+    const wanted = names.map((d) => d.y);
     names.forEach((d, i) => (d.y = Math.max(d.y, i ? names[i - 1].y + names[i - 1].tall : 14)));
+    // A stack of them is centred on its slices, so their lines stay off the pie.
+    const low = names.reduce((n, d, i) => n + d.y - wanted[i], 0) / (names.length || 1);
+    for (const d of names) d.y -= low;
     let limit = bottom;
     for (const d of [...names].reverse()) {
       d.y = Math.min(d.y, limit - d.tall + lineHeight);
@@ -62,9 +66,10 @@ export function Pie({ list, onPick }: { list: Source[]; onPick: (s: Source) => v
       {drawn.map((d) => {
         const x = d.right ? X + R + 18 : X - R - 18;
         const start = `${(X + (R + 2) * Math.sin(d.middle)).toFixed(1)} ${(Y - (R + 2) * Math.cos(d.middle)).toFixed(1)}`;
+        const bend = `${(X + (R + 9) * Math.sin(d.middle)).toFixed(1)} ${(Y - (R + 9) * Math.cos(d.middle)).toFixed(1)}`;
         return (
           <g key={d.name}>
-            <path d={`M${start}L${X + (d.right ? 1 : -1) * (R + 14)} ${(d.y - 4).toFixed(1)}`} fill="none" stroke={d.color} strokeWidth="1.5" />
+            <path d={`M${start}L${bend}L${X + (d.right ? 1 : -1) * (R + 14)} ${(d.y - 4).toFixed(1)}`} fill="none" stroke={d.color} strokeWidth="1.5" />
             <text textAnchor={d.right ? 'start' : 'end'} y={d.y}>
               {d.text.map((line, i) => (
                 <tspan key={i} x={x} dy={i ? lineHeight : 0}>

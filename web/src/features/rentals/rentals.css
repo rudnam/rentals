@@ -276,7 +276,7 @@ li + li > .item.payment { border-top: 1px solid var(--border); }
 .pane { overflow: hidden; background: var(--surface); box-shadow: inset 1px 0 var(--border); }
 .pane-body { width: var(--pane); height: 100%; padding: 18px 24px 30px; overflow: auto; }
 .pane header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; margin-bottom: 4px; background: var(--surface); box-shadow: 0 -20px var(--surface); }
-.pane h2 { margin-right: auto; font-size: 1.5rem; line-height: 44px; letter-spacing: -0.022em; }
+.pane h2 { margin-right: auto; font-size: 1.5rem; line-height: 1.2; letter-spacing: -0.022em; overflow-wrap: anywhere; }
 .facts { display: grid; justify-items: start; color: var(--muted); }
 .part { padding: 18px 0; border-top: 1px solid var(--border); }
 .arrive > .part:first-child { border-top: 0; }
@@ -626,6 +626,7 @@ form > :is(.fields, .hint, .amount) + .picks { margin-top: 20px; }
   .meter > span { white-space: normal; text-align: right; }
   .pane-body :is(th, td) { font-size: 0.875rem; }
   .history { scroll-padding-left: 76px; }
+  .pane h2 { font-size: 1.1875rem; }
   .overdue-item { gap: 8px; }
   .overdue-item .btn { padding: 0 9px; font-size: 0.9375rem; }
   .overdue-item .kind { flex: 1 0 100%; }
