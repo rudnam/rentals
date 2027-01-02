@@ -4,8 +4,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { BookChange } from '../../api';
-import { monthFor, rowsOf, shownMonths } from './book';
-import { DeskContext, type Desk, type HistoryTab, type UnitsList, type View } from './desk';
+import { monthFor, rowsOf, shownMonths, today } from './book';
+import { DeskContext, type Desk, isMonthly, type MoneyView, type UnitsList, type View } from './desk';
 import { changed, type Sample } from './sample';
 import { Shell, type Toast } from './Shell';
 
@@ -168,14 +168,14 @@ function Stage({ sample }: { sample: () => Sample }) {
   const [selected, setSelected] = useState<number | null>(null);
   const [dialog, setDialog] = useState<ReactNode>(null);
   const [toast, setToast] = useState<Toast | null>(null);
-  const [list, setList] = useState<UnitsList>({ filter: 'all', sort: 'unit', up: false, property: 0, find: '' });
-  const [history, setHistory] = useState<HistoryTab>('payments');
+  const [list, setList] = useState<UnitsList>({ filter: 'all', table: '', property: 0 });
+  const [money, setMoney] = useState<MoneyView>({ kind: 'income', time: today().slice(0, 7) });
   const [payFind, setPayFind] = useState('');
   const entering: Desk['entering'] = useRef(null);
   const stepBack: Desk['stepBack'] = useRef(null);
   const { book } = data;
   const shown = shownMonths(book, view);
-  const { month } = shown.find((x) => x.month.id === monthId) ?? shown.at(-1)!;
+  const { month } = (isMonthly(view) && shown.find((x) => x.month.id === monthId)) || shown.at(-1)!;
   const rows = useMemo(() => rowsOf(book, month), [book, month]);
 
   const make = (change: BookChange) => {
@@ -207,10 +207,11 @@ function Stage({ sample }: { sample: () => Sample }) {
   const hop = (by: number) => setMonthId((shown[shown.findIndex((x) => x.month === month) + by]?.month ?? month).id);
   const nothing = () => {};
   const desk: Desk = {
-    book, month, shown, rows, selected, list, history, payFind, entering, stepBack, save, go,
+    book, month, shown, rows, selected, list, money, payFind, entering, stepBack, save, go,
     current: month === book.months.at(-1), waterOpen: true, tap: save, open: setSelected, ask: setDialog,
     setList: (l) => setList((old) => ({ ...old, ...l })),
-    setHistory, setPayFind, goMonth: setMonthId,
+    setMoney: (m) => setMoney((old) => ({ ...old, ...m })),
+    setPayFind, goMonth: setMonthId,
     seePayments: (unit = '') => {
       go('history');
       setPayFind(unit);

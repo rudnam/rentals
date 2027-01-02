@@ -4,7 +4,7 @@
 import { ApiError, type BookChange, type Me } from './api';
 import type { Book, Changes } from './gen/rentals';
 
-export type TempKind = 'property' | 'unit' | 'month' | 'payment' | 'overdue';
+export type TempKind = 'property' | 'unit' | 'month' | 'payment' | 'overdue' | 'money';
 
 export interface QueuedChange {
   id?: number;
@@ -94,7 +94,9 @@ export function saveBook(accountId: number | null, book: Book) {
 }
 
 export async function loadBook(accountId: number | null): Promise<CachedBook | null> {
-  return (await tx<CachedBook>(KV, 'readonly', (s) => s.get(`book:${acct(accountId)}`))) ?? null;
+  const cached = (await tx<CachedBook>(KV, 'readonly', (s) => s.get(`book:${acct(accountId)}`))) ?? null;
+  // One saved before the app kept income and expenses has none.
+  return cached && { ...cached, book: { ...cached.book, money: cached.book.money ?? [] } };
 }
 
 export function saveChanges(accountId: number | null, changes: Changes) {
@@ -146,6 +148,7 @@ export function replaceIdInChange(change: BookChange, kind: TempKind, fromId: nu
     month: 'months',
     payment: 'payments',
     overdue: 'overdue',
+    money: 'money',
   };
   const seg = segments[kind];
   const re = new RegExp(`^/${seg}/${fromId}(/|$)`);
@@ -168,6 +171,7 @@ function rewriteObjectIds(obj: Record<string, unknown>, kind: TempKind, fromId: 
     month: ['month_id'],
     payment: ['payment_id'],
     overdue: ['overdue_id'],
+    money: [],
   };
   const fields = fieldByKind[kind];
   const out: Record<string, unknown> = { ...obj };

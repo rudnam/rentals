@@ -168,6 +168,34 @@ export function lastWater(book: Book, month: Month, r: Row) {
   return um?.water_charge.due && !r.vacant && um.tenancy_id === r.um.tenancy_id ? um.water_charge : undefined;
 }
 
+/** What to collect from a unit now: its rent and water, but not what it owes from long before. */
+export const dueNow = (r: Row) => round2(r.rentLeft + r.waterLeft);
+/** What's being collected, as what a payment of exactly that pays. */
+export function dueItems(book: Book, month: Month, r: Row): { overdue_id: number | null; kind: Kind }[] {
+  const own = (kind: 'rent' | 'water', left: number) => (left > 0 ? [{ overdue_id: null, kind }] : []);
+  return [
+    ...[...r.rentDue, ...r.due].map((o) => ({ overdue_id: o.id, kind: o.kind })),
+    ...own('rent', r.rentOf.month === month ? r.um.rent_charge.left : 0),
+    ...own('water', collectingLast(book, month) ? 0 : r.um.water_charge.left),
+  ];
+}
+/** The units' names without what they all start with: "Bagong Anyo 1A" is "1A" among its own. */
+export function shortCodes(rows: Row[]): Map<number, string> {
+  const codes = rows.map((r) => r.unit.code);
+  let n = 0;
+  if (codes.length > 1) {
+    while (n < codes[0].length && codes.every((c) => c[n] === codes[0][n])) n++;
+    while (n && !/[\s\-–]/.test(codes[0][n - 1])) n--;
+    if (codes.some((c) => c.length <= n)) n = 0;
+  }
+  return new Map(rows.map((r) => [r.unit.id, r.unit.code.slice(n)]));
+}
+/** Each property's units that are shown: not the meters nobody pays for. */
+export const byProperty = (book: Book, rows: Row[]) =>
+  book.properties
+    .map((p, color) => ({ ...p, color, rows: rows.filter((r) => r.unit.property_id === p.id && (r.um.water !== 'common' || paysRent(r) || r.short)) }))
+    .filter((p) => p.rows.length);
+
 export const hasMeter = (r: Row) => r.um.water !== 'own';
 export const isBilled = (r: Row) => r.um.water === 'billed' && !r.vacant;
 export const paysRent = (r: Row) => !r.vacant && r.rent.due > 0;

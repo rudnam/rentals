@@ -148,7 +148,7 @@ export function App() {
   return (
     <main className="page signing-in">
       <a className="brand" href="/">
-        <img src="/icon.svg" alt="" />
+        <img src="/icon-192.png" alt="" />
         Rentals
       </a>
       {session.status === 'loading' && <p className="muted">{t('Loading…')}</p>}

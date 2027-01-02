@@ -2,11 +2,13 @@ import { useRef, type CSSProperties, type HTMLAttributes, type ReactNode, type R
 import { t } from '../../i18n';
 import { useUnseen } from '../../updates';
 import { datesLabel, nextMonth } from './book';
-import { useDesk, type View } from './desk';
-import { MonthsDialog } from './dialogs';
-import { History } from './History';
+import { Changes } from './Changes';
+import { isMonthly, useDesk, type View } from './desk';
+import { MonthsDialog, PaymentDialog } from './dialogs';
 import { Home } from './Home';
-import { Nav } from './Nav';
+import { Money, MoneyDialog } from './Money';
+import { Nav, sectionOf, viewName } from './Nav';
+import { AllPayments } from './Payments';
 import { Slips } from './Slips';
 import { Icon } from './ui';
 import { UnitPane } from './UnitPane';
@@ -45,10 +47,15 @@ export function Shell({ view, email, toast, hop, later, slide = '', style, edge,
   const next = nextMonth(book);
   return (
     <div className={row ? 'desk with-pane' : 'desk'} style={style}>
-      <Nav view={view} onGo={go} onHelp={help} />
+      <Nav
+        view={view}
+        onGo={go}
+        onHelp={help}
+        onAdd={sectionOf(view) === 'money' ? () => ask(<MoneyDialog />) : book.units.length ? () => ask(<PaymentDialog />) : undefined}
+      />
       {edge}
       <main {...main}>
-        {view !== 'settings' && (
+        {isMonthly(view) && (
           <div className="month no-print">
             <button type="button" className="round" aria-label={t('Previous month')} disabled={month === shown[0].month} onClick={() => hop(-1)}>
               <Icon name="back" />
@@ -69,11 +76,19 @@ export function Shell({ view, email, toast, hop, later, slide = '', style, edge,
           </div>
         )}
         {notices}
-        <div key={`${view} ${month.id}`} className={`arrive ${slide}`}>
+        <div key={isMonthly(view) ? `${view} ${month.id}` : view} className={`arrive ${slide}`}>
           {view === 'home' && <Home />}
           {view === 'units' && <Units />}
           {view === 'water' && <Water />}
-          {view === 'history' && <History email={email} />}
+          {view === 'money' && <Money />}
+          {(view === 'history' || view === 'changes') && (
+            <div className="head">
+              <BackTo view={sectionOf(view)} />
+              <h1>{viewName(view)}</h1>
+            </div>
+          )}
+          {view === 'history' && <AllPayments />}
+          {view === 'changes' && <Changes email={email} />}
           {view === 'slips' && <Slips />}
           {view === 'settings' && settings}
         </div>
@@ -96,6 +111,16 @@ export function Shell({ view, email, toast, hop, later, slide = '', style, edge,
         )}
       </div>
     </div>
+  );
+}
+
+/** From a screen inside a section to the section. */
+export function BackTo({ view }: { view: View }) {
+  const { go } = useDesk();
+  return (
+    <button type="button" className="round back-to" aria-label={t('Back to {screen}', { screen: viewName(view) })} onClick={() => go(view)}>
+      <Icon name="back" />
+    </button>
   );
 }
 

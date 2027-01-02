@@ -25,7 +25,7 @@ test('app works offline and syncs queued changes when back online', async ({ pag
 
   // Record a rent payment while offline.
   await page.getByRole('navigation').getByRole('button', { name: 'Units' }).click();
-  await page.locator('.unit-list button', { hasText: 'BA-1B' }).click();
+  await page.locator('.tile[aria-label^="BA-1B,"]').click();
   await page.getByRole('button', { name: 'Record payment' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Save payment' }).click();
@@ -35,6 +35,16 @@ test('app works offline and syncs queued changes when back online', async ({ pag
   await expect(page.locator('.offline-bar')).toContainText('1 change');
   await page.reload();
   await expect(page.locator('.offline-bar')).toContainText('1 change');
+
+  // Income and expenses can be added without a signal too.
+  await page.getByRole('navigation').getByRole('button', { name: 'Money' }).click();
+  await page.getByRole('button', { name: 'Add income or expense' }).click();
+  await dialog.getByRole('button', { name: 'Expense', exact: true }).click();
+  await dialog.getByLabel('Amount (₱)').fill('1500');
+  await dialog.getByRole('button', { name: 'Repairs' }).click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('.source', { hasText: 'Repairs' })).toContainText('₱1,500');
+  await expect(page.locator('.offline-bar')).toContainText('2 changes');
 
   // Open the Pending changes dialog and screenshot it.
   await page.locator('.offline-bar').getByRole('button', { name: /Review/ }).click();
@@ -55,4 +65,5 @@ test('app works offline and syncs queued changes when back online', async ({ pag
   const unit = book.units.find((u) => u.code === 'BA-1B');
   const paidCount = book.payments.filter((p) => p.unit_id === unit.id).length;
   expect(paidCount).toBeGreaterThan(0);
+  expect(book.money).toMatchObject([{ kind: 'expense', name: 'Repairs', amount: 1500, on: '2026-12-08' }]);
 });

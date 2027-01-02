@@ -2,40 +2,10 @@ import { useLayoutEffect, useRef } from 'react';
 import { t } from '../../i18n';
 import { hasMeter, monthShort, peso, rentPaid, rentWaits, rowsOf, sum } from './book';
 import { useDesk } from './desk';
-import { Changes } from './Changes';
-import { NoUnits } from './dialogs';
-import { AllPayments, PaidCell } from './Payments';
-import { Choice } from './ui';
-
-export function History({ email }: { email: string }) {
-  const { rows, history: what, setHistory } = useDesk();
-  return (
-    <>
-      <div className="head sticky">
-        <h1>{t('History')}</h1>
-        {rows.length > 0 && (
-          <Choice
-            className="five"
-            label={t('Show')}
-            options={[
-              ['payments', t('Payments')],
-              ['rent', t('Rent')],
-              ['amounts', t('Amounts')],
-              ['water', t('Water')],
-              ['changes', t('Changes')],
-            ]}
-            value={what}
-            onChange={setHistory}
-          />
-        )}
-      </div>
-      {!rows.length ? <NoUnits /> : what === 'payments' ? <AllPayments /> : what === 'changes' ? <Changes email={email} /> : <Months key={what} kind={what} />}
-    </>
-  );
-}
+import { PaidCell } from './Payments';
 
 /** Each unit's last twelve months: when it paid, how much rent it paid, and for water, what it used. */
-function Months({ kind }: { kind: 'rent' | 'amounts' | 'water' }) {
+export function Months({ kind }: { kind: 'rent' | 'amounts' | 'water' }) {
   const { book, month, rows, open } = useDesk();
   const table = useRef<HTMLDivElement>(null);
   // The newest months are the ones to see; older ones are a swipe away.

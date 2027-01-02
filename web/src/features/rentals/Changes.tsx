@@ -6,6 +6,7 @@ import { language } from '../../language';
 import { isNetworkError, loadChanges, saveChanges } from '../../offline';
 import { dateOf, kindName, peso, shortDate, today, type Kind } from './book';
 import { useDesk } from './desk';
+import { yearMonth } from './money';
 import { Icon } from './ui';
 
 /** Every edit of the records, the latest first; only for looking. */
@@ -179,14 +180,20 @@ const labels: Record<string, Key> = {
   paid_on: 'Date paid',
   name: 'Name',
   amount: 'Amount',
+  money_kind: 'Type',
+  on: 'Date',
+  monthly: 'Every month',
+  last_month: 'Last month',
 };
 const waters: Record<string, Key> = { own: 'Own meter, pays the provider', billed: 'In-house meter, billed by you', common: 'In-house meter, not billed' };
 
 function show(field: string, value: string) {
-  if (field === 'short_stays') return value ? t('Yes') : t('No');
+  if (field === 'short_stays' || field === 'monthly') return value ? t('Yes') : t('No');
   if (!value) return t('None');
   if (['amount', 'rent', 'extra'].includes(field)) return peso(Number(value));
   if (field === 'water') return waters[value] ? t(waters[value]) : value;
+  if (field === 'money_kind') return value === 'income' ? t('Income') : t('Expense');
+  if (field === 'last_month') return yearMonth(value);
   if (field === 'kind') return kindName(value as Kind);
   return shortDate(value); // anything but a date stays as it is
 }
@@ -264,6 +271,11 @@ function describe(c: Change): { title: string; detail: string } {
       return { title: pick('{name} added', '{name} changed', '{name} removed', { name }), detail: c.action === 'changed' ? all() : '' };
     case 'provider':
       return { title: t('Water company changed'), detail: all() };
+    case 'money':
+      return {
+        title: pick('{name} added', '{name} changed', '{name} removed', { name }),
+        detail: c.action === 'changed' ? all() : list(its('money_kind'), its('amount'), its('monthly') ? t('Every month') : its('on'), its('note')),
+      };
     case 'import':
       return { title: t('Spreadsheet imported'), detail: '' };
   }

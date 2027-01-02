@@ -46,6 +46,6 @@ test('nothing is new to someone new', async ({ page }) => {
   await closed(page);
   await expect(dots(page)).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole('heading', { name: /units still owe rent/, level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /to collect from/, level: 1 })).toBeVisible();
   await expect(dots(page)).toHaveCount(0);
 });

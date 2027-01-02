@@ -44,6 +44,9 @@ func (h *Handler) Register(mux *http.ServeMux, requireUser func(http.Handler) ht
 	handle("POST /api/rentals/overdue", write(h, addOverdue))
 	handle("PUT /api/rentals/overdue/{id}", write(h, editOverdue))
 	handle("DELETE /api/rentals/overdue/{id}", write(h, removeOverdue))
+	handle("POST /api/rentals/money", write(h, addMoney))
+	handle("PUT /api/rentals/money/{id}", write(h, editMoney))
+	handle("DELETE /api/rentals/money/{id}", write(h, removeMoney))
 }
 
 func (h *Handler) book(w http.ResponseWriter, r *http.Request) error {

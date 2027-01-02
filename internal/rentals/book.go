@@ -74,6 +74,7 @@ func loadBook(ctx context.Context, q *Queries, userID int64) (*book, error) {
 	}
 	b.Properties, b.Units, b.Tenancies = []Property{}, []Unit{}, []Tenancy{}
 	b.Months, b.Overdue, b.Payments = []Month{}, []OverdueItem{}, []Payment{}
+	b.Money = []MoneyItem{}
 
 	provider, err := q.GetWaterProvider(ctx, userID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -164,6 +165,17 @@ func loadBook(ctx context.Context, q *Queries, userID int64) (*book, error) {
 				Amount: r.Amount, Left: left, Note: r.Note,
 			})
 		}
+	}
+
+	money, err := q.ListMoneyItems(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range money {
+		b.Money = append(b.Money, MoneyItem{
+			ID: r.ID, Kind: r.Kind, Name: r.Name, Amount: r.Amount, On: r.HappenedOn,
+			Monthly: r.Monthly != 0, LastMonth: r.LastMonth, Note: r.Note,
+		})
 	}
 
 	if err := b.loadMonths(ctx, q, userID); err != nil {

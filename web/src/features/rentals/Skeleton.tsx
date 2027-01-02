@@ -1,7 +1,7 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { t } from '../../i18n';
 import { navigate, useRoute } from '../../router';
-import type { View } from './desk';
+import { isMonthly, type View } from './desk';
 import { Nav, viewName, viewOf } from './Nav';
 import './rentals.css';
 import { useSidebar } from './SidebarEdge';
@@ -26,7 +26,7 @@ export function Skeleton() {
           {t('Loading…')}
         </p>
         <div aria-hidden="true">
-          {view !== 'settings' && (
+          {isMonthly(view) && (
             <div className="month">
               <span className="round soon">
                 <Icon name="back" />
@@ -61,67 +61,32 @@ const vary = (i: number, least: number, more: number) => least + ((i * 37) % mor
 function HomeShape() {
   return (
     <div className="home">
-      <section className="standing">
-        <div className="line-1">
-          <Bone w={232} h={24} />
-        </div>
-        <div className="lead line-2">
-          <Bone w={150} h={14} />
-        </div>
-        <div className="buildings">
-          <div className="soon-title">
-            <Bone w={110} h={18} />
-          </div>
-          <div className="building" style={{ '--across': 6, '--label': '28px' } as CSSProperties}>
-            {times(4, (i) => (
-              <div key={i} className="floor">
-                <span>
-                  <Bone w={22} h={14} />
-                </span>
-                <div>
-                  {times(6, (j) => (
-                    <Bone key={j} h={80} />
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-      <div className="column">
-        <section className="next">
-          <Bone h={46} />
-          <div className="note">
-            <Bone w={140} h={14} />
-          </div>
-          <Bone h={46} />
-        </section>
-        <section>
-          <div className="figures">
-            {times(3, (i) => (
-              <div key={i} className="figure">
-                <Bone w={vary(i, 60, 50)} h={14} />
-                <Bone w={vary(i, 150, 40)} h={22} />
-                <Bone h={5} />
-              </div>
-            ))}
-          </div>
-        </section>
-        <section className="latest">
-          <div className="title-row">
-            <Bone w={132} h={18} />
-          </div>
-          {times(3, (i) => (
-            <div key={i} className="soon-row tall">
-              <Bone w={vary(i, 120, 40)} h={14} />
-              <Bone w={58} h={14} />
-            </div>
-          ))}
-        </section>
+      <div className="soon-big">
+        <Bone w={196} h={38} />
+        <Bone w={170} h={16} />
       </div>
+      <div className="cards">
+        {times(4, (i) => (
+          <i key={i} className={i > 1 ? 'bone soon-card half' : 'bone soon-card'} style={{ height: i ? 116 : 220 }} />
+        ))}
+      </div>
+      <section className="latest">
+        <div className="title-row">
+          <Bone w={132} h={18} />
+        </div>
+        <div className="box">{rows(4)}</div>
+      </section>
     </div>
   );
 }
+
+const rows = (n: number) =>
+  times(n, (i) => (
+    <div key={i} className="soon-row tall">
+      <Bone w={vary(i, 120, 40)} h={14} />
+      <Bone w={58} h={14} />
+    </div>
+  ));
 
 function Shape({ view }: { view: View }) {
   return (
@@ -130,13 +95,7 @@ function Shape({ view }: { view: View }) {
         <h1>{viewName(view)}</h1>
         {view === 'water' && <Bone w={124} h={16} />}
         {view === 'slips' && <Bone w={142} h={46} />}
-        {(view === 'units' || view === 'history') && <i className="bone soon-choice" />}
-        {view === 'units' && (
-          <div className="soon-tools">
-            <Bone h={48} />
-            <Bone h={48} />
-          </div>
-        )}
+        {view === 'units' && <i className="bone soon-choice" />}
       </div>
       {shapes[view as keyof typeof shapes]()}
     </>
@@ -145,21 +104,30 @@ function Shape({ view }: { view: View }) {
 
 const shapes = {
   units: () => (
-    <>
-      <div className="unit-row titles" />
-      <div className="unit-list">
-        {times(10, (i) => (
-          <div key={i} className="unit-row">
-            <Bone w={62} h={18} />
-            <Bone w={vary(i, 90, 40)} h={14} />
-            <Bone w={vary(i + 4, 90, 40)} h={14} />
-            <span className="soon-end">
-              <Bone w={vary(i, 50, 60)} h={14} />
-            </span>
-          </div>
-        ))}
+    <div className="building" style={{ '--across': 6 } as CSSProperties}>
+      <div className="soon-title">
+        <Bone w={130} h={18} />
       </div>
-    </>
+      {times(4, (i) => (
+        <div key={i} className="floor">
+          {times(6, (j) => (
+            <i key={j} className="bone tile" />
+          ))}
+        </div>
+      ))}
+    </div>
+  ),
+  money: () => (
+    <div className="money">
+      <div className="in-out">
+        <Bone h={72} />
+        <Bone h={72} />
+      </div>
+      <div className="money-body">
+        <i className="bone soon-pie" />
+        <div className="box">{rows(4)}</div>
+      </div>
+    </div>
   ),
   water: () => (
     <div className="water-page">
@@ -189,20 +157,8 @@ const shapes = {
       </div>
     </div>
   ),
-  history: () => (
-    <div className="changes">
-      <Bone h={48} />
-      <h2>
-        <Bone w={130} h={16} />
-      </h2>
-      {times(10, (i) => (
-        <div key={i} className="soon-row tall">
-          <Bone w={vary(i, 130, 50)} h={14} />
-          <Bone w={58} h={14} />
-        </div>
-      ))}
-    </div>
-  ),
+  history: () => <div className="changes">{rows(10)}</div>,
+  changes: () => <div className="changes">{rows(10)}</div>,
   slips: () => (
     <>
       <div className="slip-size">

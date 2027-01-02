@@ -66,6 +66,43 @@ func (q *Queries) CreateChange(ctx context.Context, arg CreateChangeParams) erro
 	return err
 }
 
+const createMoneyItem = `-- name: CreateMoneyItem :exec
+
+INSERT INTO money_items (user_id, kind, name, amount, happened_on, monthly, last_month, note, created_at)
+VALUES (
+    ?1, ?2, ?3, ?4, ?5,
+    ?6, ?7, ?8, ?9
+)
+`
+
+type CreateMoneyItemParams struct {
+	UserID     int64
+	Kind       string
+	Name       string
+	Amount     float64
+	HappenedOn string
+	Monthly    int64
+	LastMonth  string
+	Note       string
+	CreatedAt  string
+}
+
+// Income and expenses typed in by hand.
+func (q *Queries) CreateMoneyItem(ctx context.Context, arg CreateMoneyItemParams) error {
+	_, err := q.db.ExecContext(ctx, createMoneyItem,
+		arg.UserID,
+		arg.Kind,
+		arg.Name,
+		arg.Amount,
+		arg.HappenedOn,
+		arg.Monthly,
+		arg.LastMonth,
+		arg.Note,
+		arg.CreatedAt,
+	)
+	return err
+}
+
 const createOverdueItem = `-- name: CreateOverdueItem :exec
 
 INSERT INTO overdue_items (user_id, unit_id, tenancy_id, kind, period_label, amount, note, charge_period_id, origin, created_at)
@@ -341,6 +378,20 @@ func (q *Queries) CreateWaterBill(ctx context.Context, arg CreateWaterBillParams
 	return err
 }
 
+const deleteMoneyItem = `-- name: DeleteMoneyItem :exec
+DELETE FROM money_items WHERE id = ?1 AND user_id = ?2
+`
+
+type DeleteMoneyItemParams struct {
+	ID     int64
+	UserID int64
+}
+
+func (q *Queries) DeleteMoneyItem(ctx context.Context, arg DeleteMoneyItemParams) error {
+	_, err := q.db.ExecContext(ctx, deleteMoneyItem, arg.ID, arg.UserID)
+	return err
+}
+
 const deleteOverdueItem = `-- name: DeleteOverdueItem :exec
 DELETE FROM overdue_items WHERE id = ?1 AND user_id = ?2
 `
@@ -487,6 +538,56 @@ func (q *Queries) ListChanges(ctx context.Context, arg ListChangesParams) ([]Lis
 			&i.Unit,
 			&i.Name,
 			&i.Fields,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMoneyItems = `-- name: ListMoneyItems :many
+SELECT id, kind, name, amount, happened_on, monthly, last_month, note
+FROM money_items
+WHERE user_id = ?1
+ORDER BY id
+`
+
+type ListMoneyItemsRow struct {
+	ID         int64
+	Kind       string
+	Name       string
+	Amount     float64
+	HappenedOn string
+	Monthly    int64
+	LastMonth  string
+	Note       string
+}
+
+func (q *Queries) ListMoneyItems(ctx context.Context, userID int64) ([]ListMoneyItemsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listMoneyItems, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMoneyItemsRow{}
+	for rows.Next() {
+		var i ListMoneyItemsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Name,
+			&i.Amount,
+			&i.HappenedOn,
+			&i.Monthly,
+			&i.LastMonth,
+			&i.Note,
 		); err != nil {
 			return nil, err
 		}
@@ -1079,6 +1180,40 @@ type SettleOverdueItemParams struct {
 
 func (q *Queries) SettleOverdueItem(ctx context.Context, arg SettleOverdueItemParams) error {
 	_, err := q.db.ExecContext(ctx, settleOverdueItem, arg.PaidAt, arg.ID, arg.UserID)
+	return err
+}
+
+const updateMoneyItem = `-- name: UpdateMoneyItem :exec
+UPDATE money_items
+SET kind = ?1, name = ?2, amount = ?3, happened_on = ?4,
+    monthly = ?5, last_month = ?6, note = ?7
+WHERE id = ?8 AND user_id = ?9
+`
+
+type UpdateMoneyItemParams struct {
+	Kind       string
+	Name       string
+	Amount     float64
+	HappenedOn string
+	Monthly    int64
+	LastMonth  string
+	Note       string
+	ID         int64
+	UserID     int64
+}
+
+func (q *Queries) UpdateMoneyItem(ctx context.Context, arg UpdateMoneyItemParams) error {
+	_, err := q.db.ExecContext(ctx, updateMoneyItem,
+		arg.Kind,
+		arg.Name,
+		arg.Amount,
+		arg.HappenedOn,
+		arg.Monthly,
+		arg.LastMonth,
+		arg.Note,
+		arg.ID,
+		arg.UserID,
+	)
 	return err
 }
 

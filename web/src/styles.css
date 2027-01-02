@@ -1,34 +1,37 @@
 /* Design tokens, light and dark: as the device is set, or as picked in
-   Settings (theme.ts). The font is Public Sans with a peso sign added: its
-   own P and equals sign, combined. */
+   Settings (theme.ts). The font is Inter, cut down to the characters the app
+   uses. Spacing goes in steps of 4px. */
 @font-face {
-  font-family: 'Public Sans'; src: url('./fonts/public-sans.woff2') format('woff2');
-  font-weight: 100 900; font-display: swap;
+  font-family: 'Inter'; src: url('./fonts/inter.woff2') format('woff2');
+  font-weight: 400 700; font-display: swap;
 }
 :root {
-  --bg: light-dark(#eef2f6, #0e1319);
-  --surface: light-dark(#ffffff, #161d26);
-  --sunk: light-dark(#e4eaf0, #212b37);
-  --text: light-dark(#152536, #e7edf3);
-  --muted: light-dark(#516173, #9fb0c1);
-  --border: light-dark(#d5dde6, #2a3644);
-  --edge: light-dark(#a9b8c7, #50637a);
-  --accent: light-dark(#1b4b7a, #9cc7f2);
-  --accent-text: light-dark(#ffffff, #0b2036);
-  --water: light-dark(#1b4b7a, #9cc7f2);
-  --danger: light-dark(#9a4a00, #ffb870);
-  --ok: light-dark(#1b4b7a, #9cc7f2);
-  --fresh: light-dark(#d9730d, #ffa24d);
-  --paid: light-dark(#dfeaf5, #1c3046);
-  --owes: light-dark(#fdeedb, #3b2a16);
-  --bone: light-dark(#d9e1ea, #1d2632);
-  --shine: light-dark(#f3f6fa, #324052);
-  --radius: 8px;
+  --bg: light-dark(#f5f5f7, #0e0e10);
+  --surface: light-dark(#ffffff, #1b1b1e);
+  --sunk: light-dark(#ececef, #27272b);
+  --raised: light-dark(#ffffff, #45454b);
+  --text: light-dark(#17181a, #f3f3f4);
+  --muted: light-dark(#5d6068, #a6a8b0);
+  --border: light-dark(#e6e6e9, #2c2c31);
+  --edge: light-dark(#b4b6bd, #5a5b63);
+  --accent: var(--text);
+  --accent-text: light-dark(#ffffff, #1b1b1e);
+  --focus: light-dark(#2f62d9, #5b8bf0);
+  --water: light-dark(#2f62d9, #7ba2f5);
+  --danger: light-dark(#b93c08, #ff9a63);
+  --on-danger: light-dark(#ffffff, #2b1000);
+  --ok: light-dark(#1a7a50, #56c08f);
+  --fresh: light-dark(#d2497e, #e4607a);
+  --paid: var(--sunk);
+  --owes: light-dark(#fbeee7, #35241a);
+  --bone: light-dark(#e6e6ea, #232327);
+  --shine: light-dark(#f7f7f9, #34343a);
+  --radius: 12px;
   --space: 16px;
-  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease: cubic-bezier(0.22, 0.8, 0.24, 1);
   color-scheme: light dark;
-  font-family: 'Public Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  line-height: 1.5;
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.5; letter-spacing: -0.011em;
 }
 
 :root[data-theme='light'] { color-scheme: light; }
@@ -39,12 +42,12 @@
 @layer elements {
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); }
-  h1 { font-size: 1.5rem; margin: 0; }
+  h1 { font-size: 1.5rem; font-weight: 600; letter-spacing: -0.022em; margin: 0; }
   input {
     font: inherit; color: inherit; background: var(--bg); width: 100%; min-width: 0;
     padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius);
   }
-  input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input:focus-visible, button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
   button {
     font: inherit; cursor: pointer; border: 0; border-radius: var(--radius);
@@ -59,9 +62,9 @@
 
 .signing-in { max-width: 432px; padding-top: max(24px, 9vh); }
 .signing-in .brand { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 24px; font-size: 1.1875rem; font-weight: 600; }
-.signing-in .brand img { width: 32px; height: 32px; border-radius: 8px; }
-.signing-in .card { padding: 24px; border-radius: 16px; }
-.signing-in :is(input, .button, button:not(.link)) { min-height: 46px; }
+.signing-in .brand img { width: 40px; height: 40px; border-radius: 10px; }
+.signing-in .card { padding: 24px; border: 0; border-radius: 24px; }
+.signing-in :is(input, .button, button:not(.link)) { min-height: 48px; }
 .signing-in > .muted, .signing-in > .error { text-align: center; }
 
 .stack { display: flex; flex-direction: column; gap: var(--space); }
@@ -82,7 +85,7 @@ a.button {
   border-radius: var(--radius); padding: 10px 16px; background: var(--accent); color: var(--accent-text); font-weight: 600;
 }
 a.button.secondary, button.secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
-a.button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+a.button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .block { display: block; }
 
 /* Signing in: Google, and "or". */
@@ -110,7 +113,7 @@ button[aria-busy='true']::after {
 @keyframes pass { to { translate: 100% 0; } }
 
 /* Messages above the page: a confirmed email, a link to open. */
-.notice { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius); padding: 10px 14px; margin: 0; }
+.notice { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 14px; margin: 0; }
 .notice.row { flex-wrap: wrap; }
 /* A button beside a growing field keeps its width (e.g. 追加 doesn't wrap). */
 .row > button { flex: none; white-space: nowrap; }

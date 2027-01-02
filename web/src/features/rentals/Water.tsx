@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { t } from '../../i18n';
-import { hasMeter, isBilled, monthLabel, odd, peso, round2, sections, type Row, type UnitMonth } from './book';
+import { t, tn } from '../../i18n';
+import { hasMeter, isBilled, missing, monthFor, monthLabel, odd, peso, round2, rowsOf, sections, shortCodes, type Row, type UnitMonth } from './book';
 import { useDesk } from './desk';
 import { HighReadingDialog, MeterDialog, NoMeters, NoUnits } from './dialogs';
-import { NumberInput } from './ui';
+import { Icon, NumberInput } from './ui';
 
 const key = 'rentals.worked';
 function savedWorked() {
@@ -27,6 +27,7 @@ export function Water() {
     }
   }
   const meters = rows.filter(hasMeter);
+  const codes = shortCodes(meters);
   // From Home's "Read the meters" or "Enter the bills", straight to the first empty one.
   useEffect(() => {
     const at = entering.current;
@@ -58,17 +59,36 @@ export function Water() {
       <div ref={page} className="water-page">
         <Bills />
         <div className="meters">
+          <PrintSlips />
           {sections(meters).map(([name, list]) => (
             <section key={name}>
               <h2>{name}</h2>
               {list.map((r) => (
-                <Meter key={r.unit.id} row={r} showWorked={showWorked} />
+                <Meter key={r.unit.id} row={r} code={codes.get(r.unit.id)!} showWorked={showWorked} />
               ))}
             </section>
           ))}
         </div>
       </div>
     </>
+  );
+}
+
+/** To the slips of this month, or of the one before while this one's readings aren't in. */
+function PrintSlips() {
+  const { book, month, current, go } = useDesk();
+  const of = current ? monthFor(book, 'slips') : month;
+  const n = rowsOf(book, of).filter(isBilled).length;
+  if (!n) return null;
+  const ready = !missing(of);
+  return (
+    <button type="button" className={ready && !of.slips_printed ? 'btn main full to-slips' : 'btn full to-slips'} onClick={() => go('slips', of.id)}>
+      <Icon name="slips" />
+      <span>
+        {of.slips_printed && ready ? t('Print the slips again') : tn(n, 'Print {n} slip', 'Print {n} slips')}
+        {of !== month && <small>{monthLabel(of)}</small>}
+      </span>
+    </button>
   );
 }
 
@@ -166,13 +186,13 @@ function worked(um: UnitMonth, rate: number) {
   return `${plain ? `${um.present} − ${um.previous} = ` : ''}${used}${rate ? ` × ${peso(rate, true)}` : ''}`;
 }
 
-function Meter({ row: r, showWorked }: { row: Row; showWorked: boolean }) {
+function Meter({ row: r, code, showWorked }: { row: Row; code: string; showWorked: boolean }) {
   const { book, month, waterOpen, save, ask } = useDesk();
   const { unit, um } = r;
   const strange = waterOpen ? odd(book, month, um) : undefined;
   return (
     <div className={strange ? 'meter low' : 'meter'}>
-      <strong>{unit.code}</strong>
+      <strong>{code}</strong>
       <NumberInput
         id={`reading-${unit.id}`}
         field={`${month.id} ${unit.id} present`}

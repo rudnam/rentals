@@ -2,10 +2,11 @@
 // The server remains authoritative: once online, queued changes replay in
 // order and the server's returned Book replaces the local state.
 import type { BookChange } from '../../api';
-import type { Charge } from '../../gen/rentals';
+import type { Charge, MoneyItem } from '../../gen/rentals';
 import { t } from '../../i18n';
 import type { TempKind } from '../../offline';
-import { datesLabel, months as monthNames, peso, round2, sum, today, type Book, type Month, type OverdueItem, type Payment, type Tenancy, type Unit, type UnitMonth } from './book';
+import { addMonth, datesLabel, months as monthNames, peso, round2, sum, today, type Book, type Month, type OverdueItem, type Payment, type Tenancy, type Unit, type UnitMonth } from './book';
+import { inMonth } from './money';
 
 export interface LocalResult {
   book: Book;
@@ -25,6 +26,7 @@ function nextTempId(b: Book): number {
     ...b.months.map((x) => x.id),
     ...b.overdue.map((x) => x.id),
     ...b.payments.map((x) => x.id),
+    ...b.money.map((x) => x.id),
   ];
   return Math.min(0, ...ids) - 1;
 }
@@ -126,7 +128,7 @@ function unitCode(b: Book, unitId: number): string {
 export function describeChange(b: Book, change: BookChange): string {
   const [method, path, raw] = change;
   const input = (raw ?? {}) as Record<string, unknown>;
-  const idMatch = path.match(/^\/(properties|units|months|payments|overdue)\/(-?\d+)(?:\/(.+))?$/);
+  const idMatch = path.match(/^\/(properties|units|months|payments|overdue|money)\/(-?\d+)(?:\/(.+))?$/);
   const id = idMatch ? Number(idMatch[2]) : 0;
 
   if (path === '/settings') return t('Water provider');
@@ -175,6 +177,10 @@ export function describeChange(b: Book, change: BookChange): string {
     const code = o ? unitCode(b, o.unit_id) : '';
     return method === 'DELETE' ? `${code} ${t('Remove debt')}`.trim() : `${code} ${t('Edit debt')}`.trim();
   }
+  if (path === '/money' || idMatch?.[1] === 'money') {
+    const name = String(input.name ?? b.money.find((m) => m.id === id)?.name ?? '');
+    return method === 'DELETE' ? t('{name} removed', { name }) : `${name} ${peso(Number(input.amount ?? 0))}`;
+  }
   return `${method} ${path}`;
 }
 
@@ -184,7 +190,7 @@ export function applyLocal(prev: Book, change: BookChange): LocalResult {
   const label = describeChange(prev, change);
   const [method, path, raw] = change;
   const input = (raw ?? {}) as Record<string, unknown>;
-  const idMatch = path.match(/^\/(properties|units|months|payments|overdue)\/(-?\d+)(?:\/(.+))?$/);
+  const idMatch = path.match(/^\/(properties|units|months|payments|overdue|money)\/(-?\d+)(?:\/(.+))?$/);
   const id = idMatch ? Number(idMatch[2]) : 0;
   let temp: LocalResult['temp'];
 
@@ -642,6 +648,38 @@ export function applyLocal(prev: Book, change: BookChange): LocalResult {
     return { book: b, label };
   }
 
+  // Income and expenses typed in by hand.
+  if (path === '/money' || idMatch?.[1] === 'money') {
+    const at = b.money.findIndex((m) => m.id === id);
+    if (method === 'DELETE') {
+      b.money = b.money.filter((m) => m.id !== id);
+      return { book: b, label };
+    }
+    const item: MoneyItem = {
+      id: nextTempId(b),
+      kind: input.kind === 'expense' ? 'expense' : 'income',
+      name: String(input.name ?? '').trim(),
+      amount: round2(Number(input.amount ?? 0)),
+      on: String(input.on ?? today()),
+      monthly: Boolean(input.monthly),
+      last_month: input.monthly ? String(input.last_month ?? '') : '',
+      note: String(input.note ?? '').trim(),
+    };
+    const old = b.money[at];
+    const from = String(input.from ?? '');
+    if (method === 'PUT' && old && !(old.monthly && from > old.on.slice(0, 7))) {
+      b.money[at] = { ...item, id };
+      return { book: b, label };
+    }
+    if (old) {
+      // The months before the change stay as they were.
+      old.last_month = addMonth(`${from}-01`, -1).slice(0, 7);
+      if (item.on.slice(0, 7) !== from) item.on = inMonth(item.on, from);
+    }
+    b.money.push(item);
+    return { book: b, label, temp: { kind: 'money', id: item.id } };
+  }
+
   return { book: b, label };
 }
 
@@ -659,6 +697,8 @@ export function findCreatedId(kind: TempKind, before: Book, after: Book): number
         return b.payments.map((x) => x.id);
       case 'overdue':
         return b.overdue.map((x) => x.id);
+      case 'money':
+        return b.money.map((x) => x.id);
     }
   };
   const oldIds = new Set(pick(before));

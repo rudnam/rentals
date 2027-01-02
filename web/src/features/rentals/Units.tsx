@@ -1,42 +1,34 @@
+import { useEffect, type CSSProperties } from 'react';
 import { t } from '../../i18n';
-import { collectingLast, isBilled, kindName, lastWater, paysRent, peso, shortDate, type Row } from './book';
-import { useDesk, type Filter, type Sort } from './desk';
+import { byProperty, dueNow, floors, isBilled, paysRent, peso, shortCodes, sum, type Row } from './book';
+import { useDesk, type Filter } from './desk';
 import { NoUnits } from './dialogs';
+import { Months } from './Months';
 import { Choice, Icon } from './ui';
 
 const filters: Record<Filter, (r: Row) => boolean> = {
   all: () => true,
-  rent: (r) => r.rentLeft > 0,
-  water: (r) => r.waterLeft > 0,
+  owes: (r) => dueNow(r) > 0,
   overdue: (r) => r.owed > 0,
 };
-const sorts: Record<Exclude<Sort, 'unit'>, (r: Row) => number> = {
-  rent: (r) => (paysRent(r) || r.rentLeft ? r.rentLeft : -1),
-  water: (r) => (isBilled(r) ? r.waterLeft : -1),
-  overdue: (r) => r.owed,
-};
 
-/** The list as filtered and sorted; the details' next and previous follow it too. */
+/** The units as filtered; the details' next and previous follow them too. */
 export function useListed(): Row[] {
   const { rows, list } = useDesk();
-  const find = list.find.trim().toLowerCase();
-  const shown = rows.filter(
-    (r) =>
-      filters[list.filter](r) &&
-      (!list.property || r.unit.property_id === list.property) &&
-      `${r.unit.code} ${r.unit.notes}${r.vacant ? ` ${t('Vacant')}` : ''}`.toLowerCase().includes(find),
-  );
-  if (list.sort !== 'unit') {
-    const by = sorts[list.sort];
-    shown.sort((a, b) => (list.up ? by(a) - by(b) : by(b) - by(a)));
-  } else if (list.up) shown.reverse();
-  return shown;
+  const shown = rows.filter(filters[list.filter]);
+  return list.filter === 'overdue' ? shown.sort((a, b) => b.owed - a.owed) : shown;
 }
 
 export function Units() {
-  const { book, rows, list, setList, selected, open } = useDesk();
+  const { book, rows, list, setList } = useDesk();
   const shown = useListed();
-  const most = Math.max(1, ...shown.map((r) => r.owed));
+  const { property } = list;
+  // From a property on Home, to its units.
+  useEffect(() => {
+    if (!property) return;
+    document.getElementById(`property-${property}`)?.scrollIntoView({ block: 'start' });
+    setList({ property: 0 });
+  }, [property]);
   if (!rows.length) {
     return (
       <>
@@ -47,111 +39,119 @@ export function Units() {
       </>
     );
   }
+  const owes = rows.filter(filters.owes).length;
   return (
     <>
-      <div className="head sticky">
+      <div className="head">
         <h1>{t('Units')}</h1>
-        <div className="tools">
+        <Choice
+          label={t('Show')}
+          className="small"
+          options={[
+            ['now', t('Now')],
+            ['months', t('By month')],
+          ]}
+          value={list.table ? 'months' : 'now'}
+          onChange={(to) => setList({ table: to === 'months' ? 'rent' : '' })}
+        />
+        {list.table ? (
+          <Choice
+            label={t('By month')}
+            className="wide"
+            options={[
+              ['rent', t('Rent')],
+              ['amounts', t('Amounts')],
+              ['water', t('Water')],
+            ]}
+            value={list.table}
+            onChange={(table) => setList({ table })}
+          />
+        ) : (
           <Choice
             label={t('Show')}
+            className="wide filter"
             options={[
               ['all', t('All')],
-              ['rent', t('Rent due')],
-              ['water', t('Water due')],
+              ['owes', owes ? `${t('Owes')} ${owes}` : t('Owes')],
               ['overdue', t('Older debt')],
             ]}
             value={list.filter}
-            onChange={(filter) => setList({ filter, ...(filter === 'overdue' ? { sort: 'overdue', up: false } : list.sort === 'overdue' && { sort: 'unit', up: false }) })}
+            onChange={(filter) => setList({ filter })}
           />
-          {book.properties.length > 1 && (
-            <select aria-label={t('Property')} value={list.property} onChange={(e) => setList({ property: Number(e.target.value) })}>
-              <option value={0}>{t('All properties')}</option>
-              {book.properties.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          )}
-          <label className="find">
-            <Icon name="search" />
-            <input
-              type="search"
-              placeholder={t('Find a unit')}
-              aria-label={t('Find a unit')}
-              value={list.find}
-              onChange={(e) => setList({ find: e.target.value })}
-            />
-          </label>
-        </div>
+        )}
       </div>
-      <div className="unit-row titles">
-        {(['unit', 'rent', 'water', 'overdue'] as Sort[]).map((k) => (
-          <button
-            key={k}
-            type="button"
-            aria-pressed={k === list.sort}
-            className={k === list.sort && list.up ? 'up' : ''}
-            onClick={() => setList({ sort: k, up: k === list.sort && !list.up })}
-          >
-            {{ unit: t('Unit'), rent: t('Rent'), water: t('Water'), overdue: t('Older debt') }[k]}
-          </button>
-        ))}
-      </div>
-      <div className="unit-list">
-        {shown.map((r) => (
-          <button
-            key={r.unit.id}
-            type="button"
-            className="unit-row"
-            data-unit={r.unit.id}
-            aria-pressed={r.unit.id === selected}
-            onClick={() => open(r.unit.id === selected ? null : r.unit.id)}
-          >
-            <strong>{r.unit.code}</strong>
-            <Status row={r} kind="rent" />
-            <Status row={r} kind="water" />
-            <span className={r.owed ? 'owed' : 'owed none'}>
-              <i style={{ transform: `scaleX(${r.owed / most})` }} />
-              <b data-label={t('Older debt')}>{r.owed ? peso(r.owed) : t('None')}</b>
-            </span>
-          </button>
-        ))}
-        {!shown.length && <p className="muted no-match">{t('No units match.')}</p>}
-      </div>
+      {list.table ? <Months key={list.table} kind={list.table} /> : list.filter === 'overdue' ? <Debts list={shown} /> : <Tiles list={shown} all={byProperty(book, rows)} />}
+      {!list.table && !shown.length && <p className="muted no-match">{list.filter === 'owes' ? t('Everyone has paid') : t('No units match.')}</p>}
     </>
   );
 }
 
-function Status({ row: r, kind }: { row: Row; kind: 'rent' | 'water' }) {
-  const { book, month } = useDesk();
-  // Until this month's water is billed, last month's is what's being paid.
-  const last = kind === 'water' ? lastWater(book, month, r) : undefined;
-  const settled = last && !last.left ? last : undefined;
-  const c = kind === 'rent' ? { ...r.rent, left: r.rentLeft } : { ...(settled ?? r.um.water_charge), left: r.waterLeft };
-  const unbilled = !c.due || (!settled && !!collectingLast(book, month));
-  const none =
-    kind === 'rent'
-      ? r.vacant
-        ? t('Vacant')
-        : !c.due && !c.left && t('No rent set')
-      : r.vacant
-        ? ' '
-        : r.um.water !== 'billed'
-          ? t('Not billed')
-          : unbilled && !c.left && (r.um.present === null ? t('Not read yet') : t('No bill yet'));
-  if (r.short && kind === 'rent') return <span className="status">{t('{amount} received', { amount: peso(c.paid) })}</span>;
-  if (none && !c.paid) return <span className="status muted">{none}</span>;
+/** Each property floor by floor, the top one first. */
+function Tiles({ list, all }: { list: Row[]; all: ReturnType<typeof byProperty> }) {
+  const { list: shown } = useDesk();
+  return all.map((p) => {
+    const codes = shortCodes(p.rows);
+    const rows = p.rows.filter((r) => list.includes(r));
+    if (!rows.length) return null;
+    const levels = floors(p.rows);
+    const across = Math.min(6, Math.max(3, ...levels.map(([, l]) => l.length)));
+    // Filtered, the few left stand together.
+    const drawn = shown.filter === 'all' && levels.length > 1 ? levels.map(([, l]) => l) : [rows];
+    return (
+      <section key={p.id} id={`property-${p.id}`} className="building" style={{ '--across': across } as CSSProperties}>
+        <h2>{p.name}</h2>
+        {drawn.map((l) => (
+          <div key={l[0].unit.id} className="floor">
+            {l.map((r) => (
+              <Tile key={r.unit.id} row={r} code={codes.get(r.unit.id)!} />
+            ))}
+          </div>
+        ))}
+      </section>
+    );
+  });
+}
+
+function Tile({ row: r, code }: { row: Row; code: string }) {
+  const { open, selected } = useDesk();
+  const due = dueNow(r);
+  const pays = paysRent(r) || isBilled(r);
+  const [kind, text, says] = due
+    ? ['owes', Math.round(due).toLocaleString('en-PH'), t('{amount} due', { amount: peso(due) })]
+    : r.vacant
+      ? ['vacant', t('Vacant'), t('Vacant')]
+      : r.short
+        ? ['', Math.round(r.rent.paid).toLocaleString('en-PH'), t('{amount} received', { amount: peso(r.rent.paid) })]
+        : pays
+          ? ['', <Icon name="check" />, t('Paid')]
+          : ['plain', '', t('No rent set')];
   return (
-    <span className={`status ${c.left ? 'due' : 'paid'}`} data-kind={kindName(kind)}>
-      {c.left ? (
-        t('{amount} due', { amount: peso(c.left) })
-      ) : (
-        <>
-          <Icon name="check" />
-          {shortDate(c.paid_on) || t('Paid')}
-        </>
-      )}
-    </span>
+    <button type="button" className={`tile ${kind}`} data-unit={r.unit.id} aria-pressed={r.unit.id === selected} aria-label={`${r.unit.code}, ${says}`} onClick={() => open(r.unit.id === selected ? null : r.unit.id)}>
+      <strong>{code}</strong>
+      <span>{text}</span>
+    </button>
+  );
+}
+
+/** What's still owed from long ago, the most first. */
+function Debts({ list }: { list: Row[] }) {
+  const { open, selected } = useDesk();
+  if (!list.length) return null;
+  return (
+    <>
+      <div className="box debts">
+        {list.map((r) => (
+          <button key={r.unit.id} type="button" className="item" data-unit={r.unit.id} aria-pressed={r.unit.id === selected} onClick={() => open(r.unit.id === selected ? null : r.unit.id)}>
+            <strong>{r.unit.code}</strong>
+            <b>{peso(r.owed)}</b>
+            <Icon name="next" />
+          </button>
+        ))}
+      </div>
+      <p className="line-total">
+        <span>{t('Total')}</span>
+        <b>{peso(sum(list, (r) => r.owed))}</b>
+      </p>
+    </>
   );
 }

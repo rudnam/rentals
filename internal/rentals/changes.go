@@ -117,6 +117,10 @@ func (b *book) records() []record {
 		add(record{what: "payment", name: p.Kind, unit: p.UnitID}, p.ID,
 			"month", month, "amount", number(p.Amount), "paid_on", p.PaidOn, "note", p.Note)
 	}
+	for _, m := range b.Money {
+		add(record{what: "money", name: m.Name}, m.ID,
+			"money_kind", m.Kind, "name", m.Name, "amount", number(m.Amount), "on", m.On, "monthly", yes(m.Monthly), "last_month", m.LastMonth, "note", m.Note)
+	}
 	return out
 }
 
