@@ -1256,7 +1256,11 @@ test('a new account starts from its spreadsheet', async ({ page }) => {
   await page.screenshot({ path: test.info().outputPath('desktop-imported.png') });
 
   // The name for the units without a water meter is only a start.
-  await expect(page.locator('.card-of', { hasText: 'Sunrise, rent only' })).toContainText('Paid');
+  // Its rent came early, on December 31.
+  await expect(page.locator('.card-of', { hasText: 'Sunrise, rent only' }).locator('.top')).toHaveText('Sunrise, rent onlyReceived in DecPaid');
+  await page.getByRole('button', { name: 'Previous month' }).click();
+  await expect(page.locator('.card-of', { hasText: 'Sunrise, rent only' }).locator('.top')).toHaveText('Sunrise, rent only₱16,000 receivedPaid');
+  await page.getByRole('button', { name: 'Next month' }).click();
   await section(page, 'Units');
   await expect(page.locator('.tile').first()).toHaveAccessibleName(/^SR-2/); // the top floor is on top
   await section(page, 'Settings');

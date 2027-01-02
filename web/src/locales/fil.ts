@@ -138,6 +138,9 @@ export const fil = {
   // Home
   'No rent to collect yet': 'Wala pang sisingiling rent',
   '{amount} received': '{amount} ang natanggap',
+  'Received in {month}': 'Natanggap: {month}',
+  'Received earlier': 'Natanggap na dati',
+  'Received later': 'Natanggap kalaunan',
   'Set each unit’s rent in Settings.': 'Ilagay ang rent ng bawat unit sa Settings.',
   Received: 'Natanggap',
   'Latest payments': 'Mga huling bayad',
