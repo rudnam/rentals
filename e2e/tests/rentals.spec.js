@@ -844,6 +844,7 @@ test('rent is by calendar month, only water has a cut-off', async ({ page }) => 
     await section(page, 'Home');
   };
   await expect(dates(page, 'December 2026')).toBeVisible();
+  await page.getByRole('button', { name: 'Show all 24' }).click();
   await expect(page.locator('.who', { hasText: /rent/i })).toHaveCount(3);
   await expect(olderDebt(page)).toContainText('12 units');
   const december = await collect(page).textContent();

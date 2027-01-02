@@ -540,7 +540,7 @@ export const fil = {
   Date: 'Petsa',
   'Last month': 'Huling buwan',
   Money: 'Pera',
-  Add: 'Magdagdag',
+  Add: 'Dagdag',
   'Add a pension or other income': 'Magdagdag ng pension o ibang kita',
   'Add an expense': 'Magdagdag ng gastos',
   'Add income or expense': 'Magdagdag ng kita o gastos',

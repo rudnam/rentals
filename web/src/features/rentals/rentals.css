@@ -140,7 +140,7 @@ a.btn { justify-content: center; color: var(--text); text-decoration: none; }
 .go-to b { font-weight: 600; }
 .go-to > b { white-space: nowrap; }
 .go-to small { display: block; font-size: 0.875rem; color: var(--muted); }
-.go-to > .icon:last-child, .item > .icon:last-child { width: 18px; margin-right: -4px; color: var(--muted); }
+.go-to > .icon:last-child, .item > .icon:last-child { width: 18px; color: var(--muted); }
 .line-total { display: flex; justify-content: space-between; gap: 12px; padding: 18px 20px !important; }
 .line-total b { font-weight: 600; }
 .arrive { animation: arrive 0.18s ease-out; }
